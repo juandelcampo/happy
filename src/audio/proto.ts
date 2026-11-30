@@ -74,6 +74,7 @@ export class ProtoAudio {
   private humGain: GainNode;
   private pushOff = 99;
   private pushTime = 0;
+  private exertion = 0; // 0..1: cuánto se esforzó hace poco (se recupera al soltar)
   private lastGrunt = 0;
   private hardTime = 0;
   private nextHardSound = 0;
@@ -598,18 +599,21 @@ export class ProtoAudio {
     this.lastGrunt = now + dur;
     // El jadeo espera a que termine el quejido.
     this.nextBreath = Math.max(this.nextBreath, now + dur + 0.15);
+    // Cada tanto, después del quejido suelta el aire.
+    if (!opts.urgent && Math.random() < 0.3) this.sigh(effort * 0.7, true);
     return true;
   }
 
   /** Suspiro al dejar de empujar: una exhalación larga que baja. Si hay
    *  grabaciones, un jadeo estirado y apagado; debajo, aire con formantes de
    *  "ah" que cae de tono. */
-  private sigh(fatigue: number): void {
+  private sigh(fatigue: number, soft = false): void {
     const now = this.ctx.currentTime;
     // Si recién soltó un quejido, espera a que termine.
-    const at = Math.max(now + 0.12, this.lastGrunt + 0.05);
-    const dur = lerp(1.0, 1.5, fatigue) * (0.9 + Math.random() * 0.2);
-    const vol = lerp(0.35, 0.6, fatigue) * (0.85 + Math.random() * 0.3);
+    const at = Math.max(now + 0.12, this.lastGrunt + 0.05 + (soft ? Math.random() * 0.2 : 0));
+    // Suave (después de un quejido): más corto y más bajo.
+    const dur = lerp(1.0, 1.5, fatigue) * (0.9 + Math.random() * 0.2) * (soft ? 0.6 : 1);
+    const vol = lerp(0.35, 0.6, fatigue) * (0.85 + Math.random() * 0.3) * (soft ? 0.55 : 1);
     if (this.samples) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.pick(this.samples.pant);
@@ -904,7 +908,11 @@ export class ProtoAudio {
       if (this.pushOff > 1.5 && Math.random() < 0.5) this.grunt(lerp(0.45, 0.7, f.fatigue), 1.2, 1, { effort: 0.3 + 0.4 * f.fatigue });
       this.pushOff = 0;
       this.pushTime += dt;
+      // Esfuerzo acumulado: sube empujando, más rápido con más fuerza.
+      this.exertion = Math.min(1, this.exertion + dt * (0.02 + 0.16 * clamp(f.strain, 0, 1)));
     } else {
+      // Soltó: el cuerpo se recupera de a poco (unos 7 s).
+      this.exertion *= Math.exp(-dt / 7);
       // Deja de empujar después de un rato: suelta el aire.
       if (this.pushOff === 0 && this.pushTime > 1.2 && !f.exhausted) this.sigh(f.fatigue);
       this.pushOff += dt;
@@ -957,8 +965,11 @@ export class ProtoAudio {
     // Respiración: tranquila → audible → jadeo.
     if (now >= this.nextBreath) {
       // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
-      const period = lerp(lerp(4.2, 1.0, Math.pow(f.fatigue, 0.8)), 3.4, f.leash);
-      const effort = Math.max(Math.pow(f.fatigue, 1.2), 0.6 * clamp(f.strain, 0, 1));
+      // Al soltar después de un esfuerzo sigue jadeando y se va calmando.
+      const recovering = f.pushing ? 0 : 0.95 * this.exertion;
+      const calm = lerp(4.2, 1.0, Math.pow(Math.max(f.fatigue, recovering * 0.8), 0.8));
+      const period = lerp(calm, 3.4, f.leash);
+      const effort = Math.max(Math.pow(f.fatigue, 1.2), 0.6 * clamp(f.strain, 0, 1), recovering);
       const vol = Math.max(lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
       // Con esfuerzo alto (o la correa), jadeo grabado en vez del soplido.
       const heavy = Math.max(effort, 0.9 * f.leash);
