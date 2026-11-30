@@ -170,6 +170,7 @@ async function main(): Promise<void> {
   let resetHold = 0;
   let faint = 0;
   const rockFeel = new RockFeel();
+  const rockLift = { h: 0, rise: 0 };
   const earPos = new THREE.Vector3();
   const earFwd = new THREE.Vector3();
   let acc = 0;
@@ -267,6 +268,11 @@ async function main(): Promise<void> {
 
     const t = ph.rock.translation();
     const rw = ph.rock.angvel();
+    // Altura del centro sobre el suelo y cuánto sube: si al empujar sube, se
+    // la está levantando sobre una arista (parada, más difícil de rodar).
+    const rh = t.y - heightAt(t.x, t.z);
+    if (dt > 0) rockLift.rise += ((rh - rockLift.h) / dt - rockLift.rise) * Math.min(1, dt / 0.15);
+    rockLift.h = rh;
     audio?.update(
       {
         rockSpeed: s.rockSpeed,
@@ -275,6 +281,8 @@ async function main(): Promise<void> {
         rockSlip: rockFeel.slip,
         rockContact: rockFeel.contact,
         rockLoad: rockFeel.load,
+        rockHeight: rh,
+        rockRise: rockLift.rise,
         rockSurface: surfaceAt(t.x, t.z),
         rockGrounded: rockFeel.contact > 0,
         rockDistance: Math.hypot(t.x - s.pos.x, t.z - s.pos.z),

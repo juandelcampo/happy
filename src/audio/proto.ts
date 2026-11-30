@@ -11,6 +11,8 @@ export interface AudioFrame {
   rockSlip: number; // m/s del punto de apoyo: 0 si rueda limpio, >0 si se arrastra
   rockContact: number; // 0..1: fracción del cuadro apoyada (0 = en el aire)
   rockLoad: number; // carga mientras toca, en pesos de la piedra
+  rockHeight: number; // m del centro sobre el suelo (más alto = más parada)
+  rockRise: number; // m/s que sube el centro respecto del suelo
   rockSurface: string;
   rockGrounded: boolean;
   rockDistance: number; // m desde el jugador
@@ -43,6 +45,13 @@ interface Samples {
   grunt: AudioBuffer[];
 }
 
+interface ClickBank {
+  small: AudioBuffer[];
+  big: AudioBuffer[];
+  chunk: AudioBuffer[];
+  sand: AudioBuffer[];
+}
+
 export class ProtoAudio {
   private samples: Samples | null = null;
   private lastPick = new Map<AudioBuffer[], number>();
@@ -50,7 +59,7 @@ export class ProtoAudio {
   private ctx: AudioContext;
   private master: GainNode;
   private noise: AudioBuffer;
-  private clicks: { small: AudioBuffer[]; big: AudioBuffer[]; chunk: AudioBuffer[]; sand: AudioBuffer[] };
+  private clicks: ClickBank;
   private crackleT = Infinity;
   private sandT = Infinity;
   private windGain: GainNode;
@@ -64,9 +73,12 @@ export class ProtoAudio {
   private cloudK = 0;
   private humGain: GainNode;
   private pushOff = 99;
+  private pushTime = 0;
   private lastGrunt = 0;
   private hardTime = 0;
   private nextHardSound = 0;
+  private struggling = false;
+  private lastStruggle = -99;
   // Canal de la piedra: aire (filtro de distancia) → panner 3D, y un envío
   // a un eco de montaña que crece con la distancia.
   private rockIn: GainNode;
@@ -199,7 +211,7 @@ export class ProtoAudio {
       src.start(now, Math.random() * buffer.duration);
     }
     // windGain ronda 0.05 ± 0.03: lo compensa para el nivel de la grabación.
-    g.gain.setTargetAtTime(4, now, 1.5);
+    g.gain.setTargetAtTime(5.6, now, 1.5);
     this.windSynthGain?.gain.setTargetAtTime(0, now, 1.5);
   }
 
@@ -317,7 +329,8 @@ export class ProtoAudio {
     }
   }
 
-  /** Un choque entre piedritas: un chasquido seco de milisegundos. Los grandes suenan más graves (piedras más grandes). A veces
+  /** Un choque entre piedritas: un chasquido seco de milisegundos.
+   *  Los grandes suenan más graves (piedras más grandes). A veces
    *  arrastra a otros enseguida: la racha "trk". */
   private particle(at: number, a: number, surface: string, chain: boolean): void {
     if (a < 0.004) return;
@@ -362,12 +375,11 @@ export class ProtoAudio {
     }
   }
 
-
   /** Banco de chasquidos sintéticos. Piedra contra piedra no tiene tono:
    *  un golpe seco de banda ancha. Ruido que se apaga en milisegundos, solo
    *  recortado arriba y abajo con filtros de un polo (sin resonancia: con
    *  resonancia suena a gotas). Chicos (piedritas) y grandes (piedras). */
-  private makeClickBank(): { small: AudioBuffer[]; big: AudioBuffer[]; chunk: AudioBuffer[]; sand: AudioBuffer[] } {
+  private makeClickBank(): ClickBank {
     const sr = this.ctx.sampleRate;
     const make = (tau: number, lp: number, hp: number): AudioBuffer => {
       const len = Math.floor(sr * tau * 7);
@@ -450,11 +462,9 @@ export class ProtoAudio {
       for (const p of peaks) {
         const b = this.ctx.createBuffer(1, len, sr);
         const d = b.getChannelData(0);
-        let peak = 0;
         for (let i = 0; i < len; i++) {
           const env = Math.min(1, i / pre) * Math.exp(-Math.max(0, i - pre) / (sr * 0.0018));
           d[i] = src[p - pre + i] * env;
-          peak = Math.max(peak, Math.abs(d[i]));
         }
         // Opacos: pasa-bajos de un polo a ~2 kHz, dos veces.
         const a = Math.exp((-2 * Math.PI * 2000) / sr);
@@ -462,7 +472,7 @@ export class ProtoAudio {
           let l = 0;
           for (let i = 0; i < len; i++) d[i] = l = (1 - a) * d[i] + a * l;
         }
-        peak = 0;
+        let peak = 0;
         for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i]));
         for (let i = 0; i < len; i++) d[i] /= peak || 1;
         this.clicks.small.push(b);
@@ -547,19 +557,80 @@ export class ProtoAudio {
     return b;
   }
 
-  /** Quejido de esfuerzo. Respeta una pausa mínima para no repetirse. */
-  private grunt(gain: number, minGap: number, rate = 1): boolean {
+  /** Quejido de esfuerzo. Respeta una pausa mínima para no repetirse y,
+   *  salvo que sea urgente (atajar, golpe), una pausa general entre quejidos
+   *  de 2.5–4 s. Cada uno sale distinto: con dos grabaciones, varía tono,
+   *  color de la voz, largo (a veces solo el arranque, "hm!"), punto de
+   *  arranque y brillo; más esfuerzo → más fuerte, más largo y más brillante. */
+  private grunt(gain: number, minGap: number, rate = 1, opts: { urgent?: boolean; effort?: number } = {}): boolean {
     const now = this.ctx.currentTime;
-    if (!this.samples || now - this.lastGrunt < minGap) return false;
-    // Pitch ±9 %, volumen ±20 % y un poco más o menos de brillo, para que
-    // dos grabaciones no suenen siempre igual.
-    const pitch = rate * (0.91 + Math.random() * 0.18);
-    const dyn = gain * (0.8 + Math.random() * 0.4);
-    const d = this.play(this.pick(this.samples.grunt), dyn, pitch, { lowpass: 2500 + Math.random() * 6000 });
-    this.lastGrunt = now + d;
+    if (!this.samples) return false;
+    const since = now - this.lastGrunt;
+    if (since < minGap) return false;
+    if (!opts.urgent && since < 2.5 + Math.random() * 1.5) return false;
+    const effort = clamp(opts.effort ?? 0.5, 0, 1);
+    const buf = this.pick(this.samples.grunt);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const pitch = rate * (0.88 + Math.random() * 0.22) * lerp(0.96, 1.04, effort);
+    src.playbackRate.value = pitch;
+    // Color de la voz: un realce o recorte suave en un lugar distinto cada vez.
+    const color = this.ctx.createBiquadFilter();
+    color.type = 'peaking';
+    color.frequency.value = 500 + Math.random() * 1500;
+    color.Q.value = 1;
+    color.gain.value = -5 + Math.random() * 10;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = lerp(1800, 6000, effort) * (0.7 + Math.random() * 0.6);
+    const g = this.ctx.createGain();
+    const vol = gain * (0.75 + Math.random() * 0.45);
+    const offset = Math.random() * 0.06;
+    const full = (buf.duration - offset) / pitch;
+    // Corto ("hm!") o entero: con poco esfuerzo, más seguido corto.
+    const short = Math.random() < lerp(0.55, 0.2, effort);
+    const dur = short ? full * (0.35 + Math.random() * 0.25) : full;
+    g.gain.setValueAtTime(vol, now);
+    if (short) g.gain.setTargetAtTime(0.0001, now + dur * 0.8, 0.05);
+    src.connect(color).connect(lp).connect(g).connect(this.master);
+    src.start(now, offset);
+    src.stop(now + dur + 0.3);
+    this.lastGrunt = now + dur;
     // El jadeo espera a que termine el quejido.
-    this.nextBreath = Math.max(this.nextBreath, now + d + 0.15);
+    this.nextBreath = Math.max(this.nextBreath, now + dur + 0.15);
     return true;
+  }
+
+  /** Suspiro al dejar de empujar: una exhalación larga que baja. Si hay
+   *  grabaciones, un jadeo estirado y apagado; debajo, aire con formantes de
+   *  "ah" que cae de tono. */
+  private sigh(fatigue: number): void {
+    const now = this.ctx.currentTime;
+    // Si recién soltó un quejido, espera a que termine.
+    const at = Math.max(now + 0.12, this.lastGrunt + 0.05);
+    const dur = lerp(1.0, 1.5, fatigue) * (0.9 + Math.random() * 0.2);
+    const vol = lerp(0.35, 0.6, fatigue) * (0.85 + Math.random() * 0.3);
+    if (this.samples) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pick(this.samples.pant);
+      src.playbackRate.value = 0.74 + Math.random() * 0.08;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, at);
+      lp.frequency.exponentialRampToValueAtTime(1100, at + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.07);
+      g.gain.setTargetAtTime(0.0001, at + dur * 0.35, dur * 0.25);
+      src.connect(lp).connect(g).connect(this.master);
+      src.start(at);
+      src.stop(at + dur + 0.3);
+    }
+    // Aire: dos formantes de "ah" que bajan, como una exhalación larga.
+    for (const [f0, f1, k] of [[760, 560, 1], [1250, 950, 0.6]] as const) {
+      this.burst({ at, dur, gain: vol * 0.12 * k, type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, attack: 0.09 });
+    }
+    this.nextBreath = Math.max(this.nextBreath, at + dur + 0.4);
   }
 
   /** Jadeo fuerte suelto, de esfuerzo (no del ritmo de la respiración). */
@@ -660,14 +731,14 @@ export class ProtoAudio {
   /** Atajar la piedra: golpe pesado contra el cuerpo y un quejido. */
   catchRock(strength: number): void {
     this.thump(0.4 + 0.4 * strength, 48, 0.4, 0.7);
-    if (this.grunt(0.6 + 0.3 * strength, 0.3)) return;
+    if (this.grunt(0.6 + 0.3 * strength, 0.3, 1, { urgent: true, effort: 0.6 + 0.4 * strength })) return;
     this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600 });
   }
 
   /** La piedra pasa y lo aparta de un golpe. */
   knocked(): void {
     this.thump(0.5, 60, 0.3, 0.6);
-    if (this.grunt(0.8, 0.3, 1.08)) return;
+    if (this.grunt(0.8, 0.3, 1.08, { urgent: true, effort: 0.9 })) return;
     this.burst({ dur: 0.35, gain: 0.15, type: 'bandpass', freq: 1100, q: 1.2, attack: 0.01, freqEnd: 700 });
   }
 
@@ -829,10 +900,33 @@ export class ProtoAudio {
 
     // Arrancar a empujar: un quejido al hacer fuerza, si venía sin empujar.
     if (f.pushing) {
-      if (this.pushOff > 0.8) this.grunt(lerp(0.45, 0.7, f.fatigue), 1.2);
+      // No siempre: la mitad de las veces arranca en silencio.
+      if (this.pushOff > 1.5 && Math.random() < 0.5) this.grunt(lerp(0.45, 0.7, f.fatigue), 1.2, 1, { effort: 0.3 + 0.4 * f.fatigue });
       this.pushOff = 0;
+      this.pushTime += dt;
     } else {
+      // Deja de empujar después de un rato: suelta el aire.
+      if (this.pushOff === 0 && this.pushTime > 1.2 && !f.exhausted) this.sigh(f.fatigue);
       this.pushOff += dt;
+      this.pushTime = 0;
+    }
+
+    // Cuesta hacerla rodar: la está levantando sobre una arista (el centro
+    // sube mientras empuja), está parada sobre un costado, o hace bastante
+    // fuerza y avanza poco. Cada vez que se pone así, un quejido de esfuerzo.
+    const lifting = clamp((f.rockRise - 0.03) / 0.1, 0, 1);
+    const tall = clamp((f.rockHeight - 0.88) / 0.06, 0, 1);
+    const grinding = clamp((f.strain - 0.45) / 0.35, 0, 1) * (1 - clamp(f.rockSpeed / 0.6, 0, 1));
+    const struggle = f.pushing && !f.exhausted ? Math.max(lifting, grinding) * (0.75 + 0.25 * tall) + 0.25 * tall * grinding : 0;
+    if (!this.struggling && struggle > 0.55) {
+      this.struggling = true;
+      if (now - this.lastStruggle > 5 + Math.random() * 3 && this.grunt(lerp(0.5, 0.75, f.fatigue) * (0.8 + 0.3 * struggle), 1.2, 1, { effort: struggle })) {
+        this.lastStruggle = now;
+        // Que el siguiente sonido de esfuerzo sostenido no se le pegue.
+        this.nextHardSound = Math.max(this.nextHardSound, now + 2);
+      }
+    } else if (this.struggling && struggle < 0.3) {
+      this.struggling = false;
     }
 
     // Cuesta empujar: hace mucha fuerza y la piedra casi no avanza (pendiente
@@ -846,15 +940,15 @@ export class ProtoAudio {
       this.hardTime += dt;
       if (wasEasy && this.hardTime >= 0.35) {
         // Se puso difícil.
-        this.grunt(lerp(0.55, 0.8, f.fatigue), 1.5);
-        this.nextHardSound = now + lerp(3.5, 2, f.fatigue) * (0.8 + Math.random() * 0.4);
+        this.grunt(lerp(0.55, 0.8, f.fatigue), 1.5, 1, { effort: 0.7 + 0.3 * f.fatigue });
+        this.nextHardSound = now + lerp(5, 3, f.fatigue) * (0.8 + Math.random() * 0.4);
       } else if (this.hardTime >= 0.35 && now >= this.nextHardSound) {
-        if (Math.random() < 0.55) {
+        if (Math.random() < 0.65) {
           this.hardPant(f.fatigue);
         } else {
-          this.grunt(lerp(0.45, 0.7, f.fatigue), 1.5);
+          this.grunt(lerp(0.45, 0.7, f.fatigue), 1.5, 1, { effort: hard });
         }
-        this.nextHardSound = now + lerp(4.5, 2.2, f.fatigue) * (0.75 + Math.random() * 0.5);
+        this.nextHardSound = now + lerp(7, 3.5, f.fatigue) * (0.75 + Math.random() * 0.5);
       }
     } else {
       this.hardTime = Math.max(0, this.hardTime - dt * 2);
