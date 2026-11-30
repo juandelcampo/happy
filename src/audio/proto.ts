@@ -12,6 +12,7 @@ export interface AudioFrame {
   rhythmGood: number; // 0..1, ritmo bueno sostenido
   pushing: boolean;
   surface: string;
+  leash: number; // 0..1, intensidad de la correa
 }
 
 export class ProtoAudio {
@@ -25,6 +26,9 @@ export class ProtoAudio {
   private nextBreath = 0;
   private breathIn = true;
   private lastCrunch = 0;
+  private ambient: BiquadFilterNode;
+  private paused = false;
+  private silence = 0;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -32,6 +36,13 @@ export class ProtoAudio {
     this.master.gain.value = 0;
     this.master.connect(this.ctx.destination);
     this.noise = this.makeNoise(3);
+    // Sonidos del mundo (viento; después cigarras, pájaros): pasan por un
+    // filtro que la correa va cerrando.
+    this.ambient = this.ctx.createBiquadFilter();
+    this.ambient.type = 'lowpass';
+    this.ambient.frequency.value = 20000;
+    this.ambient.Q.value = 0.5;
+    this.ambient.connect(this.master);
 
     // Roce de la piedra: ruido marrón filtrado, sigue la velocidad.
     const brown = this.makeBrown(4);
@@ -61,7 +72,7 @@ export class ProtoAudio {
     wf.frequency.value = 500;
     this.windGain = this.ctx.createGain();
     this.windGain.gain.value = 0.05;
-    wind.connect(wf).connect(this.windGain).connect(this.master);
+    wind.connect(wf).connect(this.windGain).connect(this.ambient);
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.07;
     const lfoGain = this.ctx.createGain();
@@ -81,8 +92,36 @@ export class ProtoAudio {
     this.master.gain.setTargetAtTime(0.9, this.ctx.currentTime, 1.5);
   }
 
+  private applyMaster(tau: number): void {
+    const g = this.paused ? 0 : 0.9 * (1 - 0.95 * this.silence);
+    this.master.gain.setTargetAtTime(g, this.ctx.currentTime, tau);
+  }
+
   setPaused(paused: boolean): void {
-    this.master.gain.setTargetAtTime(paused ? 0 : 0.9, this.ctx.currentTime, 0.2);
+    this.paused = paused;
+    this.applyMaster(0.2);
+  }
+
+  /** Correa: el mundo se apaga; en el fundido a blanco, casi silencio. */
+  setLeash(intensity: number, white: number): void {
+    const f = 20000 * Math.pow(300 / 20000, Math.pow(intensity, 0.7));
+    this.ambient.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.15);
+    if (Math.abs(white - this.silence) > 0.01) {
+      this.silence = white;
+      this.applyMaster(0.1);
+    }
+  }
+
+  /** Atajar la piedra: golpe pesado contra el cuerpo y un quejido. */
+  catchRock(strength: number): void {
+    this.thump(0.4 + 0.4 * strength, 48, 0.4, 0.7);
+    this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600 });
+  }
+
+  /** La piedra pasa y lo aparta de un golpe. */
+  knocked(): void {
+    this.thump(0.5, 60, 0.3, 0.6);
+    this.burst({ dur: 0.35, gain: 0.15, type: 'bandpass', freq: 1100, q: 1.2, attack: 0.01, freqEnd: 700 });
   }
 
   private makeNoise(seconds: number): AudioBuffer {
@@ -227,8 +266,9 @@ export class ProtoAudio {
 
     // Respiración: tranquila → audible → jadeo.
     if (now >= this.nextBreath) {
-      const period = lerp(4.2, 1.0, Math.pow(f.fatigue, 0.8));
-      const vol = lerp(0.012, 0.16, Math.pow(f.fatigue, 1.2)) * (f.pushing ? 1.2 : 1);
+      // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
+      const period = lerp(lerp(4.2, 1.0, Math.pow(f.fatigue, 0.8)), 3.4, f.leash);
+      const vol = Math.max(lerp(0.012, 0.16, Math.pow(f.fatigue, 1.2)) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
       if (this.breathIn) {
         this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25 });
         this.nextBreath = now + period * 0.42;

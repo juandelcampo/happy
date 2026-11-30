@@ -15,11 +15,13 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   let wx = fx * intent.fwd + rx * intent.strafe;
   let wz = fz * intent.fwd + rz * intent.strafe;
   const len = Math.hypot(wx, wz);
+  const wantsRun = intent.run && len > 1e-3 && intent.fwd >= 0 && !s.exhausted && s.fatigue < 0.95 && s.leash < 0.3;
+  s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
   if (len < 1e-3) return;
   wx /= len;
   wz /= len;
 
-  let speed = P.walkSpeed * (1 - 0.3 * s.fatigue);
+  let speed = (P.walkSpeed + (P.runSpeed - P.walkSpeed) * s.running) * (1 - 0.3 * s.fatigue) * (1 - 0.8 * s.leash);
   const probe = 0.4;
   const h0 = heightAt(s.pos.x, s.pos.z);
   const grade = (heightAt(s.pos.x + wx * probe, s.pos.z + wz * probe) - h0) / probe;
@@ -31,7 +33,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
 
   // No atravesar la piedra ni los frenos.
   const t = ph.rock.translation();
-  [nx, nz] = pushOut(nx, nz, t.x, t.z, 0.95);
+  [nx, nz] = pushOut(nx, nz, t.x, t.z, 1.15);
   for (const o of OBSTACLES) {
     if (o.kind === 'boulder') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);
     else if (Math.abs(nx - o.x) < o.size + 0.3 && Math.abs(nz - o.z) < 0.65) {

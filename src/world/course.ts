@@ -145,7 +145,7 @@ export function analyticHeight(x: number, z: number): number {
   if (z > COURSE_LENGTH + 2) h += (z - COURSE_LENGTH - 2) ** 2 * 0.6;
   // Irregularidad leve; más fuerte en el pedregal.
   const s = surfaceAt(z);
-  const amp = s === 'gravel' ? 0.09 : s === 'rock' ? 0.06 : 0.04;
+  const amp = s === 'gravel' ? 0.1 : s === 'rock' ? 0.08 : s === 'dirt' ? 0.07 : 0.05;
   h += (valueNoise(x * 0.9, z * 0.9) - 0.5) * amp * 2;
   h += (valueNoise(x * 3.1 + 17, z * 3.1) - 0.5) * amp;
   return h;
@@ -242,4 +242,64 @@ export function segmentStarts(): { name: string; z: number }[] {
     acc += s.length;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Piedritas: pequeñas, semienterradas. La piedra cabecea al pasarlas y, al
+// soltarla, puede quedar anclada en una. Deterministas: siempre las mismas.
+
+export interface Pebble {
+  x: number;
+  y: number; // centro
+  z: number;
+  r: number;
+}
+
+const PEBBLE_DENSITY: Record<Surface, number> = {
+  landing: 0.6,
+  dirt: 1.3,
+  gravel: 0.4,
+  rock: 0.8,
+};
+
+export const PEBBLES: Pebble[] = (() => {
+  const out: Pebble[] = [];
+  const cell = 0.7; // una tirada por celda
+  for (let z = 0; z < COURSE_LENGTH; z += cell) {
+    const dens = PEBBLE_DENSITY[surfaceAt(z)];
+    for (let x = -8.5; x < 8.5; x += cell) {
+      const ix = Math.round(x * 10), iz = Math.round(z * 10);
+      const roll = hash2(ix * 7 + 1, iz * 13 + 5);
+      const big = hash2(ix * 3 + 11, iz * 5 + 17) < 0.007;
+      if (roll > dens && !big) continue;
+      const px = x + hash2(ix + 101, iz + 7) * cell;
+      const pz = z + hash2(ix + 33, iz + 211) * cell;
+      const t = hash2(ix + 59, iz + 61);
+      const r = big ? 0.1 + t * 0.04 : 0.03 + t * t * 0.055;
+      out.push({ x: px, z: pz, r, y: heightAt(px, pz) + r * 0.3 });
+    }
+  }
+  return out;
+})();
+
+// Índice espacial simple por fila de 1 m en Z, para consultas rápidas.
+const pebbleRows: Pebble[][] = [];
+for (const p of PEBBLES) (pebbleRows[Math.floor(p.z)] ??= []).push(p);
+
+/**
+ * ¿Hay una piedrita donde la piedra se puede calzar? Busca cuesta abajo del
+ * centro de la piedra, en la franja donde apoyaría al retroceder.
+ */
+export function pebbleToWedge(x: number, z: number, downX: number, downZ: number, minR = 0.04): Pebble | null {
+  let best: Pebble | null = null;
+  for (let row = Math.floor(z) - 2; row <= Math.floor(z) + 2; row++) {
+    for (const p of pebbleRows[row] ?? []) {
+      if (p.r < minR) continue;
+      const dx = p.x - x, dz = p.z - z;
+      const along = dx * downX + dz * downZ;
+      const lateral = Math.abs(-dx * downZ + dz * downX);
+      if (along > 0.3 && along < 1.4 && lateral < 0.6 && (!best || p.r > best.r)) best = p;
+    }
+  }
+  return best;
 }

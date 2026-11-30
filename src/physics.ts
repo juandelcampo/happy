@@ -3,7 +3,7 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from './config.ts';
-import { GRID, NX, NZ, OBSTACLES, heightAt, heights } from './world/course.ts';
+import { GRID, NX, NZ, OBSTACLES, PEBBLES, heightAt, heights } from './world/course.ts';
 import { ROCK_AXES, ROCK_COM, buildRockHullPoints } from './world/rockShape.ts';
 
 export const PHYSICS_DT = 1 / 60;
@@ -60,6 +60,11 @@ export function createPhysics(): Physics {
         R.ColliderDesc.cuboid(o.size, 0.45, 0.35).setTranslation(o.x, y + 0.3, o.z).setFriction(0.8),
       );
     }
+  }
+
+  // Piedritas
+  for (const p of PEBBLES) {
+    world.createCollider(R.ColliderDesc.ball(p.r).setTranslation(p.x, p.y, p.z).setFriction(1).setRestitution(0.05));
   }
 
   // La piedra

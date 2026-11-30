@@ -10,7 +10,20 @@ import { Screens } from './intro.ts';
 import { PHYSICS_DT, createPhysics, initRapier, placeRock } from './physics.ts';
 import { advanceSteps, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
-import { applyMouseLook, applyRockForces, canEngage, startEngage, updateContact, updateDerived } from './player/push.ts';
+import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
+import {
+  applyMouseLook,
+  applyRockForces,
+  canCatch,
+  canEngage,
+  catchRock,
+  dodgeRock,
+  placeAtRock,
+  startEngage,
+  updateContact,
+  updateDerived,
+} from './player/push.ts';
+import { Post } from './render/post.ts';
 import { type Intent, type SimEvent, createPlayerState } from './player/state.ts';
 import { updateWalk } from './player/walk.ts';
 import { heightAt } from './world/course.ts';
@@ -41,10 +54,14 @@ async function main(): Promise<void> {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 400);
+  const post = new Post(renderer);
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setSize(Math.max(1, Math.floor(w * P.renderScale)), Math.max(1, Math.floor(h * P.renderScale)), false);
+    const rw = Math.max(1, Math.floor(w * P.renderScale));
+    const rh = Math.max(1, Math.floor(h * P.renderScale));
+    renderer.setSize(rw, rh, false);
+    post.setSize(rw, rh);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -56,9 +73,11 @@ async function main(): Promise<void> {
 
   // Estado inicial: en la base, con las manos sobre la piedra.
   let s = createPlayerState();
+  let leash = createLeash();
   const resetToStart = (z = 4) => {
     placeRock(ph, 0, z);
     s = createPlayerState();
+    leash = createLeash();
     s.pos = { x: 0, y: heightAt(0, z - 1.2), z: z - 1.2 };
     s.phase = 'engaging';
     s.engageT = 0;
@@ -73,6 +92,7 @@ async function main(): Promise<void> {
 
   const debug = new DebugPanel({
     state: () => s,
+    leash: () => leash,
     teleport: (z) => resetToStart(z),
     setRenderScale: () => resize(),
     fps: () => fps,
@@ -122,15 +142,19 @@ async function main(): Promise<void> {
     const S = input.isDown('KeyS') || input.isDown('ArrowDown');
     const A = input.isDown('KeyA') || input.isDown('ArrowLeft');
     const D = input.isDown('KeyD') || input.isDown('ArrowRight');
-    const intent: Intent = {
+    const locked = leashLocked(leash); // en pleno fundido a blanco: sin control
+    const intent: Intent = locked
+      ? { push: false, resettle: false, leave: false, fwd: 0, strafe: 0, run: false }
+      : {
       push: W,
       resettle: input.wasPressed('Space'),
       leave: ['KeyS', 'KeyA', 'KeyD', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((c) => input.wasPressed(c)),
       fwd: (W ? 1 : 0) - (S ? 1 : 0),
       strafe: (D ? 1 : 0) - (A ? 1 : 0),
+      run: input.isDown('ShiftLeft') || input.isDown('ShiftRight'),
     };
 
-    applyMouseLook(s, input.mouseDX, input.mouseDY);
+    if (!locked) applyMouseLook(s, input.mouseDX, input.mouseDY);
     updateDerived(s, ph);
 
     const events: SimEvent[] = [];
@@ -146,13 +170,20 @@ async function main(): Promise<void> {
       case 'slipping':
         s.slipT += dt;
         if (s.slipT > 1.1) s.phase = 'walking';
+        dodgeRock(s, ph, events);
         break;
       case 'walking':
         if (intent.push && canEngage(s, ph)) startEngage(s, ph, events);
+        else if (intent.push && canCatch(s, ph)) catchRock(s, ph, events);
         else updateWalk(s, ph, intent, dt, events);
+        if (s.phase === 'walking') dodgeRock(s, ph, events);
         break;
     }
     updateFatigue(s, dt);
+
+    // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
+    if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
+    s.leash = leash.intensity;
 
     // Física a paso fijo
     acc = Math.min(acc + dt, PHYSICS_DT * 4);
@@ -182,6 +213,8 @@ async function main(): Promise<void> {
       else if (e.type === 'step') audio.step(e.surface, e.pushing);
       else if (e.type === 'release' || e.type === 'exhausted') audio.handsOff();
       else if (e.type === 'engage') audio.handsOn();
+      else if (e.type === 'catch') audio.catchRock(e.strength);
+      else if (e.type === 'knocked') audio.knocked();
     }
 
     const t = ph.rock.translation();
@@ -195,9 +228,11 @@ async function main(): Promise<void> {
         rhythmGood: Math.min(1, s.goodRhythmTime / 60),
         pushing: s.pushing,
         surface: s.surface,
+        leash: leash.intensity,
       },
       dt,
     );
+    audio?.setLeash(leash.intensity, leash.white);
     screens.updateHint(s.pushedDistance);
   };
 
@@ -235,21 +270,24 @@ async function main(): Promise<void> {
 
     if (!started) {
       // Antes del clic, que la piedra se asiente sin nadie.
-      if (s.phase === 'engaging') updateContact(s, ph, { push: false, resettle: false, leave: false, fwd: 0, strafe: 0 }, dt, []);
+      if (s.phase === 'engaging') updateContact(s, ph, { push: false, resettle: false, leave: false, fwd: 0, strafe: 0, run: false }, dt, []);
       ph.world.step();
     }
 
     placeCamera(camera, s, time, paused ? 0 : dt);
     hands.update(camera, s, world.rock, paused ? 0 : dt, time);
     world.follow(s.pos.x, s.pos.y, s.pos.z);
-    renderer.render(world.scene, camera);
+    post.desat = 0.9 * leash.intensity;
+    post.vignette = 0.65 * leash.intensity;
+    post.white = leash.white;
+    post.render(world.scene, camera);
     debug.update();
     input.endFrame();
   };
   requestAnimationFrame(frame);
 
   // Solo en desarrollo: acceso al estado para las pruebas automáticas.
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__happy = { state: () => s, rock: () => ph.rock.translation() };
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__happy = { state: () => s, leash: () => leash, rock: () => ph.rock.translation() };
 }
 
 void main();

@@ -27,7 +27,7 @@ let fallStart = 0;
 for (let f = 0; f < 60 * 30; f++) {
   t += dt;
   updateDerived(s, ph);
-  const intent: Intent = { push: false, resettle: false, leave: false, fwd: 0, strafe: 0 };
+  const intent: Intent = { push: false, resettle: false, leave: false, fwd: 0, strafe: 0, run: false };
   const rock = ph.rock.translation();
   if (escapedAt < 0) {
     intent.push = true; // sin reacomodar nunca
@@ -38,6 +38,7 @@ for (let f = 0; f < 60 * 30; f++) {
     const aim = far ? below : rock;
     s.lookYaw = Math.atan2(-(aim.x - s.pos.x), -(aim.z - s.pos.z));
     intent.fwd = far ? 1 : 0;
+    intent.run = process.env.RUN === '1';
     intent.push = !far;
   } else if (s.phase === 'contact') {
     intent.push = true;

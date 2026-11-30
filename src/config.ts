@@ -21,10 +21,14 @@ export const P = {
   strength: 2.2, // fuerza máxima, en múltiplos del peso a 30°
   pushHeight: 0.15, // dónde apoyan las manos, sobre el centro de masa (m)
   rollTorque: 15000, // N·m máximos para hacerla rodar
-  rollGain: 3,
+  rollGain: 1.5,
   pushFriction: 0.3, // agarre piedra-suelo mientras se empuja (arrastre + rodadura)
   frictionAssist: 0.5, // cuánto de ese roce compensa el empuje
-  rollRadius: 0.58,
+  rollRadius: 0.8,
+  lateralGrip: 12, // cuánto corrigen las manos la deriva lateral (1/s)
+  yawDamping: 4, // cuánto frenan el giro sobre sí misma (1/s)
+  effortRise: 1.2, // s hasta el esfuerzo máximo si la piedra no avanza
+  effortFatigue: 1.5, // cansancio extra al máximo esfuerzo (×)
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
 
@@ -42,15 +46,18 @@ export const P = {
   // Soltar
   landingDeg: 4, // por debajo de esto, rellano
   holdSeconds: 2.5, // cuánto sostienen las manos al soltar en pendiente
-  holdStart: 0.92, // fracción del peso que sostienen al principio
+  holdStart: 0.92,
+  holdDamping: 3, // cuánto frenan las manos el retroceso al soltar (1/s) // fracción del peso que sostienen al principio
+  anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
+  creepMinSpeed: 0.15, // la tendencia a bajar solo actúa si ya rueda (m/s)
   creep: 0.6, // tendencia a bajar sola cuando nadie la sostiene
   creepRoll: 1.6, // ... y a volcarse cuesta abajo (brazo de palanca, m)
   looseFriction: 0.5, // agarre cuando nadie la sostiene en pendiente
   escapeSpeed: 1.1, // m/s cuesta abajo a partir de la cual la piedra se escapa
 
   // Cansancio (por segundo)
-  fatigueFlat: 1 / 420,
-  fatigueSteep: 1 / 75,
+  fatigueFlat: 1 / 600, // de 0 a agotado: 10 min empujando en plano
+  fatigueSteep: 1 / 240, // ... 4 min en la pendiente más fuerte
   fatigueHoldMul: 0.4,
   recoverRest: 1 / 35,
   recoverWalk: 1 / 90,
@@ -60,7 +67,17 @@ export const P = {
   eyeHeight: 1.62,
   eyeHeightPushing: 1.32, // inclinado sobre la piedra
   contactGap: 0.5, // distancia del ojo a la superficie de la piedra
+  catchSpeed: 2.0, // m/s máximos a los que se puede atajar la piedra
+
+  // La correa
+  leashFree: 30, // m de distancia efectiva sin efectos
+  leashLimit: 45, // m: fundido a blanco y regreso a la piedra
+  leashRise: 2, // s para que la intensidad suba de 0 a 1 (baja al doble)
+
   walkSpeed: 1.4,
+  runSpeed: 3.5,
+  runFatigue: 1 / 150, // cansancio por segundo corriendo
+  runStepLength: 0.8,
   mouseSens: 0.0022,
   lookYawLimitDeg: 40,
   lookDownDeg: 20,

@@ -17,8 +17,9 @@ rellano, pendiente suave (8°), rellano, pedregal (14°), rellano,
 pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
 **Controles:** mantener W empuja · espacio reacomoda · mouse mira ·
-S/A/D sueltan la piedra y pasan a caminar · W mirando la piedra de cerca
-la vuelve a agarrar · Esc pausa.
+S/A/D sueltan la piedra y pasan a caminar · Shift corre · W mirando la piedra de cerca
+la vuelve a agarrar · si baja rodando despacio, ponerse delante y W
+la ataja · Esc pausa.
 
 **Ocultos:** F2 abre el panel de depuración (parámetros en vivo, saltar
 a cada tramo, guardar ajustes en el navegador) · Shift + Retroceso
@@ -30,6 +31,9 @@ mantenido 5 s reinicia.
   tramo, sin navegador. `OVR='{"pushGain":8}' ONLY=push node tools/sim.ts`
   prueba otros parámetros.
 - `node tools/flow.ts`: ciclo completo de caída por error, caminar y retomar.
+- `node tools/ascent.ts`: un jugador simulado sube todo el recorrido; registra escapes y su causa.
+- `node tools/anchor-stats.ts`: frecuencia de anclaje al soltar, por pendiente.
+- `node tools/catch-leash.ts`: atajar la piedra y la correa.
 - `node tools/browser-check.mjs <url> <carpeta>`: prueba en Chrome sin
   pantalla, con capturas (necesita el servidor de desarrollo andando).
 
@@ -41,6 +45,8 @@ mantenido 5 s reinicia.
 - `src/player/push.ts`: empuje, desequilibrio, reacomodo, soltar, caída.
 - `src/player/body.ts`: cansancio y cámara.
 - `src/player/walk.ts`: caminar sin la piedra.
+- `src/player/leash.ts`: la correa (no alejarse de la piedra).
+- `src/render/post.ts`: posprocesado (desaturación salvo la piedra, viñeta, fundido).
 - `src/player/hands.ts`: manos provisorias apoyadas por rayos.
 - `src/audio/proto.ts`: sonido provisorio sintetizado.
 - `src/config.ts`: todos los parámetros ajustables.

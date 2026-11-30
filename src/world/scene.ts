@@ -1,7 +1,8 @@
 // Escena del hito 1: todo gris, una luz direccional, niebla.
 
 import * as THREE from 'three';
-import { GRID, NX, NZ, OBSTACLES, heightAt, heights, surfaceAt } from './course.ts';
+import { GRID, NX, NZ, OBSTACLES, PEBBLES, heightAt, heights, surfaceAt } from './course.ts';
+import { ROCK_LAYER } from '../render/post.ts';
 import { buildRockGeometry } from './rockShape.ts';
 
 export interface World3D {
@@ -47,6 +48,7 @@ export function buildWorld(): World3D {
   );
   rock.castShadow = true;
   rock.receiveShadow = true;
+  rock.layers.enable(ROCK_LAYER);
   scene.add(rock);
 
   // Frenos
@@ -66,6 +68,8 @@ export function buildWorld(): World3D {
     m.receiveShadow = true;
     scene.add(m);
   }
+
+  scene.add(buildPebbles());
 
   return {
     scene,
@@ -152,4 +156,25 @@ function gridTexture(): THREE.Texture {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+function buildPebbles(): THREE.InstancedMesh {
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  const mesh = new THREE.InstancedMesh(geo, mat, PEBBLES.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const c = new THREE.Color();
+  PEBBLES.forEach((p, i) => {
+    e.set(p.x * 7.1, p.z * 3.3, p.x * p.z);
+    q.setFromEuler(e);
+    m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(p.r, p.r * 0.8, p.r * 1.1));
+    mesh.setMatrixAt(i, m);
+    const g = 0.45 + ((p.x * 13.7 + p.z * 7.3) % 1 + 1) % 1 * 0.2;
+    mesh.setColorAt(i, c.setRGB(g, g * 0.98, g * 0.95));
+  });
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  return mesh;
 }

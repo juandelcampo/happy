@@ -20,7 +20,7 @@ function run(label: string, z0: number, seconds: number, mode: 'push' | 'release
   placeRock(ph, 0, z0);
   const s = createPlayerState();
   s.pos = { x: 0, y: heightAt(0, z0 - 1.2), z: z0 - 1.2 };
-  const intent: Intent = { push: mode === 'push', resettle: false, leave: false, fwd: 0, strafe: 0 };
+  const intent: Intent = { push: mode === 'push', resettle: false, leave: false, fwd: 0, strafe: 0, run: false };
   const startZ = ph.rock.translation().z;
   let escapes = 0, resettles = 0, angSum = 0, n = 0, escapeAt = -1;
   const frameDt = 1 / 30;
@@ -46,13 +46,13 @@ function run(label: string, z0: number, seconds: number, mode: 'push' | 'release
     `${label.padEnd(26)} ${mode.padEnd(7)} pend=${s.slopeDeg.toFixed(1).padStart(5)}°  ` +
       `avance=${dz.toFixed(2).padStart(6)} m en ${elapsed.toFixed(1)} s  v=${(dz / elapsed).toFixed(2)} m/s  ` +
       `objetivo=${s.targetSpeed.toFixed(2)}  reacom=${resettles}  cansancio=${s.fatigue.toFixed(2)}  ` +
-      `giro=${(angSum / n).toFixed(2)} rad/s  escape=${escapes ? escapeAt.toFixed(1) + 's' : 'no'}  fase=${s.phase}`,
+      `giro=${(angSum / n).toFixed(2)} rad/s  escape=${escapes ? escapeAt.toFixed(1) + 's' : 'no'}  fase=${s.phase}${s.anchored ? ' (anclada)' : ''}  x=${t.x.toFixed(2)}`,
   );
 }
 
 const starts = segmentStarts();
 if (only !== 'release') for (const { name, z } of starts.slice(0, 8)) {
-  run(name, z + 4, 8, 'push');
+  run(name, z + 4, 15, 'push');
 }
 console.log('---');
 if (only !== 'push') for (const { name, z } of starts.slice(0, 8)) {

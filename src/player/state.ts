@@ -13,14 +13,21 @@ export interface Intent {
   /** Ejes de caminata, -1..1 */
   fwd: number;
   strafe: number;
+  /** Shift mantenido: correr (solo caminando sin la piedra) */
+  run: boolean;
 }
+
+/** Por qué se escapó la piedra (para depurar). */
+export type EscapeCause = 'imbalance' | 'jolt' | 'tooFar' | 'exhausted' | 'released';
 
 export type SimEvent =
   | { type: 'resettle'; quality: number; early: boolean }
-  | { type: 'escape' }
+  | { type: 'escape'; cause: EscapeCause }
   | { type: 'release' }
   | { type: 'engage' }
   | { type: 'exhausted' }
+  | { type: 'catch'; strength: number }
+  | { type: 'knocked' }
   | { type: 'step'; surface: string; pushing: boolean };
 
 export interface PlayerState {
@@ -44,6 +51,9 @@ export interface PlayerState {
   rhythmQuality: number; // promedio móvil 0..1
   goodRhythmTime: number; // segundos seguidos con buen ritmo
   holdT: number; // segundos desde que se soltó en pendiente
+  effort: number; // 0..1: empujar más fuerte cuando la piedra no avanza
+  lastEscape: EscapeCause | null; // para el panel de depuración
+  anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   heavySide: number; // -1 o 1
   resettleCooldown: number;
   resettleAnim: number; // 1 → 0 durante el gesto
@@ -54,6 +64,8 @@ export interface PlayerState {
   stepPhase: number;
   stillTime: number;
   eye: number; // altura de ojos actual (se inclina al empujar)
+  running: number; // 0..1, suavizado
+  leash: number; // 0..1, intensidad de la correa (la calcula leash.ts)
 
   // Derivados por cuadro (para cámara, audio, manos y depuración)
   slopeDeg: number;
@@ -82,6 +94,9 @@ export function createPlayerState(): PlayerState {
     rhythmQuality: 0.5,
     goodRhythmTime: 0,
     holdT: 0,
+    anchored: false,
+    lastEscape: null,
+    effort: 0,
     heavySide: 1,
     resettleCooldown: 0,
     resettleAnim: 0,
@@ -92,6 +107,8 @@ export function createPlayerState(): PlayerState {
     stepPhase: 0,
     stillTime: 0,
     eye: 1.42,
+    running: 0,
+    leash: 0,
     slopeDeg: 0,
     onLanding: true,
     surface: 'landing',

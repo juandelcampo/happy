@@ -1,14 +1,14 @@
-// La forma de la piedra: un bloque de caliza irregular, algo más de un
-// metro, más alto que ancho, con caras planas que la hacen trabarse.
+// La forma de la piedra: una roca de caliza casi esférica, de ~1,6 m,
+// apenas más alta que ancha, con caras planas suaves que la hacen trabarse.
 // La misma función genera la malla visible y el casco convexo de la física.
 
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const ROCK_AXES = { x: 0.58, y: 0.75, z: 0.55 }; // semiejes (m)
+export const ROCK_AXES = { x: 0.8, y: 0.84, z: 0.78 }; // semiejes (m)
 
 /** Desplaza el centro de masa hacia el "lado más pesado" (local). */
-export const ROCK_COM = { x: 0.07, y: -0.05, z: 0.02 };
+export const ROCK_COM = { x: 0.08, y: -0.05, z: 0.02 };
 
 // Planos de corte que le dan caras: normal (local) y distancia al centro.
 const CUTS: [number, number, number, number][] = [
@@ -21,7 +21,7 @@ const CUTS: [number, number, number, number][] = [
   [-0.6, -0.7, 0.5, 0.52],
 ];
 
-const CUT_SCALE = 1.15;
+const CUT_SCALE = 1.62; // cortes suaves: caras chicas sobre una forma redonda
 
 function hash3(x: number, y: number, z: number): number {
   let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
@@ -45,7 +45,7 @@ function noise3(x: number, y: number, z: number): number {
 /** Lleva un punto de la esfera unidad a la superficie de la piedra. */
 export function rockSurfacePoint(dx: number, dy: number, dz: number, out: THREE.Vector3): THREE.Vector3 {
   const n = 0.75 * noise3(dx * 1.6 + 3, dy * 1.6, dz * 1.6) + 0.25 * noise3(dx * 4 + 9, dy * 4, dz * 4);
-  const r = 1 + (n - 0.5) * 0.28;
+  const r = 1 + (n - 0.5) * 0.16;
   out.set(dx * ROCK_AXES.x * r, dy * ROCK_AXES.y * r, dz * ROCK_AXES.z * r);
   // Cortes planos
   for (const [nx, ny, nz, d] of CUTS) {
