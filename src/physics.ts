@@ -1,12 +1,20 @@
-// Física: un terreno (heightfield), unos pocos frenos fijos y una sola
-// piedra como cuerpo rígido. Nada más.
+// Física: una sola piedra como cuerpo rígido, contra un pedazo de terreno
+// alrededor de ella (heightfield de 128 m) que se rearma cuando la piedra se
+// aleja. Las piedritas solo existen cerca de la piedra. Los frenos (rocas,
+// árboles, resaltes) son pocos y están siempre.
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from './config.ts';
-import { GRID, NX, NZ, OBSTACLES, PEBBLES, heightAt, heights } from './world/course.ts';
 import { ROCK_AXES, ROCK_COM, buildRockHullPoints } from './world/rockShape.ts';
+import { heightAt, terrain } from './world/terrain.ts';
 
 export const PHYSICS_DT = 1 / 60;
+
+const PATCH_SIZE = 128; // m
+const PATCH_CELL = 0.5; // m
+const PATCH_SNAP = 8; // el centro se ajusta a esta grilla
+const PATCH_REBUILD = 30; // m desde el centro para rearmar
+const PEBBLE_RADIUS = 26; // m alrededor de la piedra con piedritas físicas
 
 export interface Physics {
   R: typeof RAPIER;
@@ -16,6 +24,9 @@ export interface Physics {
   rockCollider: RAPIER.Collider;
   /** Vértices del casco en coordenadas locales de la piedra. */
   hull: Float32Array;
+  patch: { cx: number; cz: number; bare: boolean };
+  pebbles: RAPIER.Collider[];
+  pebbleCenter: { x: number; z: number };
 }
 
 let ready: Promise<void> | null = null;
@@ -24,53 +35,94 @@ export function initRapier(): Promise<void> {
   return ready;
 }
 
+function buildPatch(world: RAPIER.World, cx: number, cz: number, bare: boolean): RAPIER.Collider {
+  const n = Math.round(PATCH_SIZE / PATCH_CELL);
+  const T = terrain();
+  const hf = new Float32Array((n + 1) * (n + 1));
+  const x0 = cx - PATCH_SIZE / 2, z0 = cz - PATCH_SIZE / 2;
+  const sampler = bare && T.bareHeightAt ? T.bareHeightAt : T.heightAt;
+  // Rapier: filas sobre Z, índice i + j * (filas + 1), j = columna (X).
+  for (let j = 0; j <= n; j++) {
+    const x = x0 + j * PATCH_CELL;
+    for (let i = 0; i <= n; i++) hf[i + j * (n + 1)] = sampler(x, z0 + i * PATCH_CELL);
+  }
+  const desc = RAPIER.ColliderDesc.heightfield(n, n, hf, { x: PATCH_SIZE, y: 1, z: PATCH_SIZE }, RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES)
+    .setTranslation(cx, 0, cz)
+    .setFriction(0.9)
+    .setRestitution(0.05);
+  return world.createCollider(desc);
+}
+
+function rebuildPebbles(ph: Physics, x: number, z: number): void {
+  for (const c of ph.pebbles) ph.world.removeCollider(c, false);
+  ph.pebbles = [];
+  ph.pebbleCenter = { x, z };
+  if (ph.patch.bare) return;
+  const r = PEBBLE_RADIUS;
+  for (const p of terrain().pebblesIn(x - r, z - r, x + r, z + r)) {
+    ph.pebbles.push(
+      ph.world.createCollider(RAPIER.ColliderDesc.ball(p.r).setTranslation(p.x, p.y, p.z).setFriction(1).setRestitution(0.05)),
+    );
+  }
+}
+
+/** Rearma el pedazo de terreno y las piedritas si la piedra se alejó. */
+export function updatePatch(ph: Physics, force = false): void {
+  const t = ph.rock.translation();
+  const dx = t.x - ph.patch.cx, dz = t.z - ph.patch.cz;
+  if (force || Math.abs(dx) > PATCH_REBUILD || Math.abs(dz) > PATCH_REBUILD) {
+    const cx = Math.round(t.x / PATCH_SNAP) * PATCH_SNAP;
+    const cz = Math.round(t.z / PATCH_SNAP) * PATCH_SNAP;
+    const old = ph.terrain;
+    ph.terrain = buildPatch(ph.world, cx, cz, ph.patch.bare);
+    ph.world.removeCollider(old, false);
+    ph.patch.cx = cx;
+    ph.patch.cz = cz;
+    rebuildPebbles(ph, t.x, t.z);
+    return;
+  }
+  if (Math.hypot(t.x - ph.pebbleCenter.x, t.z - ph.pebbleCenter.z) > PEBBLE_RADIUS * 0.5) rebuildPebbles(ph, t.x, t.z);
+}
+
+/** Para la caída final: la ladera sin la ruta tallada, sin piedritas. */
+export function useBareTerrain(ph: Physics, bare: boolean): void {
+  if (ph.patch.bare === bare) return;
+  ph.patch.bare = bare;
+  updatePatch(ph, true);
+}
+
 export function createPhysics(): Physics {
   const R = RAPIER;
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = PHYSICS_DT;
-
-  // Heightfield: Rapier quiere las filas sobre Z y el índice en orden de
-  // columnas: i + j * (filas + 1). Nuestra grilla está en [iz * (NX+1) + ix].
-  const hf = new Float32Array((NX + 1) * (NZ + 1));
-  for (let iz = 0; iz <= NZ; iz++)
-    for (let ix = 0; ix <= NX; ix++) hf[iz + ix * (NZ + 1)] = heights[iz * (NX + 1) + ix];
-  const sizeX = GRID.xMax - GRID.xMin;
-  const sizeZ = GRID.zMax - GRID.zMin;
-  const terrainDesc = R.ColliderDesc.heightfield(
-    NZ,
-    NX,
-    hf,
-    { x: sizeX, y: 1, z: sizeZ },
-    R.HeightFieldFlags.FIX_INTERNAL_EDGES,
-  )
-    .setTranslation((GRID.xMin + GRID.xMax) / 2, 0, (GRID.zMin + GRID.zMax) / 2)
-    .setFriction(0.9)
-    .setRestitution(0.05);
-  const terrain = world.createCollider(terrainDesc);
+  const T = terrain();
 
   // Frenos naturales
-  for (const o of OBSTACLES) {
+  for (const o of T.obstacles) {
     const y = heightAt(o.x, o.z);
+    let desc: RAPIER.ColliderDesc;
     if (o.kind === 'boulder') {
-      world.createCollider(
-        R.ColliderDesc.ball(o.size).setTranslation(o.x, y + o.size * 0.45, o.z).setFriction(0.8),
-      );
+      desc = R.ColliderDesc.ball(o.size).setTranslation(o.x, y + o.size * 0.45, o.z);
+    } else if (o.kind === 'wall') {
+      desc = R.ColliderDesc.cuboid(o.size, 0.45, 0.35).setTranslation(o.x, y + 0.3, o.z);
+    } else if (o.kind === 'ledge') {
+      const yaw = o.yaw ?? 0;
+      // Asoma 18 cm: hay que sostener el empuje para pasarlo.
+      desc = R.ColliderDesc.cuboid(o.size, 0.3, 0.6)
+        .setTranslation(o.x, y - 0.12, o.z)
+        .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
     } else {
-      world.createCollider(
-        R.ColliderDesc.cuboid(o.size, 0.45, 0.35).setTranslation(o.x, y + 0.3, o.z).setFriction(0.8),
-      );
+      // Árbol: tronco
+      desc = R.ColliderDesc.cylinder(1.6, o.size).setTranslation(o.x, y + 1.5, o.z);
     }
-  }
-
-  // Piedritas
-  for (const p of PEBBLES) {
-    world.createCollider(R.ColliderDesc.ball(p.r).setTranslation(p.x, p.y, p.z).setFriction(1).setRestitution(0.05));
+    world.createCollider(desc.setFriction(0.8));
   }
 
   // La piedra
   const hull = buildRockHullPoints();
+  const start = T.start;
   const rockDesc = R.RigidBodyDesc.dynamic()
-    .setTranslation(0, heightAt(0, 4) + ROCK_AXES.y + 0.05, 4)
+    .setTranslation(start.x, heightAt(start.x, start.z) + ROCK_AXES.y + 0.05, start.z)
     .setLinearDamping(P.rockLinearDamping)
     .setAngularDamping(P.rockAngularDamping)
     .setCcdEnabled(true)
@@ -78,7 +130,6 @@ export function createPhysics(): Physics {
   const rock = world.createRigidBody(rockDesc);
   const m = P.rockMass;
   const a = ROCK_AXES;
-  // Inercia aproximada de un elipsoide sólido.
   const inertia = {
     x: (m / 5) * (a.y * a.y + a.z * a.z),
     y: (m / 5) * (a.x * a.x + a.z * a.z),
@@ -91,13 +142,28 @@ export function createPhysics(): Physics {
     .setRestitution(0.1);
   const rockCollider = world.createCollider(colDesc, rock);
 
-  return { R, world, terrain, rock, rockCollider, hull };
+  const cx = Math.round(start.x / PATCH_SNAP) * PATCH_SNAP;
+  const cz = Math.round(start.z / PATCH_SNAP) * PATCH_SNAP;
+  const ph: Physics = {
+    R,
+    world,
+    terrain: buildPatch(world, cx, cz, false),
+    rock,
+    rockCollider,
+    hull,
+    patch: { cx, cz, bare: false },
+    pebbles: [],
+    pebbleCenter: { x: 1e9, z: 1e9 },
+  };
+  updatePatch(ph);
+  return ph;
 }
 
-/** Recoloca la piedra quieta en un punto del recorrido. */
+/** Recoloca la piedra quieta en un punto. */
 export function placeRock(ph: Physics, x: number, z: number): void {
   ph.rock.setTranslation({ x, y: heightAt(x, z) + ROCK_AXES.y + 0.05, z }, true);
   ph.rock.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
   ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);
   ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  updatePatch(ph, true);
 }

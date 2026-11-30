@@ -3,7 +3,7 @@
 // escape con su causa. Uso: node tools/ascent.ts [minutos]
 import { PHYSICS_DT, createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, canEngage, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
+import { applyRockForces, canEngage, startEngage, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, wrapAngle } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { COURSE_LENGTH, heightAt, segmentAt } from '../src/world/course.ts';
@@ -27,13 +27,13 @@ for (let f = 0; f < (minutes * 60) / dt; f++) {
   const r = ph.rock.translation();
   maxZ = Math.max(maxZ, r.z);
   if (r.z > COURSE_LENGTH - 6) { console.log(`llegó arriba a los ${(t / 60).toFixed(1)} min`); break; }
-  const intent: Intent = { push: false, resettle: false, leave: false, fwd: 0, strafe: 0, run: false };
+  const intent: Intent = { push: false, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
   if (s.phase === 'contact' || s.phase === 'engaging') {
     // Descansar en rellanos si está cansado
     if (s.onLanding && s.fatigue > 0.45) resting = true;
     if (resting && s.fatigue < 0.08) resting = false;
     intent.push = !resting && !s.exhausted;
-    intent.resettle = s.imbalance >= 0.72;
+    autoBalance(s, dt);
     // Mirar hacia arriba del canal, corrigiendo hacia x = 0
     const tx = r.z > 92 && r.z < 104 ? 3 : 0; // esquivar el muro del rellano 2
     const aimYaw = Math.atan2(-(tx - r.x) * 0.6, -(6));

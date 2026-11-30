@@ -24,6 +24,7 @@ uniform sampler2D tRockDepth;
 uniform float desat;
 uniform float vignette;
 uniform float white;
+uniform float black;
 uniform float useMask;
 varying vec2 vUv;
 void main() {
@@ -42,12 +43,14 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
+  gl_FragColor.rgb *= 1.0 - black;
 }`;
 
 export class Post {
   desat = 0;
   vignette = 0;
   white = 0;
+  black = 0;
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -68,6 +71,7 @@ export class Post {
         desat: { value: 0 },
         vignette: { value: 0 },
         white: { value: 0 },
+        black: { value: 0 },
         useMask: { value: 0 },
       },
       depthTest: false,
@@ -118,6 +122,7 @@ export class Post {
     u.desat.value = this.desat;
     u.vignette.value = this.vignette;
     u.white.value = this.white;
+    u.black.value = this.black;
     u.useMask.value = useMask ? 1 : 0;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);

@@ -1,10 +1,10 @@
-// Empujar, desequilibrio, reacomodo, soltar y caída por error.
+// Empujar, equilibrio, soltar y caída por error.
 // El jugador no es un cuerpo físico: se apoya detrás de la piedra y le
 // aplica fuerzas. La piedra sí es física y el terreno decide el resto.
 
 import { P } from '../config.ts';
 import { PHYSICS_DT, type Physics } from '../physics.ts';
-import { SURFACE_FRICTION, SURFACE_SPEED, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt } from '../world/course.ts';
+import { SURFACE_FRICTION, SURFACE_SPEED, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt, terrain } from '../world/terrain.ts';
 import { ROCK_AXES, ROCK_COM } from '../world/rockShape.ts';
 import {
   type Intent,
@@ -25,9 +25,108 @@ export function slopeT(deg: number): number {
   return clamp((deg - P.slopeEasyDeg) / (P.slopeSteepDeg - P.slopeEasyDeg), 0, 1);
 }
 
-/** Intervalo ideal de reacomodo para una pendiente (s). */
-export function idealInterval(deg: number): number {
-  return lerp(P.rhythmEasy, P.rhythmSteep, slopeT(deg));
+/**
+ * Mueve las manos sobre la piedra (−1 izquierda … 1 derecha). Lo llama el
+ * mouse mientras se empuja; los bots lo llaman directo. Moverlas de golpe
+ * cansa (se cobra en updateFatigue).
+ */
+export function moveHands(s: PlayerState, delta: number): void {
+  const before = s.hands;
+  s.hands = clamp(s.hands + delta, -1, 1);
+  s.handTravel += Math.abs(s.hands - before);
+}
+
+/** Aceleración del vuelco por sí sola: inestable, más en pendiente. */
+function leanGrow(s: PlayerState): number {
+  return lerp(P.leanGrowEasy, P.leanGrowSteep, slopeT(s.slopeDeg));
+}
+
+/** Sesgo hacia el lado pesado. */
+function leanBias(s: PlayerState): number {
+  return s.heavySide * lerp(P.leanBiasEasy, P.leanBiasSteep, slopeT(s.slopeDeg));
+}
+
+/** Cuánto enderezan las manos (1/s² por unidad de manos). */
+function handAuthority(s: PlayerState): number {
+  return P.handAuthority * (1 - 0.35 * smoothstep(0.4, 1, s.fatigue));
+}
+
+/**
+ * Un jugador que equilibra por su cuenta (para las herramientas). `delay`
+ * en segundos y `slop` como error relativo de la corrección imitan a una
+ * persona; con 0 y 0 equilibra perfecto.
+ */
+export function autoBalance(s: PlayerState, dt: number, slop = 0, seen?: { lean: number; leanVel: number }): void {
+  if (!s.pushing) return;
+  const target = clamp(balanceWant(s, seen ?? s) * (1 + slop * (Math.random() * 2 - 1)), -1, 1);
+  moveHands(s, (target - s.hands) * Math.min(1, dt * 8));
+}
+
+/** Dónde quiere tener las manos quien equilibra bien (sin recortar). */
+function balanceWant(s: PlayerState, o: { lean: number; leanVel: number }): number {
+  return (leanGrow(s) * o.lean + leanBias(s) + 2.2 * o.lean + 1.6 * o.leanVel) / handAuthority(s);
+}
+
+/**
+ * Equilibrar con clics, para las herramientas. Como una persona: aprieta la
+ * mano del lado que cae y, si se pasa, primero afloja antes de apretar la
+ * otra. `held` recuerda qué botones tiene apretados entre cuadros.
+ */
+export function autoGrip(
+  s: PlayerState,
+  intent: Intent,
+  held: { l: boolean; r: boolean },
+  slop = 0,
+  seen?: { lean: number; leanVel: number },
+  firm = false,
+): void {
+  if (!s.pushing) {
+    held.l = held.r = false;
+  } else {
+    const want = clamp(balanceWant(s, seen ?? s) * (1 + slop * (Math.random() * 2 - 1)), -1, 1);
+    const dead = 0.08;
+    if (firm) {
+      // Firme: las dos apretadas; para corregir afloja la del lado contrario.
+      held.l = want < s.hands + dead;
+      held.r = want > s.hands - dead;
+    } else if (want > s.hands + dead) {
+      if (held.l) held.l = false;
+      else held.r = true;
+    } else if (want < s.hands - dead) {
+      if (held.r) held.r = false;
+      else held.l = true;
+    }
+  }
+  intent.gripL = held.l;
+  intent.gripR = held.r;
+}
+
+/**
+ * Modo clics: cuánto aprieta cada mano y cuánto se carga cada brazo. Se
+ * llama en cada cuadro, en todas las fases (fuera de la piedra, aflojan).
+ */
+export function updateGrips(s: PlayerState, left: boolean, right: boolean, dt: number): void {
+  const on = P.handMode === 'clicks' && s.phase === 'contact';
+  const ramp = (g: number, down: boolean) => (down ? Math.min(1, g + dt / P.gripRise) : Math.max(0, g - dt / P.gripFall));
+  s.gripL = ramp(s.gripL, on && left);
+  s.gripR = ramp(s.gripR, on && right);
+  // Apretar en pendiente carga el brazo; aflojar lo descarga.
+  const load = lerp(P.gripStrainFlat, P.gripStrainSteep, s.onLanding ? 0 : slopeT(s.slopeDeg));
+  const strain = (x: number, g: number) => clamp(x + (g * load - (1 - g) * P.gripRecover) * dt, 0, 1);
+  s.strainL = strain(s.strainL, s.gripL);
+  s.strainR = strain(s.strainR, s.gripR);
+}
+
+/** Lo que aprieta de verdad una mano: menos, y temblando, con el brazo cargado. */
+function handPress(grip: number, strain: number, wobble: number): number {
+  const tired = smoothstep(0.5, 1, strain);
+  return grip * (1 - P.gripStrainLoss * tired) * (1 + P.gripStrainTremor * tired * wobble);
+}
+
+/** Agarre de las dos manos sobre la piedra, 0..1. Con el mouse, siempre firme. */
+export function gripHold(s: PlayerState): number {
+  if (P.handMode !== 'clicks') return 1;
+  return (handPress(s.gripL, s.strainL, 0) + handPress(s.gripR, s.strainR, 0)) / 2;
 }
 
 function headingVec(yaw: number): [number, number] {
@@ -66,8 +165,8 @@ export function updateDerived(s: PlayerState, ph: Physics): void {
   const v = ph.rock.linvel();
   const [hx, hz] = headingVec(s.pushYaw);
   s.slopeDeg = slopeAlong(t.x, t.z, hx, hz);
-  s.onLanding = groundSlope(t.x, t.z).deg < P.landingDeg;
-  s.surface = surfaceAt(t.z);
+  s.onLanding = groundSlope(t.x, t.z, 1.6).deg < P.landingDeg;
+  s.surface = surfaceAt(t.x, t.z);
   const th = s.slopeDeg * DEG;
   const dx = hx * Math.cos(th), dy = Math.sin(th), dz = hz * Math.cos(th);
   s.rockSpeedAlong = v.x * dx + v.y * dy + v.z * dz;
@@ -98,9 +197,13 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.pushYaw = s.bodyYaw;
   s.phase = 'engaging';
   s.engageT = 0;
-  s.imbalance = 0;
+  s.lean = 0;
+  s.leanVel = 0;
+  s.hands = 0;
   s.holdT = 0;
+  s.giveT = 0;
   s.freeLook = false;
+  s.edgeT = 0;
   events.push({ type: 'engage' });
 }
 
@@ -166,10 +269,14 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
   s.pitch = -0.12;
   s.phase = 'contact';
   s.pushing = false;
-  s.imbalance = 0;
+  s.lean = 0;
+  s.leanVel = 0;
+  s.hands = 0;
   s.holdT = 0;
+  s.giveT = 0;
   s.anchored = false;
   s.freeLook = false;
+  s.edgeT = 0;
   s.running = 0;
   const target = contactTarget(s, ph);
   s.pos = { x: target.x, y: heightAt(target.x, target.z), z: target.z };
@@ -177,7 +284,8 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
 
 /** Lógica por cuadro en contacto con la piedra (o acercándose a ella). */
 export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
-  s.resettleCooldown = Math.max(0, s.resettleCooldown - dt);
+  s.braceCooldown = Math.max(0, s.braceCooldown - dt);
+  updateGrips(s, !!intent.gripL, !!intent.gripR, dt);
 
   if (s.phase === 'engaging') {
     s.engageT += dt;
@@ -209,6 +317,9 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
     s.exhausted = false;
   }
 
+  // A/D dirigen: giran la mirada, y el empuje la sigue.
+  if (intent.strafe !== 0 && !s.freeLook) s.lookYaw = wrapAngle(s.lookYaw - intent.strafe * P.steerRate * dt);
+
   // Mirada libre hacia atrás (solo en rellano, sin empujar)
   if (intent.push && s.freeLook) s.freeLook = false;
   const wantsPush = intent.push && !s.exhausted;
@@ -238,45 +349,63 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   if (s.pushing && s.rockSpeedAlong < Math.min(0.05, s.targetSpeed * 0.3)) s.effort = Math.min(1, s.effort + dt / P.effortRise);
   else s.effort = Math.max(0, s.effort - dt / (s.rockSpeedAlong > s.targetSpeed ? 0.15 : 0.4));
 
-  // Desequilibrio
-  if (s.pushing) {
-    let rate = P.idealImbalance / idealInterval(s.slopeDeg);
-    if (s.fatigue > 0.7) rate *= 1 + 0.6 * ((s.fatigue - 0.7) / 0.3);
-    if (s.surface === 'gravel') {
-      rate *= P.gravelImbalanceMul;
-      if (Math.abs(s.rockSpeedAlong) > 0.05 && Math.random() < P.gravelKickPerSec * dt) s.imbalance += P.gravelKick;
-    }
-    s.imbalance += rate * dt;
-  } else if (s.onLanding) {
-    s.imbalance = Math.max(0, s.imbalance - 0.15 * dt);
-  } else {
-    s.imbalance += (0.3 * P.idealImbalance / idealInterval(s.slopeDeg)) * dt;
-  }
-
   // De qué lado tiende a volcarse: hacia donde está su centro de masa.
+  // Cambia a medida que rueda, así que el lado pesado no es siempre el mismo.
   {
     const q = ph.rock.rotation();
     const [cx, , cz] = rotate(q, ROCK_COM.x, ROCK_COM.y, ROCK_COM.z);
     const [hx, hz] = headingVec(s.pushYaw);
     const side = cx * -hz + cz * hx; // proyección sobre la derecha
-    if (Math.abs(side) > 0.015) s.heavySide = Math.sign(side);
+    s.heavySide += (clamp(side / 0.08, -1, 1) - s.heavySide) * (1 - Math.exp(-dt * 2));
   }
 
-  // Reacomodar
-  if (intent.resettle && s.resettleCooldown <= 0) resettle(s, ph, events);
-  s.resettleAnim = Math.max(0, s.resettleAnim - dt / 0.35);
+  // Equilibrio: la piedra es un péndulo invertido sobre su base. Se vuelca
+  // sola, más rápido en pendiente y hacia su lado pesado; las manos,
+  // corridas hacia el lado que cae, la enderezan. Pasarse la tira al otro.
+  if (s.pushing && P.handMode === 'clicks') {
+    // Con clics, las manos se corren hacia la que más aprieta.
+    const wob = (k: number) => Math.sin(s.clock * k + Math.sin(s.clock * 5.3) * 2);
+    const target = handPress(s.gripR, s.strainR, wob(19)) - handPress(s.gripL, s.strainL, wob(17.5));
+    moveHands(s, clamp(target, -1, 1) - s.hands);
+  }
+  if (s.pushing) {
+    const tremor = smoothstep(0.6, 1, s.fatigue) * P.fatigueTremor * Math.sin(s.clock * 23 + Math.sin(s.clock * 7) * 2);
+    s.clock += dt;
+    const moving = clamp(Math.abs(s.rockSpeedAlong) / Math.max(0.1, s.targetSpeed), 0.3, 1.2);
+    let acc = leanGrow(s) * s.lean + leanBias(s) - handAuthority(s) * (s.hands + tremor) - P.leanDamping * s.leanVel;
+    s.leanVel += acc * dt;
+    // Irregularidades del suelo al avanzar; en el pedregal, más y con tirones.
+    const gravel = s.surface === 'gravel';
+    s.leanVel += (Math.random() * 2 - 1) * P.leanNoise * (gravel ? P.gravelNoiseMul : 1) * moving * Math.sqrt(dt);
+    if (gravel && Math.abs(s.rockSpeedAlong) > 0.05 && Math.random() < P.gravelKickPerSec * dt) {
+      s.leanVel += (Math.random() < 0.5 ? -1 : 1) * P.gravelKick;
+    }
+    s.lean += s.leanVel * dt;
+  } else {
+    // Sin empujar, las manos solo sostienen: la piedra se asienta de a poco.
+    const settle = s.onLanding || s.anchored ? 1.2 : 0.4;
+    s.leanVel *= Math.exp(-dt * 6);
+    s.lean += s.leanVel * dt;
+    s.lean -= Math.sign(s.lean) * Math.min(Math.abs(s.lean), settle * dt);
+    s.hands -= Math.sign(s.hands) * Math.min(Math.abs(s.hands), 1.5 * dt);
+  }
 
-  // Ritmo bueno sostenido
-  s.goodRhythmTime = s.rhythmQuality > 0.7 && s.pushing ? s.goodRhythmTime + dt : s.rhythmQuality > 0.7 ? s.goodRhythmTime : 0;
+  // Afirmarse: un freno caro al vuelco.
+  if (intent.brace && s.braceCooldown <= 0) brace(s, events);
+  s.braceAnim = Math.max(0, s.braceAnim - dt / 0.35);
 
-  // Soltar en pendiente: las manos sostienen cada vez menos
-  // Si al soltar hay una piedrita justo detrás (cuesta abajo) y la pendiente
-  // lo permite, la piedra se calza en ella: queda anclada y las manos se
-  // apoyan en vez de ir cediendo.
+  // Firmeza: qué tan derecha viene la piedra (sonido y depuración).
+  if (s.pushing) s.steadiness += ((1 - Math.min(1, Math.abs(s.lean) * 2)) - s.steadiness) * (1 - Math.exp(-dt / 3));
+  s.steadyTime = s.steadiness > 0.75 && s.pushing ? s.steadyTime + dt : s.steadiness > 0.75 ? s.steadyTime : 0;
+
+  // Sin empujar en pendiente las manos sostienen la piedra mientras haya
+  // fuerzas; solo ceden agotadas. Si hay una piedrita justo detrás (cuesta
+  // abajo), o queda quieta en una pendiente que lo permite, se calza: las
+  // manos se apoyan y descansan.
   if (!s.pushing && !s.onLanding) {
     if (s.anchored) {
       s.anchored = s.rockSpeed < 1.0;
-    } else if (s.holdT > 0.1 && s.holdT < P.holdSeconds && s.rockSpeed < 0.8) {
+    } else if (s.holdT > 0.1 && s.rockSpeed < 0.8) {
       const t0 = ph.rock.translation();
       const g = groundSlope(t0.x, t0.z);
       // Cuanto más empinado, más grande tiene que ser la piedrita.
@@ -285,11 +414,13 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
         g.deg < P.anchorMaxDeg &&
         (s.rockSpeed < 0.04 || pebbleToWedge(t0.x, t0.z, g.downX, g.downZ, minR) !== null);
     }
-    if (!s.anchored) s.holdT += dt;
+    s.holdT += dt;
+    s.giveT = s.exhausted && !s.anchored ? s.giveT + dt : Math.max(0, s.giveT - dt * 2);
   } else {
     s.anchored = false;
     if (s.pushing) s.holdT = 0;
     else s.holdT = Math.max(0, s.holdT - dt * 2);
+    s.giveT = Math.max(0, s.giveT - dt * 2);
   }
 
   // Caída por error
@@ -297,9 +428,25 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const [bx, bz] = headingVec(s.bodyYaw);
   const gapNow = (t.x - s.pos.x) * bx + (t.z - s.pos.z) * bz;
   const tooFar = gapNow > rockBackExtent(ph, bx, bz) + P.contactGap + 0.9;
-  if (s.imbalance >= 1) {
-    escape(s, ph, events, 'imbalance');
-    return;
+  // Al borde: la piedra queda colgando un instante. Las manos bien
+  // corridas o afirmarse la salvan; si no, se vuelca.
+  // Para salvarla hay que traerla de vuelta de verdad, no un pelo.
+  if (Math.abs(s.lean) >= 1 || (s.edgeT > 0 && Math.abs(s.lean) > 0.85)) {
+    const side = Math.sign(s.lean);
+    if (Math.abs(s.lean) >= 1) {
+      s.lean = side;
+      if (s.leanVel * side > 0) s.leanVel = 0;
+    }
+    if (s.edgeT === 0) events.push({ type: 'edge' });
+    s.edgeT += dt;
+    s.shake = Math.max(s.shake, 0.35);
+    if (s.edgeT >= P.edgeGrace) {
+      escape(s, ph, events, 'imbalance');
+      return;
+    }
+  } else if (s.edgeT > 0) {
+    s.edgeT = 0;
+    events.push({ type: 'saved' });
   }
   if (s.rockSpeedAlong < -P.escapeSpeed || tooFar) {
     const cause = tooFar ? 'tooFar' : s.exhausted ? 'exhausted' : s.pushing ? 'jolt' : 'released';
@@ -344,6 +491,11 @@ function clampLook(s: PlayerState, dt: number, allowFree: boolean): void {
 export function applyMouseLook(s: PlayerState, dx: number, dy: number): void {
   const sens = P.mouseSens;
   const inContact = s.phase === 'contact' || s.phase === 'engaging';
+  if (P.handMode === 'mouse' && s.phase === 'contact' && s.pushing && !s.freeLook) {
+    // Empujando, el mouse no mira: corre las manos sobre la piedra.
+    moveHands(s, dx * P.handSens);
+    dx = 0;
+  }
   const before = wrapAngle(s.lookYaw - s.bodyYaw);
   s.lookYaw = wrapAngle(s.lookYaw - dx * sens);
   s.pitch -= dy * sens;
@@ -359,52 +511,43 @@ export function applyMouseLook(s: PlayerState, dx: number, dy: number): void {
   if (!inContact || s.freeLook) s.pitch = clamp(s.pitch, -1.3, 1.3);
 }
 
-export function resettle(s: PlayerState, ph: Physics, events: SimEvent[]): void {
+/** Afirmar los pies: frena el vuelco de golpe, pero cuesta mucho. */
+export function brace(s: PlayerState, events: SimEvent[]): void {
   if (s.phase !== 'contact') return;
-  const q = s.imbalance;
-  let quality: number;
-  let early = false;
-  if (q < P.earlyBelow) {
-    early = true;
-    s.fatigue = Math.min(1, s.fatigue + P.earlyFatigue);
-    quality = 0.3 * (q / P.earlyBelow);
-  } else {
-    quality = clamp(1 - Math.abs(q - P.idealImbalance) / 0.3, 0.2, 1);
-  }
-  s.imbalance = 0;
-  s.rhythmQuality = s.rhythmQuality * 0.8 + quality * 0.2;
-  s.resettleCooldown = 0.3;
-  s.resettleAnim = 1;
-  s.resettleEarly = early;
-  // El gesto asienta la piedra: frena el vuelco lateral.
-  const w = ph.rock.angvel();
-  const [hx, hz] = headingVec(s.pushYaw);
-  const along = w.x * hx + w.z * hz;
-  ph.rock.setAngvel({ x: w.x - hx * along * 0.7, y: w.y * 0.6, z: w.z - hz * along * 0.7 }, true);
-  events.push({ type: 'resettle', quality, early });
+  s.leanVel *= 1 - P.braceDamp;
+  s.lean *= 0.8;
+  s.fatigue = Math.min(1, s.fatigue + P.braceFatigue);
+  s.braceCooldown = P.braceCooldown;
+  s.braceAnim = 1;
+  events.push({ type: 'brace' });
 }
 
 function escape(s: PlayerState, ph: Physics, events: SimEvent[], cause: EscapeCause): void {
   const fromImbalance = cause === 'imbalance';
+  const side = Math.sign(s.lean) || Math.sign(s.heavySide) || 1;
   s.lastEscape = cause;
   s.phase = 'slipping';
   s.pushing = false;
   s.slipT = 0;
+  s.edgeT = 0;
   s.shake = 1;
-  s.imbalance = 0;
+  s.lean = 0;
+  s.leanVel = 0;
+  s.hands = 0;
   s.holdT = 0;
+  s.giveT = 0;
   s.freeLook = false;
   s.fatigue = Math.min(1, s.fatigue + 0.08);
-  s.rhythmQuality *= 0.6;
+  s.steadiness *= 0.6;
   if (fromImbalance) {
     // La piedra se vuelca hacia su lado pesado y cae hacia atrás.
     const m = P.rockMass;
     const [hx, hz] = headingVec(s.pushYaw);
     const slope = Math.max(0, Math.sin(s.slopeDeg * DEG));
     const back = m * (0.5 + slope * 4);
-    const side = m * 0.5 * s.heavySide;
-    ph.rock.applyImpulse({ x: -hx * back + -hz * side, y: m * 0.4, z: -hz * back + hx * side }, true);
-    ph.rock.applyTorqueImpulse({ x: hx * s.heavySide * m * 0.6, y: (Math.random() - 0.5) * m * 0.3, z: hz * s.heavySide * m * 0.6 }, true);
+    const lat = m * 0.5 * side;
+    ph.rock.applyImpulse({ x: -hx * back + -hz * lat, y: m * 0.4, z: -hz * back + hx * lat }, true);
+    ph.rock.applyTorqueImpulse({ x: hx * side * m * 0.6, y: (Math.random() - 0.5) * m * 0.3, z: hz * side * m * 0.6 }, true);
   }
   events.push({ type: 'escape', cause });
 }
@@ -424,15 +567,15 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   const th = slopeDeg * DEG;
   const dx = hx * Math.cos(th), dy = Math.sin(th), dz = hz * Math.cos(th);
   const vAlong = v.x * dx + v.y * dy + v.z * dz;
-  const ground = groundSlope(t.x, t.z);
+  const ground = groundSlope(t.x, t.z, 1.6);
   const onLanding = ground.deg < P.landingDeg;
   const near = t.y - heightAt(t.x, t.z) < 1.0; // apoyada en el suelo
 
   // Agarre del suelo: el del terreno, salvo mientras se empuja.
   const pushingNow = s.phase === 'contact' && s.pushing;
   const holding = s.phase === 'contact' || s.phase === 'engaging';
-  ph.terrain.setFriction(SURFACE_FRICTION[surfaceAt(t.z)]);
-  const unheld = !holding || (!s.pushing && !s.anchored && s.holdT >= P.holdSeconds);
+  ph.terrain.setFriction(SURFACE_FRICTION[surfaceAt(t.x, t.z)]);
+  const unheld = !holding || (!s.pushing && !s.anchored && s.giveT >= P.holdSeconds);
   // Solo una piedra que ya rueda cuesta abajo pierde agarre y se acelera:
   // quieta, puede quedar anclada en una piedrita o en una cara plana.
   const vDown = v.x * ground.downX + v.z * ground.downZ;
@@ -442,9 +585,10 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
 
   if (holding) {
     let F = 0;
+    const grip = gripHold(s);
     if (s.pushing) {
-      const maxF = m * G * Math.sin(30 * DEG) * P.strength * (1 - 0.25 * s.fatigue);
-      const mu = Math.min(P.pushFriction, SURFACE_FRICTION[surfaceAt(t.z)]);
+      const maxF = m * G * Math.sin(30 * DEG) * P.strength * (1 - 0.25 * s.fatigue) * lerp(P.gripLooseForce, 1, grip);
+      const mu = Math.min(P.pushFriction, SURFACE_FRICTION[surfaceAt(t.x, t.z)]);
       F = m * (G * Math.max(0, Math.sin(th)) + P.pushGain * (s.targetSpeed - vAlong));
       // La ayuda contra el roce se apaga al acercarse a la velocidad deseada.
       const fade = clamp(1.5 - vAlong / Math.max(0.05, s.targetSpeed), 0, 1);
@@ -455,8 +599,11 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       // Calzada en la piedrita: el suelo la sostiene.
       F = m * G * Math.max(0, Math.sin(th)) + m * 4 * Math.max(0, -vAlong);
     } else if (!onLanding) {
-      const k = clamp(1 - s.holdT / P.holdSeconds, 0, 1);
-      const hold = P.holdStart * Math.pow(k, 1.5);
+      // Las manos sostienen del todo; agotadas, ceden de a poco.
+      const k = s.exhausted ? clamp(1 - s.giveT / P.holdSeconds, 0, 1) : 1;
+      // Con clics, apretar las dos manos la sostiene del todo (y carga los brazos).
+      const base = P.handMode === 'clicks' ? lerp(P.holdStart, 1, grip) : P.holdStart;
+      const hold = base * Math.pow(k, 1.5);
       F = m * G * Math.max(0, Math.sin(th)) * hold + m * P.holdDamping * k * Math.max(0, -vAlong);
     } else {
       F = m * 1.5 * Math.max(0, -vAlong);
@@ -481,13 +628,13 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       const rx = -hz, rz = hx;
       const vLat = v.x * rx + v.z * rz;
       const lim = m * G * 0.35;
-      const fl = clamp(-m * P.lateralGrip * vLat, -lim, lim) * dt;
+      const fl = clamp(-m * P.lateralGrip * lerp(P.gripLooseLateral, 1, grip) * vLat, -lim, lim) * dt;
       rock.applyImpulse({ x: rx * fl, y: 0, z: rz * fl }, true);
       const w = rock.angvel();
       rock.setAngvel({ x: w.x, y: w.y * Math.max(0, 1 - P.yawDamping * dt), z: w.z }, true);
     }
-    // El desequilibrio se siente: la piedra tiende a volcarse hacia su lado pesado.
-    const tq = s.heavySide * s.imbalance * s.imbalance * P.imbalanceTorque * dt;
+    // La inclinación se siente en la física: la piedra tira hacia ese lado.
+    const tq = s.lean * Math.abs(s.lean) * P.leanTorque * dt;
     rock.applyTorqueImpulse({ x: hx * tq, y: 0, z: hz * tq }, true);
   }
 
@@ -502,6 +649,17 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
     if (w.x * ax + w.z * az < 2.5) {
       const tau = m * G * Math.max(Math.sin(ground.deg * DEG), 0.12) * P.creepRoll * dt;
       rock.applyTorqueImpulse({ x: ax * tau, y: 0, z: az * tau }, true);
+    }
+  }
+  // Pedregal suelto fuera de la ruta: la piedra que cae arrastra piedritas
+  // y pierde velocidad de a poco.
+  if (near && unheld) {
+    const k = terrain().screeAt?.(t.x, t.z) ?? 0;
+    if (k > 0) {
+      const f = Math.exp(-k * dt);
+      rock.setLinvel({ x: v.x * f, y: v.y < 0 ? v.y * f : v.y, z: v.z * f }, true);
+      const w = rock.angvel();
+      rock.setAngvel({ x: w.x * f, y: w.y * f, z: w.z * f }, true);
     }
   }
   // En un rellano, una piedra lenta termina quieta.

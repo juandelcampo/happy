@@ -1,7 +1,7 @@
 // Rastreo cuadro a cuadro de un tramo. Uso: node tools/trace.ts <z> <push|release> [segundos]
 import { createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
+import { applyRockForces, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, createPlayerState } from '../src/player/state.ts';
 import { PEBBLES, groundSlope, heightAt, pebbleToWedge } from '../src/world/course.ts';
 
@@ -14,12 +14,12 @@ console.log('piedritas en física:', ph.world.colliders.len(), 'en lista:', PEBB
 placeRock(ph, 0, z0);
 const s = createPlayerState();
 s.pos = { x: 0, y: heightAt(0, z0 - 1.2), z: z0 - 1.2 };
-const intent: Intent = { push: mode !== 'release', resettle: false, leave: false, fwd: 0, strafe: 0, run: false };
+const intent: Intent = { push: mode !== 'release', brace: false, leave: false, fwd: 0, strafe: 0, run: false };
 const pushFor = mode === 'push3' ? 3 : Infinity;
 const dt = 1 / 30;
 for (let f = 0; f < secs / dt; f++) {
   updateDerived(s, ph);
-  intent.resettle = s.imbalance > 0.75;
+  autoBalance(s, dt);
   if (f * dt >= pushFor) intent.push = false;
   updateContact(s, ph, intent, dt, []);
   updateFatigue(s, dt);

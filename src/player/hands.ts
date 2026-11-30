@@ -1,9 +1,14 @@
-// Manos simples (provisorias): antebrazos y palmas de geometría básica.
-// Se apoyan sobre la superficie real de la piedra con un rayo por mano,
-// un reemplazo barato de la cinemática inversa del modelo final.
+// Las manos. Un rayo por mano busca la superficie real de la piedra y ahí
+// se ubica una palma guía (invisible una vez cargado el modelo). Los brazos
+// con esqueleto (armRig.ts) llevan la muñeca hasta esa palma.
+// Mientras el modelo carga, se ven las manos simples de geometría básica.
 
 import * as THREE from 'three';
+import { ArmRig, type HandTarget } from './armRig.ts';
 import { type PlayerState, clamp, lerp, smoothstep } from './state.ts';
+
+/** Punto medio entre los hombros, respecto de los ojos (m). */
+const SHOULDERS = new THREE.Vector3(0, -0.27, 0.03);
 
 interface Hand {
   root: THREE.Group;
@@ -12,6 +17,8 @@ interface Hand {
   fingers: THREE.Mesh[];
   side: number; // -1 izquierda, 1 derecha
   depth: number; // distancia actual a la piedra
+  /** Normal de la superficie donde apoya, en espacio de cámara (suavizada). */
+  normal: THREE.Vector3;
   offX: number;
   offY: number;
 }
@@ -23,11 +30,30 @@ export class Hands {
   private open = 0; // 0 apoyadas, 1 abiertas de golpe
   private lowered = 0; // 0 a la vista, 1 abajo fuera de cuadro
   private skin: THREE.MeshStandardMaterial;
+  private tmpQ = new THREE.Quaternion();
+  private tmpN = new THREE.Vector3();
+  private tmpF = new THREE.Vector3();
+  private rig: ArmRig | null = null;
+  private targets: HandTarget[] = [0, 1].map(() => ({
+    palm: new THREE.Vector3(),
+    fingers: new THREE.Vector3(),
+    facing: new THREE.Vector3(),
+    pole: new THREE.Vector3(),
+    curl: 0,
+  }));
 
   constructor() {
     this.skin = new THREE.MeshStandardMaterial({ color: 0x9a6a4c, roughness: 0.75, metalness: 0 });
     for (const side of [-1, 1]) this.hands.push(this.buildHand(side));
     this.ray.far = 2.5;
+    ArmRig.load(`${import.meta.env.BASE_URL}models/arms.glb`)
+      .then((rig) => {
+        this.rig = rig;
+        rig.placeShoulders(SHOULDERS);
+        this.group.add(rig.root);
+        for (const h of this.hands) for (const c of h.palm.children) c.visible = false;
+      })
+      .catch((e) => console.warn('No se pudieron cargar los brazos; quedan las manos simples.', e));
   }
 
   private buildHand(side: number): Hand {
@@ -62,7 +88,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, depth: 0.45, offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, depth: 0.45, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
   }
 
   /**
@@ -77,10 +103,9 @@ export class Hands {
     this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? 2.5 : 4)));
 
     const tension = s.pushing ? 1 : 0.3;
-    const imb = s.imbalance * s.imbalance;
-    const ra = s.resettleAnim;
-    // Gesto de reacomodar: las manos se separan apenas y vuelven con un golpe.
-    const resettleBack = ra > 0 ? Math.sin((1 - ra) * Math.PI) * (s.resettleEarly ? 0.03 : 0.07) : 0;
+    const ra = s.braceAnim;
+    // Afirmarse: las manos se hunden en la piedra.
+    const braceIn = ra > 0 ? -Math.sin((1 - ra) * Math.PI) * 0.04 : 0;
     const coldShake = smoothstep(0.7, 1, s.fatigue) * 0.004;
 
     this.group.position.copy(cam.position);
@@ -91,28 +116,44 @@ export class Hands {
       // Posición base en espacio de cámara
       let x = h.side * lerp(0.19, 0.15, tension);
       let y = lerp(-0.17, -0.12, tension);
-      // Desliz por desequilibrio: hacia el lado pesado y un poco abajo.
-      x += s.heavySide * imb * 0.05 * (contact ? 1 : 0);
-      y -= imb * 0.03;
+      // Las manos van donde las pone el mouse; la del lado que cae, más baja.
+      if (contact) {
+        x += s.hands * 0.07;
+        y -= h.side * s.lean * 0.04 + Math.abs(s.lean) * 0.02;
+      }
       // Abrirse de golpe
       x += h.side * this.open * 0.28;
       y -= this.open * 0.05;
       // Bajadas fuera de cuadro al caminar
       y -= this.lowered * 0.5;
-      // Temblor
-      x += Math.sin(time * 33 + h.side) * coldShake;
-      y += Math.sin(time * 27 - h.side) * coldShake;
+      // Temblor (cansancio general y, con clics, la carga de ese brazo)
+      const grip = h.side < 0 ? s.gripL : s.gripR;
+      const armShake = smoothstep(0.45, 1, h.side < 0 ? s.strainL : s.strainR) * 0.006 * (0.3 + grip);
+      x += Math.sin(time * 33 + h.side) * coldShake + Math.sin(time * 41 + h.side * 2) * armShake;
+      y += Math.sin(time * 27 - h.side) * coldShake + Math.sin(time * 37 - h.side) * armShake;
 
       // Profundidad: hasta la superficie de la piedra si está a la vista.
       let depth = 0.5;
+      this.tmpN.set(0, 0, 1);
       if (contact && this.lowered < 0.5) {
         const origin = cam.position;
         const dir = new THREE.Vector3(x * 1.1, y * 1.1, -1).normalize().applyQuaternion(cam.quaternion);
         this.ray.set(origin, dir);
         const hit = this.ray.intersectObject(rock, false)[0];
-        if (hit) depth = clamp(hit.distance - 0.02, 0.3, 0.75);
+        if (hit) {
+          depth = clamp(hit.distance - 0.02, 0.3, 0.75);
+          // Normal de la cara tocada, llevada a espacio de cámara.
+          if (hit.face) {
+            this.tmpN.copy(hit.face.normal).transformDirection(rock.matrixWorld);
+            this.tmpN.applyQuaternion(this.tmpQ.copy(cam.quaternion).invert());
+            if (this.tmpN.z < 0.2) this.tmpN.set(0, 0, 1); // cara de canto: no apoyar ahí
+          }
+        }
       }
-      depth += resettleBack + this.open * 0.15;
+      // La piedra es facetada: suavizar para que la mano no salte de cara en cara.
+      h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 8)).normalize();
+      // La mano que aprieta se hunde en la piedra.
+      depth += braceIn + this.open * 0.15 - grip * 0.035;
       h.depth += (depth - h.depth) * (1 - Math.exp(-dt * 18));
 
       h.root.position.set(x, y, -h.depth);
@@ -129,6 +170,33 @@ export class Hands {
     // Enrojecimiento con el cansancio (efecto de material, sin animar).
     const red = smoothstep(0.5, 1, s.fatigue);
     this.skin.color.setRGB(lerp(0.6, 0.72, red), lerp(0.42, 0.36, red), lerp(0.3, 0.28, red));
+
+    if (this.rig) {
+      this.group.updateMatrixWorld(true);
+      const q = this.group.quaternion;
+      // Dedos: casi rectos apoyados al empujar, flojos al descansar,
+      // estirados de golpe cuando se escapa.
+      const curl = lerp(0.4, -0.03, tension) - this.open * 0.1;
+      for (let i = 0; i < 2; i++) {
+        const h = this.hands[i];
+        const t = this.targets[i];
+        h.palm.getWorldPosition(t.palm);
+        h.palm.getWorldQuaternion(this.tmpQ);
+        t.fingers.set(0, 1, 0).applyQuaternion(this.tmpQ);
+        t.facing.set(0, 0, -1).applyQuaternion(this.tmpQ);
+        // Apoyadas, la palma copia la superficie de la piedra: mira hacia
+        // adentro de ella y los dedos siguen el plano tangente, sin hundirse.
+        const press = (1 - this.open) * (1 - this.lowered);
+        this.tmpF.copy(h.normal).negate().applyQuaternion(q);
+        t.facing.lerp(this.tmpF, press).normalize();
+        t.fingers.addScaledVector(t.facing, -t.fingers.dot(t.facing)).normalize();
+        // El codo, abajo y hacia afuera.
+        t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
+        t.curl = curl;
+      }
+      this.rig.solve(this.targets);
+      this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
+    }
     this.group.visible = this.lowered < 0.98;
   }
 }

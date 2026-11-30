@@ -6,22 +6,27 @@ export type Phase = 'contact' | 'engaging' | 'slipping' | 'walking';
 export interface Intent {
   /** W / flecha arriba mantenida */
   push: boolean;
-  /** Espacio (flanco de bajada) */
-  resettle: boolean;
-  /** S / A / D (flanco): soltar la piedra y alejarse */
+  /** Espacio (flanco de bajada): afirmarse */
+  brace: boolean;
+  /** S (flanco): soltar la piedra y alejarse */
   leave: boolean;
   /** Ejes de caminata, -1..1 */
   fwd: number;
   strafe: number;
   /** Shift mantenido: correr (solo caminando sin la piedra) */
   run: boolean;
+  /** Clic izquierdo / derecho mantenido: apretar esa mano (modo clics) */
+  gripL?: boolean;
+  gripR?: boolean;
 }
 
 /** Por qué se escapó la piedra (para depurar). */
 export type EscapeCause = 'imbalance' | 'jolt' | 'tooFar' | 'exhausted' | 'released';
 
 export type SimEvent =
-  | { type: 'resettle'; quality: number; early: boolean }
+  | { type: 'brace' }
+  | { type: 'edge' } // al borde del vuelco
+  | { type: 'saved' } // ... y se salvó
   | { type: 'escape'; cause: EscapeCause }
   | { type: 'release' }
   | { type: 'engage' }
@@ -45,19 +50,28 @@ export interface PlayerState {
   /** Pies del jugador */
   pos: { x: number; y: number; z: number };
 
-  imbalance: number; // 0..1
+  lean: number; // −1..1: inclinación de la piedra hacia la derecha; ±1 se vuelca
+  leanVel: number;
+  hands: number; // −1..1: dónde apoyan las manos (el mouse, empujando)
+  handTravel: number; // cuánto se movieron las manos desde el último cuadro (cansa)
+  gripL: number; // 0..1: cuánto aprieta cada mano (modo clics)
+  gripR: number;
+  strainL: number; // 0..1: carga de cada brazo por apretar (modo clics)
+  strainR: number;
+  clock: number;
   fatigue: number; // 0..1
   exhausted: boolean;
-  rhythmQuality: number; // promedio móvil 0..1
-  goodRhythmTime: number; // segundos seguidos con buen ritmo
-  holdT: number; // segundos desde que se soltó en pendiente
+  steadiness: number; // 0..1: qué tan derecha viene la piedra (promedio)
+  steadyTime: number; // segundos seguidos firme
+  holdT: number; // segundos desde que se dejó de empujar en pendiente
+  giveT: number; // agotado y sosteniendo: segundos hasta que ceden las manos
   effort: number; // 0..1: empujar más fuerte cuando la piedra no avanza
   lastEscape: EscapeCause | null; // para el panel de depuración
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
-  heavySide: number; // -1 o 1
-  resettleCooldown: number;
-  resettleAnim: number; // 1 → 0 durante el gesto
-  resettleEarly: boolean;
+  heavySide: number; // −1..1: hacia dónde cae su centro de masa
+  braceCooldown: number;
+  edgeT: number; // segundos al borde del vuelco (0 = no está al borde)
+  braceAnim: number; // 1 → 0 durante el gesto
   engageT: number;
   slipT: number;
   shake: number;
@@ -88,19 +102,28 @@ export function createPlayerState(): PlayerState {
     freeLook: false,
     lookOverflow: 0,
     pos: { x: 0, y: 0, z: 2.5 },
-    imbalance: 0,
+    lean: 0,
+    leanVel: 0,
+    hands: 0,
+    handTravel: 0,
+    gripL: 0,
+    gripR: 0,
+    strainL: 0,
+    strainR: 0,
+    clock: 0,
     fatigue: 0,
     exhausted: false,
-    rhythmQuality: 0.5,
-    goodRhythmTime: 0,
+    steadiness: 0.5,
+    steadyTime: 0,
     holdT: 0,
+    giveT: 0,
     anchored: false,
     lastEscape: null,
     effort: 0,
-    heavySide: 1,
-    resettleCooldown: 0,
-    resettleAnim: 0,
-    resettleEarly: false,
+    heavySide: 0,
+    braceCooldown: 0,
+    edgeT: 0,
+    braceAnim: 0,
     engageT: 0,
     slipT: 0,
     shake: 0,

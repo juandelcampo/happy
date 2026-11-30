@@ -3,21 +3,34 @@
 import GUI from 'lil-gui';
 import { P } from '../config.ts';
 import type { LeashState } from '../player/leash.ts';
+import type { Ascent } from '../ascent.ts';
 import type { PlayerState } from '../player/state.ts';
-import { segmentStarts } from '../world/course.ts';
 
 export interface DebugHooks {
   state: () => PlayerState;
   leash: () => LeashState;
-  teleport: (z: number) => void;
+  ascent: () => Ascent;
+  landings: () => string[];
+  teleport: (landing: number) => void;
+  toStart: () => void;
+  toSummit: (() => void) | null;
+  terrainName: string;
   setRenderScale: (s: number) => void;
   fps: () => number;
 }
 
 const STORAGE_KEY = 'happy.debug.params';
 
+/** Muestra un parámetro "por segundo" como "por minuto". */
+function perMinOf(obj: typeof P, k: keyof typeof P) {
+  return {
+    get v() { return (obj[k] as number) * 60; },
+    set v(x: number) { (obj as unknown as Record<string, number>)[k] = x / 60; },
+  };
+}
+
 const ESCAPE_NAMES: Record<string, string> = {
-  imbalance: 'desequilibrio (faltó reacomodar)',
+  imbalance: 'se volcó (perdió el equilibrio)',
   exhausted: 'cansancio al máximo',
   jolt: 'sacudida mientras empujabas',
   tooFar: 'se separó de vos',
@@ -29,16 +42,20 @@ export class DebugPanel {
   private readout: HTMLPreElement;
   visible = false;
 
-  constructor(private hooks: DebugHooks) {
+  constructor(readonly hooks: DebugHooks) {
     this.loadSaved();
     this.gui = new GUI({ title: 'Happy · depuración (F2)', width: 300 });
     this.gui.domElement.style.zIndex = '20';
     const g = this.gui;
 
     const nav = g.addFolder('Ir a');
-    for (const s of segmentStarts()) {
-      nav.add({ go: () => hooks.teleport(s.z + 3) }, 'go').name(s.name);
-    }
+    nav.add({ go: () => hooks.toStart() }, 'go').name('La base (de cero)');
+    hooks.landings().forEach((name, i) => nav.add({ go: () => hooks.teleport(i) }, 'go').name(name));
+    if (hooks.toSummit) nav.add({ go: () => hooks.toSummit!() }, 'go').name('La cima (dispara el final)');
+    const other = hooks.terrainName === 'rampa' ? 'montaña' : 'rampa';
+    nav.add({ go: () => { location.search = other === 'rampa' ? '?rampa' : ''; } }, 'go').name(`Cambiar a la ${other}`);
+    const timeCtl = { hora: -0.05 };
+    nav.add(timeCtl, 'hora', -0.05, 1, 0.01).name('Forzar hora (−: auto)').onChange((v: number) => (hooks.ascent().forcedTime = v < 0 ? -1 : v));
     const st = {
       cansancio0: () => (hooks.state().fatigue = 0),
       cansancio08: () => (hooks.state().fatigue = 0.8),
@@ -62,20 +79,42 @@ export class DebugPanel {
     push.add(P, 'effortFatigue', 0, 5, 0.1).name('esfuerzo: cansancio ×');
     push.add(P, 'steerMaxDeg', 0, 60, 1).name('desvío máx. (°)');
     push.add(P, 'turnRate', 0.1, 3, 0.05).name('giro cuerpo');
+    push.add(P, 'steerRate', 0.1, 3, 0.05).name('giro con A/D');
 
-    const imb = g.addFolder('Desequilibrio');
-    imb.add(P, 'rhythmEasy', 1, 12, 0.1).name('intervalo base (s)');
-    imb.add(P, 'rhythmSteep', 0.5, 6, 0.1).name('intervalo empinado (s)');
-    imb.add(P, 'idealImbalance', 0.4, 0.95, 0.01).name('punto ideal');
-    imb.add(P, 'earlyBelow', 0, 0.8, 0.01).name('"temprano" bajo');
-    imb.add(P, 'earlyFatigue', 0, 0.2, 0.005).name('costo temprano');
-    imb.add(P, 'imbalanceTorque', 0, 5000, 10).name('torque vuelco');
-    imb.add(P, 'gravelImbalanceMul', 1, 3, 0.05).name('× pedregal');
-    imb.add(P, 'gravelKick', 0, 0.5, 0.01).name('tirón pedregal');
+    const bal = g.addFolder('Equilibrio');
+    bal.add(P, 'leanGrowEasy', 0, 5, 0.05).name('vuelco suave');
+    bal.add(P, 'leanGrowSteep', 0, 8, 0.05).name('vuelco empinado');
+    bal.add(P, 'leanBiasEasy', 0, 1, 0.01).name('lado pesado suave');
+    bal.add(P, 'leanBiasSteep', 0, 2, 0.01).name('lado pesado empinado');
+    bal.add(P, 'leanDamping', 0, 5, 0.05).name('amortiguación');
+    bal.add(P, 'leanNoise', 0, 2, 0.01).name('irregularidad suelo');
+    bal.add(P, 'gravelNoiseMul', 1, 5, 0.1).name('× pedregal');
+    bal.add(P, 'gravelKick', 0, 1, 0.01).name('tirón pedregal');
+    bal.add(P, 'handAuthority', 0.5, 12, 0.1).name('fuerza de manos');
+    bal.add(P, 'handSens', 0.0005, 0.015, 0.0005).name('sensib. manos');
+    bal.add(P, 'handHoldFatigue', 0, 4, 0.05).name('cansancio manos corridas ×');
+    bal.add(P, 'handMoveFatigue', 0, 0.1, 0.001).name('cansancio por corrección');
+    bal.add(P, 'fatigueTremor', 0, 0.5, 0.01).name('temblor agotado');
+    bal.add(P, 'braceDamp', 0, 1, 0.01).name('afirmarse: freno');
+    bal.add(P, 'braceFatigue', 0, 0.2, 0.005).name('afirmarse: cansancio');
+    bal.add(P, 'leanTorque', 0, 5000, 10).name('torque inclinada');
+    bal.add(P, 'leanVisualDeg', 0, 40, 0.5).name('inclinación visible (°)');
+
+    const grip = g.addFolder('Manos con clics');
+    grip.add(P, 'handMode', { mouse: 'mouse', clics: 'clicks' }).name('manos con');
+    grip.add(P, 'gripRise', 0.05, 1.5, 0.01).name('apretar (s)');
+    grip.add(P, 'gripFall', 0.05, 1.5, 0.01).name('aflojar (s)');
+    grip.add(P, 'gripLooseForce', 0, 1, 0.01).name('fuerza sin apretar ×');
+    grip.add(P, 'gripLooseLateral', 0, 1, 0.01).name('deriva sin apretar ×');
+    grip.add(perMinOf(P, 'gripStrainFlat'), 'v', 0, 10, 0.1).name('carga plano /min');
+    grip.add(perMinOf(P, 'gripStrainSteep'), 'v', 0, 15, 0.1).name('carga empinado /min');
+    grip.add(perMinOf(P, 'gripRecover'), 'v', 0, 30, 0.5).name('descarga /min');
+    grip.add(P, 'gripStrainLoss', 0, 1, 0.01).name('brazo cargado: pierde');
+    grip.add(P, 'gripStrainTremor', 0, 1, 0.01).name('brazo cargado: tiembla');
 
     const rel = g.addFolder('Soltar');
     rel.add(P, 'landingDeg', 0, 10, 0.5).name('rellano bajo (°)');
-    rel.add(P, 'holdSeconds', 0.5, 8, 0.1).name('sostén (s)');
+    rel.add(P, 'holdSeconds', 0.5, 12, 0.1).name('agotado: sostén (s)');
     rel.add(P, 'holdDamping', 0, 10, 0.1).name('freno al soltar');
     rel.add(P, 'holdStart', 0, 1, 0.01).name('sostén inicial');
     rel.add(P, 'anchorMaxDeg', 0, 35, 0.5).name('anclaje hasta (°)');
@@ -88,8 +127,9 @@ export class DebugPanel {
     const fat = g.addFolder('Cansancio');
     const perMin = (k: keyof typeof P) => ({
       get v() { return (P[k] as number) * 60; },
-      set v(x: number) { (P as Record<string, number>)[k] = x / 60; },
+      set v(x: number) { (P as unknown as Record<string, number>)[k] = x / 60; },
     });
+    fat.add(P, 'fatigueEnabled').name('activado');
     fat.add(perMin('fatigueFlat'), 'v', 0, 0.5, 0.005).name('subida plano /min');
     fat.add(perMin('fatigueSteep'), 'v', 0, 3, 0.01).name('subida empinado /min');
     fat.add(perMin('recoverRest'), 'v', 0, 5, 0.05).name('recup. rellano /min');
@@ -149,14 +189,18 @@ export class DebugPanel {
       `superficie  ${s.surface}${s.onLanding ? ' (rellano)' : ''}\n` +
       `pendiente   ${s.slopeDeg.toFixed(1)}°\n` +
       `velocidad   ${s.rockSpeedAlong.toFixed(2)} m/s  (objetivo ${s.targetSpeed.toFixed(2)})\n` +
-      `desequil.   ${bar(Math.min(1, s.imbalance))} ${s.imbalance.toFixed(2)}\n` +
-      `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}\n` +
-      `ritmo       ${bar(s.rhythmQuality)} ${s.rhythmQuality.toFixed(2)}  (${s.goodRhythmTime.toFixed(0)} s bueno)\n` +
+      `inclinación ${bar(Math.min(1, Math.abs(s.lean)))} ${s.lean >= 0 ? '→' : '←'} ${s.lean.toFixed(2)}  manos ${s.hands.toFixed(2)}  pesado ${s.heavySide.toFixed(2)}${s.edgeT > 0 ? ' · AL BORDE' : ''}\n` +
+      (P.handMode === 'clicks'
+        ? `aprieta     izq ${s.gripL.toFixed(2)} der ${s.gripR.toFixed(2)}  carga izq ${s.strainL.toFixed(2)} der ${s.strainR.toFixed(2)}\n`
+        : '') +
+      (P.fatigueEnabled ? `cansancio  ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}\n` : '') +
+      `firmeza     ${bar(s.steadiness)} ${s.steadiness.toFixed(2)}  (${s.steadyTime.toFixed(0)} s firme)\n` +
       `esfuerzo    ${bar(s.effort)} ${s.effort.toFixed(2)}\n` +
-      `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
+      `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}${s.giveT > 0 ? ` · cediendo ${s.giveT.toFixed(1)} s` : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
       `correa      ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +
+      `subida      ${this.hooks.ascent().phase} · altura máx ${this.hooks.ascent().maxHeight.toFixed(0)} m · hora ${this.hooks.ascent().timeOfDay().toFixed(2)} · últ. rellano ${this.hooks.ascent().lastLanding + 1}\n` +
       `fps         ${this.hooks.fps().toFixed(0)}`;
   }
 

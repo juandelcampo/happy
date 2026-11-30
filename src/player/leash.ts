@@ -8,7 +8,7 @@
 
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
-import { heightAt } from '../world/course.ts';
+import { heightAt } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
 export type WhiteoutPhase = 'none' | 'out' | 'hold' | 'in';

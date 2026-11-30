@@ -1,0 +1,172 @@
+// El terreno activo (la rampa de prueba o la montaña) y las consultas
+// genéricas que usa el resto del código: altura, pendiente, superficie,
+// piedritas. Cada terreno implementa TerrainDef.
+
+export type Surface = 'landing' | 'dirt' | 'gravel' | 'rock';
+
+export interface Obstacle {
+  kind: 'boulder' | 'wall' | 'olive' | 'cypress' | 'ledge';
+  x: number;
+  z: number;
+  /** boulder: radio; wall y ledge: medio largo; árboles: radio del tronco */
+  size: number;
+  /** ledge: orientación a lo largo de la ruta */
+  yaw?: number;
+}
+
+export interface Pebble {
+  x: number;
+  y: number; // centro
+  z: number;
+  r: number;
+}
+
+export interface Landing {
+  name: string;
+  x: number;
+  z: number;
+  /** hacia dónde sigue la subida (yaw) */
+  yaw: number;
+}
+
+export interface TerrainDef {
+  name: 'rampa' | 'montaña';
+  bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
+  heightAt(x: number, z: number): number;
+  surfaceAt(x: number, z: number): Surface;
+  /** Freno del suelo suelto a una piedra que cae (1/s); 0 si no hay. */
+  screeAt?(x: number, z: number): number;
+  /** Color base del suelo (lineal), para la malla. */
+  colorAt(x: number, z: number, slopeDeg: number, out: [number, number, number]): void;
+  obstacles: Obstacle[];
+  /** Piedritas en un rectángulo (deterministas). */
+  pebblesIn(x0: number, z0: number, x1: number, z1: number): Pebble[];
+  start: { x: number; z: number; yaw: number };
+  landings: Landing[];
+  /** 0 en la base, 1 en la cima: para la hora del día. */
+  progressAt(height: number): number;
+  /** Progreso (0..1 por altura) → hora (0..1): pares ordenados. */
+  timeKeys?: [number, number][];
+  /** Hora fija (rampa) o null (montaña: según la altura). */
+  fixedTime: number | null;
+  summit: { x: number; z: number; y: number; r: number } | null;
+  /** Altura sin la ruta tallada: para la caída final. */
+  bareHeightAt?(x: number, z: number): number;
+  /** Banco de nubes (zona 4): alturas de abajo y arriba. */
+  clouds?: { bottom: number; top: number };
+  /** ¿Puede llegar el jugador ahí? (para devolver la piedra si no). */
+  reachable(x: number, z: number): boolean;
+}
+
+let T: TerrainDef | null = null;
+
+export function setTerrain(t: TerrainDef): void {
+  T = t;
+}
+
+export function terrain(): TerrainDef {
+  if (!T) throw new Error('terreno no inicializado');
+  return T;
+}
+
+export function heightAt(x: number, z: number): number {
+  return T!.heightAt(x, z);
+}
+
+export function surfaceAt(x: number, z: number): Surface {
+  return T!.surfaceAt(x, z);
+}
+
+/** Pendiente (grados, positiva cuesta arriba) en la dirección horizontal (dx, dz). */
+export function slopeAlong(x: number, z: number, dx: number, dz: number, span = 0.8): number {
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  const h1 = heightAt(x + ux * span, z + uz * span);
+  const h0 = heightAt(x - ux * span, z - uz * span);
+  return (Math.atan2(h1 - h0, 2 * span) * 180) / Math.PI;
+}
+
+/** Pendiente máxima del suelo en un punto (grados) y su dirección cuesta abajo. */
+export function groundSlope(x: number, z: number, span = 0.8): { deg: number; downX: number; downZ: number } {
+  const gx = (heightAt(x + span, z) - heightAt(x - span, z)) / (2 * span);
+  const gz = (heightAt(x, z + span) - heightAt(x, z - span)) / (2 * span);
+  const g = Math.hypot(gx, gz);
+  return {
+    deg: (Math.atan(g) * 180) / Math.PI,
+    downX: g > 1e-6 ? -gx / g : 0,
+    downZ: g > 1e-6 ? -gz / g : 0,
+  };
+}
+
+/** Fricción del terreno según superficie. */
+export const SURFACE_FRICTION: Record<Surface, number> = {
+  landing: 0.95,
+  dirt: 0.9,
+  gravel: 0.45,
+  rock: 0.8,
+};
+
+/** Velocidad relativa del empuje según superficie. */
+export const SURFACE_SPEED: Record<Surface, number> = {
+  landing: 1,
+  dirt: 1,
+  gravel: 0.85,
+  rock: 0.95,
+};
+
+/**
+ * ¿Hay una piedrita donde la piedra se puede calzar? Busca cuesta abajo del
+ * centro de la piedra, en la franja donde apoyaría al retroceder.
+ */
+export function pebbleToWedge(x: number, z: number, downX: number, downZ: number, minR = 0.04): Pebble | null {
+  let best: Pebble | null = null;
+  for (const p of T!.pebblesIn(x - 2, z - 2, x + 2, z + 2)) {
+    if (p.r < minR) continue;
+    const dx = p.x - x, dz = p.z - z;
+    const along = dx * downX + dz * downZ;
+    const lateral = Math.abs(-dx * downZ + dz * downX);
+    if (along > 0.3 && along < 1.4 && lateral < 0.6 && (!best || p.r > best.r)) best = p;
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Ruido determinista compartido
+
+export function hash2(x: number, z: number): number {
+  let h = (x * 374761393 + z * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+export function valueNoise(x: number, z: number): number {
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const tx = x - xi;
+  const tz = z - zi;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sz = tz * tz * (3 - 2 * tz);
+  const a = hash2(xi, zi);
+  const b = hash2(xi + 1, zi);
+  const c = hash2(xi, zi + 1);
+  const d = hash2(xi + 1, zi + 1);
+  return (a * (1 - sx) + b * sx) * (1 - sz) + (c * (1 - sx) + d * sx) * sz;
+}
+
+/** Ruido fractal 0..1 aprox. */
+export function fbm(x: number, z: number, octaves = 4): number {
+  let sum = 0, amp = 0.5, f = 1, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += valueNoise(x * f + i * 17.3, z * f - i * 9.1) * amp;
+    norm += amp;
+    amp *= 0.5;
+    f *= 2.03;
+  }
+  return sum / norm;
+}
+
+export function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}

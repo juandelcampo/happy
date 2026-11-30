@@ -7,9 +7,9 @@ export interface AudioFrame {
   rockSpeed: number; // m/s
   rockGrounded: boolean;
   rockDistance: number; // m desde el jugador
-  imbalance: number;
+  lean: number; // −1..1
   fatigue: number;
-  rhythmGood: number; // 0..1, ritmo bueno sostenido
+  steady: number; // 0..1, firmeza sostenida
   pushing: boolean;
   surface: string;
   leash: number; // 0..1, intensidad de la correa
@@ -29,6 +29,9 @@ export class ProtoAudio {
   private ambient: BiquadFilterNode;
   private paused = false;
   private silence = 0;
+  private leashK = 0;
+  private cloudK = 0;
+  private humGain: GainNode;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -43,6 +46,23 @@ export class ProtoAudio {
     this.ambient.frequency.value = 20000;
     this.ambient.Q.value = 0.5;
     this.ambient.connect(this.master);
+
+    // Zumbido eléctrico del cartel: 50 Hz y armónicos, filtrado.
+    this.humGain = this.ctx.createGain();
+    this.humGain.gain.value = 0;
+    const humFilter = this.ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 520;
+    for (const [f, type, g] of [[50, 'sine', 0.6], [100, 'sawtooth', 0.25], [150, 'square', 0.06]] as const) {
+      const o = this.ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      const og = this.ctx.createGain();
+      og.gain.value = g;
+      o.connect(og).connect(humFilter);
+      o.start();
+    }
+    humFilter.connect(this.humGain).connect(this.master);
 
     // Roce de la piedra: ruido marrón filtrado, sigue la velocidad.
     const brown = this.makeBrown(4);
@@ -102,10 +122,42 @@ export class ProtoAudio {
     this.applyMaster(0.2);
   }
 
+  private applyAmbient(): void {
+    const fl = 20000 * Math.pow(300 / 20000, Math.pow(this.leashK, 0.7));
+    const fc = 20000 * Math.pow(700 / 20000, this.cloudK);
+    this.ambient.frequency.setTargetAtTime(Math.min(fl, fc), this.ctx.currentTime, 0.15);
+  }
+
+  /** Dentro del banco de nubes: todo suena apagado, envuelto. */
+  setCloud(k: number): void {
+    if (Math.abs(k - this.cloudK) < 0.01) return;
+    this.cloudK = k;
+    this.applyAmbient();
+  }
+
+  /** Zumbido del cartel (0..1). */
+  setHum(level: number): void {
+    this.humGain.gain.setTargetAtTime(level * 0.07, this.ctx.currentTime, 0.08);
+  }
+
+  /** Clic de relé. */
+  relay(): void {
+    this.burst({ dur: 0.04, gain: 0.25, type: 'highpass', freq: 1800, q: 0.7 });
+    this.thump(0.12, 120, 0.06, 0.3);
+  }
+
+  /** Chisporroteo de una lamparita que se quema. */
+  spark(): void {
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 4; i++) this.burst({ at: t + Math.random() * 0.12, dur: 0.02 + Math.random() * 0.03, gain: 0.08 + Math.random() * 0.1, type: 'highpass', freq: 3000 + Math.random() * 3000, q: 0.5 });
+  }
+
   /** Correa: el mundo se apaga; en el fundido a blanco, casi silencio. */
   setLeash(intensity: number, white: number): void {
-    const f = 20000 * Math.pow(300 / 20000, Math.pow(intensity, 0.7));
-    this.ambient.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.15);
+    if (Math.abs(intensity - this.leashK) > 0.005) {
+      this.leashK = intensity;
+      this.applyAmbient();
+    }
     if (Math.abs(white - this.silence) > 0.01) {
       this.silence = white;
       this.applyMaster(0.1);
@@ -199,17 +251,24 @@ export class ProtoAudio {
   }
 
   /** Reacomodar: golpe sordo y roce de manos. Opaco si fue temprano. */
-  resettle(quality: number, early: boolean): void {
-    if (early) {
-      this.thump(0.18, 70, 0.12, 0.2);
-      this.burst({ dur: 0.12, gain: 0.04, type: 'bandpass', freq: 1800, q: 0.6 });
-    } else {
-      this.thump(0.35 + quality * 0.35, 52, 0.35, 0.6);
-      this.burst({ dur: 0.2, gain: 0.06, type: 'bandpass', freq: 2200, q: 0.5, attack: 0.03 });
-    }
+  /** Afirmarse: golpe seco de pies y manos. */
+  brace(): void {
+    this.burst({ dur: 0.2, gain: 0.25, type: 'lowpass', freq: 200, q: 1.5, attack: 0.005, freqEnd: 120 });
+    this.burst({ dur: 0.15, gain: 0.06, type: 'bandpass', freq: 1800, q: 0.6, attack: 0.01 });
   }
 
-  /** La piedra se escapa: roca, piedras sueltas, un jadeo. */
+  /** Al borde del vuelco: crujido tenso que sube. */
+  edge(): void {
+    this.burst({ dur: 0.5, gain: 0.18, type: 'bandpass', freq: 500, q: 2.5, attack: 0.03, freqEnd: 900 });
+    this.thump(0.25, 55, 0.25, 0.4);
+  }
+
+  /** Se salvó: la piedra vuelve a asentarse, golpe grave y aire. */
+  saved(): void {
+    this.thump(0.35, 50, 0.35, 0.6);
+    this.burst({ at: this.ctx.currentTime + 0.1, dur: 0.6, gain: 0.06, type: 'lowpass', freq: 600, q: 0.7, attack: 0.08, freqEnd: 300 });
+  }
+
   escape(): void {
     this.thump(0.6, 45, 0.6, 0.8);
     this.burst({ dur: 1.4, gain: 0.12, type: 'bandpass', freq: 2600, q: 0.5, attack: 0.05 });
@@ -245,22 +304,23 @@ export class ProtoAudio {
   }
 
   /** Por cuadro: capas continuas y respiración. */
-  update(f: AudioFrame, dt: number): void {
+  update(f: AudioFrame, _dt: number): void {
     const now = this.ctx.currentTime;
     const att = 1 / (1 + f.rockDistance / 8);
     const speed = f.rockGrounded ? clamp(f.rockSpeed / 0.6, 0, 1.5) : 0;
     this.grindGain.gain.setTargetAtTime(speed * 0.4 * att, now, 0.08);
     // Más grave y estable con buen ritmo.
-    this.grindFilter.frequency.setTargetAtTime(lerp(420, 230, f.rhythmGood) + speed * 80, now, 0.3);
-    this.grindFilter.Q.setTargetAtTime(lerp(1.4, 3, f.rhythmGood), now, 0.3);
+    this.grindFilter.frequency.setTargetAtTime(lerp(420, 230, f.steady) + speed * 80, now, 0.3);
+    this.grindFilter.Q.setTargetAtTime(lerp(1.4, 3, f.steady), now, 0.3);
     const gravel = f.surface === 'gravel' ? 1 : 0.15;
     this.gravelGain.gain.setTargetAtTime(speed * 0.05 * gravel * att, now, 0.1);
 
-    // Crujido grave de roca contra tierra cuando crece el desequilibrio.
-    const crunchRate = f.imbalance > 0.45 ? Math.pow(f.imbalance, 3) * 5 : 0;
-    if (now - this.lastCrunch > 0.12 && Math.random() < crunchRate * dt) {
+    // Crujido grave de roca contra tierra cuando se inclina: cada vez más seguido.
+    const lean = Math.abs(f.lean);
+    const crunchGap = lerp(0.8, 0.14, clamp((lean - 0.35) / 0.65, 0, 1));
+    if (lean > 0.35 && now - this.lastCrunch > crunchGap * (0.85 + Math.random() * 0.3)) {
       this.lastCrunch = now;
-      this.burst({ dur: 0.18, gain: 0.15 + f.imbalance * 0.2, type: 'lowpass', freq: 220, q: 2, attack: 0.01 });
+      this.burst({ dur: 0.18, gain: 0.12 + lean * 0.25, type: 'lowpass', freq: 220, q: 2, attack: 0.01 });
       this.burst({ dur: 0.06, gain: 0.04, type: 'bandpass', freq: 1400, q: 1 });
     }
 

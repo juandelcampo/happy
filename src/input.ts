@@ -22,6 +22,17 @@ export class Input {
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
+    // Botones del mouse como teclas: 'Mouse0' izquierdo, 'Mouse2' derecho.
+    document.addEventListener('mousedown', (e) => {
+      if (!this.locked) return;
+      const code = `Mouse${e.button}`;
+      if (!this.down.has(code)) this.pressed.add(code);
+      this.down.add(code);
+    });
+    document.addEventListener('mouseup', (e) => this.down.delete(`Mouse${e.button}`));
+    document.addEventListener('contextmenu', (e) => {
+      if (this.locked) e.preventDefault();
+    });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) this.down.clear();

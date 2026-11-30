@@ -20,16 +20,17 @@ await page.waitForTimeout(4500);
 await page.screenshot({ path: `${out}/1-inicio.png` });
 const st = () => page.evaluate(() => {
   const s = window.__happy.state(); const r = window.__happy.rock();
-  return { phase: s.phase, pushing: s.pushing, imb: +s.imbalance.toFixed(2), fat: +s.fatigue.toFixed(2),
+  return { phase: s.phase, pushing: s.pushing, lean: +s.lean.toFixed(2), fat: +s.fatigue.toFixed(2),
     v: +s.rockSpeedAlong.toFixed(2), target: +s.targetSpeed.toFixed(2), slope: +s.slopeDeg.toFixed(1),
-    rockZ: +r.z.toFixed(1), rhythm: +s.rhythmQuality.toFixed(2) };
+    rockZ: +r.z.toFixed(1), steady: +s.steadiness.toFixed(2) };
 });
 await page.keyboard.down('KeyW');
 const t0 = Date.now();
 let lastLog = 0;
 while (Date.now() - t0 < seconds * 1000) {
   const s = await st();
-  if (s.imb >= 0.72) await page.keyboard.press('Space');
+  // Equilibrar a mano (el mouse con puntero bloqueado no llega en headless).
+  await page.evaluate(() => { const s = window.__happy.state(); if (s.pushing) s.hands = Math.max(-1, Math.min(1, (4 * s.lean + 1.5 * s.leanVel) / 4.5)); });
   if (Date.now() - lastLog > 3000) { lastLog = Date.now(); console.log(JSON.stringify(s)); }
   await page.waitForTimeout(80);
 }

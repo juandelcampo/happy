@@ -4,7 +4,7 @@
 import { P } from '../src/config.ts';
 import { createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
+import { applyRockForces, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, createPlayerState } from '../src/player/state.ts';
 import { heightAt, segmentStarts } from '../src/world/course.ts';
 
@@ -26,13 +26,13 @@ for (const tcase of tests) {
       placeRock(ph, x, z);
       const s = createPlayerState();
       s.pos = { x, y: heightAt(x, z - 1.2), z: z - 1.2 };
-      const intent: Intent = { push: true, resettle: false, leave: false, fwd: 0, strafe: 0, run: false };
+      const intent: Intent = { push: true, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
       const dt = 1 / 30;
       let wasAnchored = false;
       for (let f = 0; f < 9 / dt; f++) {
         intent.push = f * dt < 3;
         updateDerived(s, ph);
-        intent.resettle = s.imbalance > 0.75;
+        autoBalance(s, dt);
         if (s.phase === 'contact' || s.phase === 'engaging') updateContact(s, ph, intent, dt, []);
         updateFatigue(s, dt);
         for (let k = 0; k < 2; k++) { applyRockForces(s, ph); ph.world.step(); }

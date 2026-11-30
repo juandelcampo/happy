@@ -2,7 +2,7 @@
 
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
-import { OBSTACLES, heightAt, surfaceAt } from '../world/course.ts';
+import { heightAt, surfaceAt, terrain } from '../world/terrain.ts';
 import { advanceSteps } from './body.ts';
 import { type Intent, type PlayerState, type SimEvent, clamp } from './state.ts';
 
@@ -34,9 +34,11 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   // No atravesar la piedra ni los frenos.
   const t = ph.rock.translation();
   [nx, nz] = pushOut(nx, nz, t.x, t.z, 1.15);
-  for (const o of OBSTACLES) {
+  for (const o of terrain().obstacles) {
+    if (Math.abs(o.x - nx) > 6 || Math.abs(o.z - nz) > 6) continue;
     if (o.kind === 'boulder') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);
-    else if (Math.abs(nx - o.x) < o.size + 0.3 && Math.abs(nz - o.z) < 0.65) {
+    else if (o.kind === 'olive' || o.kind === 'cypress') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.3);
+    else if (o.kind === 'wall' && Math.abs(nx - o.x) < o.size + 0.3 && Math.abs(nz - o.z) < 0.65) {
       nz = o.z + Math.sign(s.pos.z - o.z || 1) * 0.65;
     }
   }
@@ -45,7 +47,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.pos.x = nx;
   s.pos.z = nz;
   s.pos.y = heightAt(nx, nz);
-  s.surface = surfaceAt(nz);
+  s.surface = surfaceAt(nx, nz);
   advanceSteps(s, moved, events);
 }
 

@@ -1,11 +1,13 @@
-// La forma de la piedra: una roca de caliza casi esférica, de ~1,6 m,
-// apenas más alta que ancha, con caras planas suaves que la hacen trabarse.
-// La misma función genera la malla visible y el casco convexo de la física.
+// La forma de la piedra. La física usa el casco del modelo escaneado
+// (rockModel.ts, generado por tools/rock-model.mjs); la malla visible es ese
+// mismo modelo, que carga scene.ts. La piedra procedural de abajo queda
+// como reemplazo mientras el modelo carga.
 
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ROCK_MODEL_AXES, ROCK_MODEL_HULL } from './rockModel.ts';
 
-export const ROCK_AXES = { x: 0.8, y: 0.84, z: 0.78 }; // semiejes (m)
+export const ROCK_AXES = ROCK_MODEL_AXES; // semiejes (m)
 
 /** Desplaza el centro de masa hacia el "lado más pesado" (local). */
 export const ROCK_COM = { x: 0.08, y: -0.05, z: 0.02 };
@@ -89,8 +91,13 @@ export function buildRockGeometry(detail = 4): THREE.BufferGeometry {
   return g;
 }
 
-/** Puntos para el casco convexo de la física (pocos). */
+/** Puntos para el casco convexo de la física: los del modelo. */
 export function buildRockHullPoints(): Float32Array {
+  return ROCK_MODEL_HULL.slice();
+}
+
+/** Casco de la piedra procedural (por si se vuelve a ella). */
+export function buildProceduralHullPoints(): Float32Array {
   const g = mergeVertices(new THREE.IcosahedronGeometry(1, 2).deleteAttribute('normal').deleteAttribute('uv'));
   const pos = g.getAttribute('position');
   const out = new Float32Array(pos.count * 3);

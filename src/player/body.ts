@@ -2,18 +2,22 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
-import { slopeT } from './push.ts';
+import { slopeT, updateGrips } from './push.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
 export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
+  // Lejos de la piedra las manos aflojan y los brazos se descargan.
+  if (s.phase !== 'contact' && s.phase !== 'engaging') updateGrips(s, false, false, dt);
   let rate = 0;
   if (s.phase === 'contact') {
     if (s.pushing) {
       rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * (1 + s.effort * P.effortFatigue);
+      // Sostener la piedra con las manos corridas cansa.
+      rate *= 1 + P.handHoldFatigue * Math.abs(s.hands);
     } else if (s.anchored) {
       rate = -P.recoverWalk;
-    } else if (!s.onLanding && s.holdT < P.holdSeconds) {
+    } else if (!s.onLanding) {
       rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * P.fatigueHoldMul;
     } else {
       rate = s.onLanding ? -P.recoverRest : -P.recoverWalk;
@@ -21,7 +25,14 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   } else if (s.phase === 'walking') {
     rate = -P.recoverWalk + (P.recoverWalk + P.runFatigue) * s.running;
   }
-  s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
+  // Correcciones bruscas: cansa cuánto se movieron las manos.
+  s.fatigue = clamp(s.fatigue + rate * dt + s.handTravel * P.handMoveFatigue, 0, 1);
+  s.handTravel = 0;
+  if (!P.fatigueEnabled) {
+    s.fatigue = 0;
+    s.exhausted = false;
+    return;
+  }
   if (s.exhausted && s.fatigue < P.exhaustedUntil) s.exhausted = false;
 }
 
@@ -67,11 +78,13 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
 
   // Vista ladeada por el desequilibrio.
   const inContact = s.phase === 'contact' ? 1 : 0;
-  const roll = -s.heavySide * s.imbalance * s.imbalance * 0.07 * inContact;
+  const roll = -s.lean * 0.09 * inContact;
+  // El cuerpo acompaña a las manos: se corre hacia el lado donde apoyan.
+  const shift = s.hands * 0.12 * inContact;
 
-  // Gesto de reacomodar: un tirón corto del cuerpo.
-  const ra = s.resettleAnim;
-  const resettleNudge = ra > 0 ? Math.sin((1 - ra) * Math.PI) * (s.resettleEarly ? 0.01 : 0.025) : 0;
+  // Afirmarse: un tirón corto del cuerpo hacia abajo.
+  const ra = s.braceAnim;
+  const braceDip = ra > 0 ? Math.sin((1 - ra) * Math.PI) * 0.04 : 0;
 
   const eyeTarget = s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight;
   s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * 3));
@@ -80,11 +93,11 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw);
   const rz = -Math.sin(s.lookYaw);
-  const fwd = lunge + resettleNudge;
+  const fwd = lunge;
   cam.position.set(
-    s.pos.x + fx * fwd + rx * bobSide,
-    s.pos.y + s.eye + bobY + breath,
-    s.pos.z + fz * fwd + rz * bobSide,
+    s.pos.x + fx * fwd + rx * (bobSide + shift),
+    s.pos.y + s.eye + bobY + breath - braceDip,
+    s.pos.z + fz * fwd + rz * (bobSide + shift),
   );
   tmpEuler.set(s.pitch + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);

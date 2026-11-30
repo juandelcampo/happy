@@ -1,5 +1,7 @@
 // Título, pausa y pista de control. En el hito 1 sin la cita (hito 6).
 
+import { P } from './config.ts';
+
 export class Screens {
   private title: HTMLDivElement;
   private pause: HTMLDivElement;
@@ -9,10 +11,15 @@ export class Screens {
   private hintDone = false;
 
   constructor(root: HTMLElement) {
-    this.title = el(root, 'screen title', `<h1>Happy</h1><p class="faint">clic para empezar</p>`);
+    this.title = el(root, 'screen title', `<h1>Happy</h1><p class="faint start hidden">clic para empezar</p>`);
     this.pause = el(root, 'screen pause hidden', `<p class="faint">clic para continuar</p>`);
     this.fade = el(root, 'fade', '');
-    this.hint = el(root, 'hint hidden', 'mantener W · espacio para reacomodar · mouse para mirar');
+    this.hint = el(root, 'hint hidden', 'mantener W empuja · el mouse corre las manos y la endereza · A/D giran · S suelta');
+  }
+
+  /** La montaña ya está lista: invitar a empezar. */
+  ready(): void {
+    this.title.querySelector('.start')?.classList.remove('hidden');
   }
 
   /** Espera el primer clic (necesario para el audio y el puntero). */
@@ -40,6 +47,10 @@ export class Screens {
   showHint(): void {
     if (this.hintShown) return;
     this.hintShown = true;
+    this.hint.textContent =
+      P.handMode === 'clicks'
+        ? 'mantener W empuja · clic izquierdo y derecho aprietan cada mano y la enderezan · el mouse dirige · S suelta'
+        : 'mantener W empuja · el mouse corre las manos y la endereza · A/D giran · S suelta';
     setTimeout(() => this.hint.classList.remove('hidden'), 2500);
   }
 

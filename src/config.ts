@@ -30,24 +30,51 @@ export const P = {
   effortRise: 1.2, // s hasta el esfuerzo máximo si la piedra no avanza
   effortFatigue: 1.5, // cansancio extra al máximo esfuerzo (×)
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
+  steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
 
-  // Desequilibrio y reacomodo
-  rhythmEasy: 6, // segundos ideales entre reacomodos en la base
-  rhythmSteep: 2, // ... en el tramo más empinado
-  idealImbalance: 0.75, // el punto ideal de la ventana
-  earlyBelow: 0.4, // reacomodar antes de esto es "muy temprano"
-  earlyFatigue: 0.03,
-  imbalanceTorque: 900, // N·m de vuelco al máximo de desequilibrio
-  gravelImbalanceMul: 1.3,
+  // Equilibrio: la piedra como péndulo invertido; las manos la enderezan.
+  // Unidades: inclinación normalizada (1 = se vuelca), por segundo².
+  leanGrowEasy: 0.3, // qué tan rápido se vuelca sola en pendiente suave (ahí se aprende)
+  leanGrowSteep: 2.4, // ... en la más fuerte
+  leanBiasEasy: 0.05, // empuje hacia el lado pesado
+  leanBiasSteep: 0.45,
+  leanDamping: 0.9,
+  leanNoise: 0.35, // irregularidades del suelo al avanzar
+  gravelNoiseMul: 2,
   gravelKickPerSec: 0.35, // probabilidad por segundo de un tirón en el pedregal
-  gravelKick: 0.12,
+  gravelKick: 0.25, // velocidad de vuelco que mete un tirón
+  handAuthority: 4.5, // cuánto enderezan las manos corridas del todo
+  handSens: 0.004, // recorrido de manos por píxel de mouse (1 = todo un lado)
+  handHoldFatigue: 1.2, // cansancio extra (×) con las manos corridas del todo
+  handMoveFatigue: 0.01, // cansancio por recorrido completo de manos (de golpe cansa)
+  fatigueTremor: 0.12, // temblor de manos agotado
+  braceDamp: 0.85, // espacio: cuánto frena el vuelco
+  braceFatigue: 0.05,
+  braceCooldown: 1.2,
+  edgeGrace: 0.5, // s que queda al borde del vuelco antes de caer (se salva con manos o espacio)
+  leanTorque: 900, // N·m con que tira la piedra inclinada del todo
+  leanVisualDeg: 14, // cuánto se ve ladeada al borde del vuelco
+
+  // Manos con clics (a prueba): clic izquierdo y derecho aprietan cada mano.
+  // La diferencia entre las dos endereza la piedra; la suma es el agarre.
+  // El mouse queda libre para mirar y dirigir.
+  handMode: 'mouse' as 'mouse' | 'clicks',
+  gripRise: 0.35, // s de floja a apretada del todo
+  gripFall: 0.25, // s para aflojar
+  gripLooseForce: 0.7, // fuerza de empuje sin apretar ninguna mano (× la máxima)
+  gripLooseLateral: 0.4, // corrección de deriva lateral sin apretar (×)
+  gripStrainFlat: 1 / 90, // carga del brazo por segundo apretando del todo, en plano
+  gripStrainSteep: 1 / 35, // ... en la pendiente más fuerte
+  gripRecover: 1 / 6, // descarga por segundo con la mano floja
+  gripStrainLoss: 0.5, // cuánto pierde de fuerza un brazo cargado del todo
+  gripStrainTremor: 0.25, // temblor de un brazo cargado
 
   // Soltar
   landingDeg: 4, // por debajo de esto, rellano
-  holdSeconds: 2.5, // cuánto sostienen las manos al soltar en pendiente
-  holdStart: 0.92,
-  holdDamping: 3, // cuánto frenan las manos el retroceso al soltar (1/s) // fracción del peso que sostienen al principio
+  holdSeconds: 5, // agotado y sin calzar: cuánto aguantan las manos antes de ceder
+  holdStart: 0.92, // fracción del peso que sostienen las manos sin empujar
+  holdDamping: 3, // cuánto frenan las manos el retroceso al soltar (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
   creepMinSpeed: 0.15, // la tendencia a bajar solo actúa si ya rueda (m/s)
   creep: 0.6, // tendencia a bajar sola cuando nadie la sostiene
@@ -56,9 +83,10 @@ export const P = {
   escapeSpeed: 1.1, // m/s cuesta abajo a partir de la cual la piedra se escapa
 
   // Cansancio (por segundo)
+  fatigueEnabled: false, // apagado por ahora: confundía y hacía escapar la piedra
   fatigueFlat: 1 / 600, // de 0 a agotado: 10 min empujando en plano
-  fatigueSteep: 1 / 240, // ... 4 min en la pendiente más fuerte
-  fatigueHoldMul: 0.4,
+  fatigueSteep: 1 / 300, // ... 5 min en la pendiente más fuerte
+  fatigueHoldMul: 0.4, // sostener sin empujar (y sin calzar) cansa esto × empujar
   recoverRest: 1 / 35,
   recoverWalk: 1 / 90,
   exhaustedUntil: 0.8,
