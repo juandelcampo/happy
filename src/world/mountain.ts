@@ -478,8 +478,11 @@ for (let i = 0; i < FLAT.length; i++) FLAT[i] = KIND[i] === 2 || KIND[i] === 4 ?
 /** Cuánto es rellano en este punto (0..1), suavizado unos metros. */
 function flatness(x: number, z: number): number {
   let f = 0;
-  for (const [dx, dz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) f += sample(FLAT, x + dx, z + dz);
-  return Math.min(1, f / (255 * 5) * 1.6);
+  // Dos anillos (3 y 6 m): el desnivel se apaga de a poco al llegar, sin
+  // dejar un escalón en el borde del rellano.
+  const R = [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3], [6, 0], [-6, 0], [0, 6], [0, -6]];
+  for (const [dx, dz] of R) f += sample(FLAT, x + dx, z + dz);
+  return Math.min(1, (f / (255 * R.length)) * 1.8);
 }
 
 /**
@@ -499,15 +502,18 @@ function routeRelief(x: number, z: number): number {
   const gz = (sample(HMAP, x, z + 2) - sample(HMAP, x, z - 2)) / 4;
   const slopeDeg = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
   const steep = 1 - 0.6 * smoothstep(26, 36, slopeDeg);
-  // Ondulaciones largas (~25 m): inclinación de costado y tramos más o menos
+  // Ondulaciones largas (~18 m): inclinación de costado y tramos más o menos
   // empinados.
-  const swell = (valueNoise(x / 24 + 71, z / 24 - 33) - 0.5) * 1.6 * steep;
-  // Lomas y pozos (~5 m).
-  const bumps = (valueNoise(x / 5 - 9, z / 5 + 51) - 0.5) * 0.4;
+  // Más una segunda, más corta (~11 m): la inclinación cambia seguido y la
+  // piedra se va para un costado o para el otro.
+  const swell =
+    ((valueNoise(x / 18 + 71, z / 18 - 33) - 0.5) * 2.8 + (valueNoise(x / 11 - 40, z / 11 + 18) - 0.5) * 1.6) * steep;
+  // Lomas y pozos (~4 m).
+  const bumps = (valueNoise(x / 4 - 9, z / 4 + 51) - 0.5) * 0.55;
   // Escalones y piedras incrustadas (1–2 m): crestas de ruido, solo los picos.
   const ridge = 1 - Math.abs(2 * valueNoise(x / 1.6 + 13, z / 1.6 - 7) - 1);
-  const steps = smoothstep(0.75, 0.95, ridge) * 0.15;
-  return (swell + bumps * rough + steps * rough) * (1 - flat);
+  const steps = smoothstep(0.72, 0.95, ridge) * 0.22;
+  return (swell + (bumps + steps) * rough * (0.5 + 0.5 * steep)) * (1 - flat);
 }
 
 /** Detalle fino: irregularidad de pocos centímetros sobre la ruta, más su

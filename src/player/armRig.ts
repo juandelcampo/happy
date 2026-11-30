@@ -31,6 +31,8 @@ export interface HandTarget {
 export const SKIN = 0.012;
 /** Radio de un dedo: el hueso va por el centro, esto por encima de la piedra (m). */
 const FINGER_R = 0.009;
+/** El pulgar es más grueso: lo que tiene que quedar por encima de la piedra (m). */
+const THUMB_R = 0.013;
 
 interface Arm {
   side: number; // -1 izquierda, 1 derecha (anatómico)
@@ -71,6 +73,7 @@ const _out = new THREE.Vector3();
 const _p0 = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _in = new THREE.Vector3();
 
 function pos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
   return o.getWorldPosition(out);
@@ -279,7 +282,10 @@ float band = smoothstep(0.80, 0.84, vNail.x) * (1.0 - smoothstep(0.93, 0.96, vNa
 float grime = band * smoothstep(0.6 - 0.55 * wDirt, 0.75 - 0.45 * wDirt, gn) * (0.55 + 0.45 * wDirt);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.032, 0.022), clamp(grime, 0.0, 0.9));
 float bn = wNoise(q * 0.12 + 7.3) * 0.6 + wNoise(q * 0.45) * 0.4;
-float bReach = wWound * wHand * mix(0.25, 0.7, clamp(vRegion.y, 0.0, 1.0));
+// Las heridas: en las palmas (que apoyan) y en las yemas; poco en el reverso.
+// Entran despacio: con heridas bajas, apenas unos puntos.
+float bWhere = max(clamp(vRegion.y, 0.0, 1.0) * 0.85, vPalm);
+float bReach = pow(wWound, 1.6) * wHand * mix(0.12, 0.6, bWhere);
 float wWet = smoothstep(1.0 - bReach, 1.0 - bReach + 0.06, bn);
 float wDried = smoothstep(1.0 - bReach * 1.5, 1.0 - bReach * 1.5 + 0.12, bn) * (1.0 - wWet);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014), wDried * 0.7);
@@ -393,8 +399,15 @@ roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
     });
   }
 
-  /** `targets[0]` es la mano izquierda, `targets[1]` la derecha. */
-  solve(targets: HandTarget[]): void {
+  private stone: THREE.Object3D | null = null;
+  private stoneRay = new THREE.Raycaster();
+
+  /**
+   * `targets[0]` es la mano izquierda, `targets[1]` la derecha. `stone`, la
+   * malla de la piedra: el pulgar se mide contra ella de verdad.
+   */
+  solve(targets: HandTarget[], stone: THREE.Object3D | null = null): void {
+    this.stone = stone;
     for (const [b, q] of this.rest) b.quaternion.copy(q);
     this.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) this.solveArm(this.arms[i], targets[i]);
@@ -468,6 +481,8 @@ roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
       }
     }
     // Pulgar: su dirección de reposo, corregida para no meterse en la piedra.
+    // Sale al costado de la palma, donde la aproximación del plano curvado ya
+    // no alcanza: además se mide contra la piedra real.
     for (let k = 0; k < arm.thumb.length - 1; k++) {
       const cur = pos(arm.thumb[k + 1], new THREE.Vector3()).sub(pos(arm.thumb[k], _a));
       if (cur.lengthSq() < 1e-12) continue;
@@ -475,7 +490,29 @@ roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
       cur.normalize();
       const want = cur.clone();
       this.onStone(_a, want, len, contact, k > 0, t.bend);
+      this.outOfStone(_a, want, len, contact, THUMB_R);
       aim(arm.thumb[k], cur, want);
+    }
+  }
+
+  /**
+   * Si la falange (su punta o su mitad) queda a menos de `r` de la superficie
+   * real de la piedra, la levanta lo justo. Rayos desde afuera, a lo largo de
+   * la normal de la palma.
+   */
+  private outOfStone(joint: THREE.Vector3, dir: THREE.Vector3, len: number, contact: number, r: number): void {
+    if (contact <= 0 || !this.stone) return;
+    for (const f of [1, 0.5]) {
+      const pt = _end.copy(joint).addScaledVector(dir, len * f);
+      this.stoneRay.set(_d.copy(pt).addScaledVector(_out, 0.15), _in.copy(_out).negate());
+      this.stoneRay.far = 0.3;
+      const hit = this.stoneRay.intersectObject(this.stone, false)[0];
+      if (!hit) continue;
+      const h = _d.subVectors(pt, hit.point).dot(_out);
+      if (h >= r) continue;
+      // Subir ese punto hasta `r` equivale a subir la punta (r - h) / f.
+      const end = pt.copy(joint).addScaledVector(dir, len).addScaledVector(_out, ((r - h) / f) * contact);
+      dir.subVectors(end, joint).normalize();
     }
   }
 

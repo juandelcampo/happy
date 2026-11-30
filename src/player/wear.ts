@@ -3,7 +3,7 @@
 // viene. Lo que se ve lo pinta armRig.ts; acá solo se lleva la cuenta.
 
 import { P } from '../config.ts';
-import { type PlayerState, type SimEvent, clamp } from './state.ts';
+import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
 export function updateWear(s: PlayerState, events: SimEvent[], dt: number): void {
   const contact = s.phase === 'contact' || s.phase === 'engaging';
@@ -25,6 +25,9 @@ export function updateWear(s: PlayerState, events: SimEvent[], dt: number): void
     // Atajar una piedra que rueda: las palmas se la llevan de frente.
     for (const e of events) if (e.type === 'catch') hurt += P.catchScrape * clamp(e.strength, 0, 1.5);
 
+    // Primero se ensucian; recién con la piel gastada empieza a lastimar, y
+    // de a poco (la herida entra suave a medida que la tierra pasa el umbral).
+    hurt *= smoothstep(P.woundAfterDirt, Math.min(1, P.woundAfterDirt + 0.25), s.dirt[i]);
     if (hurt > 0) {
       s.wound[i] = Math.min(1, s.wound[i] + hurt);
       s.scar[i] = Math.max(s.scar[i], s.wound[i] * P.woundScar);

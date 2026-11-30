@@ -368,7 +368,7 @@ export class Hands {
       const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load;
       const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.22) * (1 - looking) : 0;
       this.lean += (want - this.lean) * (1 - Math.exp(-dt * 6));
-      this.rig.solve(this.targets);
+      this.rig.solve(this.targets, rock);
       this.elbows = this.rig.elbowDeg();
       this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
       // Ya arranca con algo de tierra: no es la primera vez que sube.

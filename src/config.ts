@@ -58,11 +58,12 @@ export const P = {
   lookCooldown: 120, // s antes de volver a mirárselas
   skinPale: 0.4, // 0 la piel del modelo, 1 sin color
   dirtBase: 0.3, // tierra con la que ya arranca (0..1)
-  dirtSeconds: 120, // s con las manos apoyadas hasta quedar sucias del todo
+  dirtSeconds: 600, // s con las manos apoyadas hasta quedar sucias del todo
   woundFrom: 0.45, // fracción de la fuerza máxima desde la que la piedra lastima
-  woundSeconds: 240, // s empujando a fondo hasta tener las manos destrozadas
-  regripScrape: 0.004, // herida por cada vez que una mano se reacomoda
-  catchScrape: 0.06, // herida por atajar la piedra (× lo rápido que venía)
+  woundAfterDirt: 0.5, // primero se ensucian: hasta esta tierra, la piedra todavía no lastima
+  woundSeconds: 1500, // s empujando a fondo hasta tener las manos destrozadas
+  regripScrape: 0.0008, // herida por cada vez que una mano se reacomoda
+  catchScrape: 0.015, // herida por atajar la piedra (× lo rápido que venía)
   woundScar: 0.7, // lo que queda de la peor herida aunque se descanse
   healSeconds: 300, // s lejos de la piedra para cerrar una herida entera
 

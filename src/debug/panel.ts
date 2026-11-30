@@ -112,9 +112,10 @@ export class DebugPanel {
     wear.add(P, 'lookCooldown', 0, 600, 5).name('volver a mirarse tras (s)');
     wear.add(P, 'skinPale', 0, 1, 0.01).name('piel pálida');
     wear.add(P, 'dirtBase', 0, 1, 0.01).name('tierra de arranque');
-    wear.add(P, 'dirtSeconds', 10, 600, 1).name('sucias en (s apoyadas)');
+    wear.add(P, 'dirtSeconds', 10, 2000, 10).name('sucias en (s apoyadas)');
+    wear.add(P, 'woundAfterDirt', 0, 1, 0.01).name('lastima con tierra desde');
     wear.add(P, 'woundFrom', 0, 0.95, 0.01).name('lastima desde (× fuerza)');
-    wear.add(P, 'woundSeconds', 20, 1200, 1).name('a fondo: destrozadas en (s)');
+    wear.add(P, 'woundSeconds', 20, 4000, 10).name('a fondo: destrozadas en (s)');
     wear.add(P, 'regripScrape', 0, 0.05, 0.001).name('raspón al reacomodar');
     wear.add(P, 'catchScrape', 0, 0.3, 0.005).name('raspón al atajar');
     wear.add(P, 'woundScar', 0, 1, 0.01).name('queda de la peor');
