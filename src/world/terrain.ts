@@ -107,8 +107,8 @@ export const SURFACE_FRICTION: Record<Surface, number> = {
   rock: 0.8,
 };
 
-/** Velocidad relativa del empuje según superficie. */
-export const SURFACE_SPEED: Record<Surface, number> = {
+/** Agarre de los pies al empujar, según superficie (× la fuerza de las manos). */
+export const SURFACE_FOOTING: Record<Surface, number> = {
   landing: 1,
   dirt: 1,
   gravel: 0.85,

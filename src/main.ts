@@ -24,15 +24,14 @@ import {
   updateContact,
   updateDerived,
 } from './player/push.ts';
-import { type Intent, type PlayerState, type SimEvent, createPlayerState } from './player/state.ts';
+import { type Intent, type SimEvent, createPlayerState } from './player/state.ts';
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
-import { ROCK_AXES } from './world/rockShape.ts';
 import { buildWorld } from './world/scene.ts';
 import { heightAt, setTerrain, terrain } from './world/terrain.ts';
 
-const NO_INPUT: Intent = { push: false, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
 
 async function main(): Promise<void> {
   const root = document.getElementById('app')!;
@@ -137,6 +136,7 @@ async function main(): Promise<void> {
     terrainName: T.name,
     setRenderScale: () => resize(),
     fps: () => fps,
+    elbows: () => hands.elbows,
   });
 
   const setPaused = (p: boolean) => {
@@ -189,13 +189,12 @@ async function main(): Promise<void> {
       ? { ...NO_INPUT }
       : {
           push: W,
-          brace: input.wasPressed('Space'),
           leave: ['KeyS', 'ArrowDown'].some((c) => input.wasPressed(c)),
           fwd: (W ? 1 : 0) - (S ? 1 : 0),
           strafe: (D ? 1 : 0) - (A ? 1 : 0),
           run: input.isDown('ShiftLeft') || input.isDown('ShiftRight'),
-          gripL: input.isDown('Mouse0'),
-          gripR: input.isDown('Mouse2'),
+          handL: input.isDown('Mouse0'),
+          handR: input.isDown('Mouse2'),
         };
 
     if (!leashLocked(leash) && ascent.phase !== 'end') applyMouseLook(s, input.mouseDX, input.mouseDY);
@@ -206,7 +205,7 @@ async function main(): Promise<void> {
     switch (s.phase) {
       case 'contact':
       case 'engaging':
-        updateContact(s, ph, ascent.pushLocked ? { ...intent, push: false, brace: false, leave: false } : intent, dt, events);
+        updateContact(s, ph, ascent.pushLocked ? { ...intent, push: false, handL: false, handR: false, leave: false } : intent, dt, events);
         if (s.phase === 'contact' && s.pushing) {
           advanceSteps(s, Math.hypot(s.pos.x - before.x, s.pos.z - before.z), events);
         }
@@ -251,10 +250,7 @@ async function main(): Promise<void> {
 
     for (const e of events) {
       if (!audio) break;
-      if (e.type === 'brace') audio.brace();
-      else if (e.type === 'edge') audio.edge();
-      else if (e.type === 'saved') audio.saved();
-      else if (e.type === 'escape') audio.escape();
+      if (e.type === 'escape') audio.escape();
       else if (e.type === 'step') audio.step(e.surface, e.pushing);
       else if (e.type === 'release' || e.type === 'exhausted') audio.handsOff();
       else if (e.type === 'engage') audio.handsOn();
@@ -268,9 +264,8 @@ async function main(): Promise<void> {
         rockSpeed: s.rockSpeed,
         rockGrounded: t.y - heightAt(t.x, t.z) < 1.2,
         rockDistance: Math.hypot(t.x - s.pos.x, t.z - s.pos.z),
-        lean: s.phase === 'contact' ? s.lean : 0,
+        strain: s.phase === 'contact' ? s.strain : 0,
         fatigue: s.fatigue,
-        steady: Math.min(1, s.steadyTime / 60),
         pushing: s.pushing,
         surface: s.surface,
         leash: leash.intensity,
@@ -318,10 +313,9 @@ async function main(): Promise<void> {
     const rq = ph.rock.rotation();
     world.rock.position.set(rt.x, rt.y, rt.z);
     world.rock.quaternion.set(rq.x, rq.y, rq.z, rq.w);
-    showLean(world.rock, s);
     world.rock.updateMatrixWorld();
 
-    placeCamera(camera, s, time, paused ? 0 : dt);
+    placeCamera(camera, s, time, paused ? 0 : dt, hands.lean);
     hands.update(camera, s, world.rock, paused ? 0 : dt, time);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : dt);
     renderer.toneMappingExposure = world.exposure;
@@ -344,28 +338,8 @@ async function main(): Promise<void> {
       rock: () => ph.rock.translation(),
       teleport,
       toSummit,
+      elbows: () => hands.elbows,
     };
 }
 
 void main();
-
-// La inclinación de la piedra se ve: la malla se ladea sobre su base,
-// alrededor del eje del empuje. La física la sigue por el torque en push.ts.
-const leanAxis = new THREE.Vector3();
-const leanQ = new THREE.Quaternion();
-const leanUp = new THREE.Vector3();
-function showLean(rock: THREE.Object3D, s: PlayerState): void {
-  const a = s.lean * P.leanVisualDeg * (Math.PI / 180);
-  if (Math.abs(a) < 1e-4) return;
-  // Eje: hacia adelante (en el sentido del empuje); positivo ladea a la derecha.
-  leanAxis.set(-Math.sin(s.pushYaw), 0, -Math.cos(s.pushYaw));
-  leanQ.setFromAxisAngle(leanAxis, a);
-  // Pivote en la base: subir el centro lo que gira alrededor del suelo.
-  const r = ROCK_AXES.y;
-  leanUp.set(0, r, 0).applyQuaternion(leanQ);
-  rock.position.x += leanUp.x;
-  rock.position.y += leanUp.y - r;
-  rock.position.z += leanUp.z;
-  rock.quaternion.premultiply(leanQ);
-}
-

@@ -2,19 +2,15 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
-import { slopeT, updateGrips } from './push.ts';
+import { slopeT } from './push.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
 export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
-  // Lejos de la piedra las manos aflojan y los brazos se descargan.
-  if (s.phase !== 'contact' && s.phase !== 'engaging') updateGrips(s, false, false, dt);
   let rate = 0;
   if (s.phase === 'contact') {
     if (s.pushing) {
-      rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * (1 + s.effort * P.effortFatigue);
-      // Sostener la piedra con las manos corridas cansa.
-      rate *= 1 + P.handHoldFatigue * Math.abs(s.hands);
+      rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * (1 + Math.min(1, s.strain) * P.strainFatigue);
     } else if (s.anchored) {
       rate = -P.recoverWalk;
     } else if (!s.onLanding) {
@@ -25,9 +21,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   } else if (s.phase === 'walking') {
     rate = -P.recoverWalk + (P.recoverWalk + P.runFatigue) * s.running;
   }
-  // Correcciones bruscas: cansa cuánto se movieron las manos.
-  s.fatigue = clamp(s.fatigue + rate * dt + s.handTravel * P.handMoveFatigue, 0, 1);
-  s.handTravel = 0;
+  s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
   if (!P.fatigueEnabled) {
     s.fatigue = 0;
     s.exhausted = false;
@@ -49,7 +43,11 @@ export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]):
 const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Coloca la cámara: ojos, paso, respiración, temblor, desequilibrio, sacudida. */
-export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number): void {
+/**
+ * `lean`: cuánto se mete el cuerpo hacia la piedra (m) para que los brazos
+ * lleguen doblados (lo calcula hands.ts).
+ */
+export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0): void {
   s.shake = Math.max(0, s.shake - dt * 0.9);
   const b = P.bobAmount;
   const push = s.phase === 'contact' && s.pushing ? 1 : 0;
@@ -67,7 +65,9 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const breath = Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.012);
 
   // Temblor de la vista con cansancio alto.
-  const tremorAmt = Math.max(smoothstep(0.65, 1, s.fatigue), smoothstep(0.75, 1, s.leash) * 0.6) * 0.006;
+  // Temblor de la vista: cansancio alto, la correa, o empujar con toda la fuerza.
+  const fullForce = s.phase === 'contact' ? smoothstep(0.85, 1.05, s.strain) * 0.5 : 0;
+  const tremorAmt = Math.max(smoothstep(0.65, 1, s.fatigue), smoothstep(0.75, 1, s.leash) * 0.6, fullForce) * 0.006;
   const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt;
   const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt;
 
@@ -76,15 +76,13 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const shX = (Math.sin(time * 41) + Math.sin(time * 67)) * 0.02 * sh;
   const shY = (Math.sin(time * 53) + Math.sin(time * 29)) * 0.02 * sh;
 
-  // Vista ladeada por el desequilibrio.
+  // El cuerpo carga hacia la mano que empuja más, y se agacha con la fuerza.
   const inContact = s.phase === 'contact' ? 1 : 0;
-  const roll = -s.lean * 0.09 * inContact;
-  // El cuerpo acompaña a las manos: se corre hacia el lado donde apoyan.
-  const shift = s.hands * 0.12 * inContact;
-
-  // Afirmarse: un tirón corto del cuerpo hacia abajo.
-  const ra = s.braceAnim;
-  const braceDip = ra > 0 ? Math.sin((1 - ra) * Math.PI) * 0.04 : 0;
+  const fMax = Math.max(1, P.handForce);
+  const side = ((s.forceR - s.forceL) / fMax) * inContact;
+  const shift = side * 0.06;
+  const roll = -side * 0.025;
+  const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
   const eyeTarget = s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight;
   s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * 3));
@@ -93,10 +91,11 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw);
   const rz = -Math.sin(s.lookYaw);
-  const fwd = lunge;
+  const inLean = s.phase === 'contact' || s.phase === 'engaging' ? lean : 0;
+  const fwd = lunge + inLean;
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide + shift),
-    s.pos.y + s.eye + bobY + breath - braceDip,
+    s.pos.y + s.eye + bobY + breath - strainDip,
     s.pos.z + fz * fwd + rz * (bobSide + shift),
   );
   tmpEuler.set(s.pitch + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5, 'YXZ');

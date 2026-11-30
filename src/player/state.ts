@@ -4,10 +4,8 @@
 export type Phase = 'contact' | 'engaging' | 'slipping' | 'walking';
 
 export interface Intent {
-  /** W / flecha arriba mantenida */
+  /** W / flecha arriba mantenida: empujar con las dos manos */
   push: boolean;
-  /** Espacio (flanco de bajada): afirmarse */
-  brace: boolean;
   /** S (flanco): soltar la piedra y alejarse */
   leave: boolean;
   /** Ejes de caminata, -1..1 */
@@ -15,18 +13,15 @@ export interface Intent {
   strafe: number;
   /** Shift mantenido: correr (solo caminando sin la piedra) */
   run: boolean;
-  /** Clic izquierdo / derecho mantenido: apretar esa mano (modo clics) */
-  gripL?: boolean;
-  gripR?: boolean;
+  /** Clic izquierdo / derecho mantenido: empujar solo con esa mano */
+  handL?: boolean;
+  handR?: boolean;
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'imbalance' | 'jolt' | 'tooFar' | 'exhausted' | 'released';
+export type EscapeCause = 'jolt' | 'tooFar' | 'exhausted' | 'released';
 
 export type SimEvent =
-  | { type: 'brace' }
-  | { type: 'edge' } // al borde del vuelco
-  | { type: 'saved' } // ... y se salvó
   | { type: 'escape'; cause: EscapeCause }
   | { type: 'release' }
   | { type: 'engage' }
@@ -34,6 +29,30 @@ export type SimEvent =
   | { type: 'catch'; strength: number }
   | { type: 'knocked' }
   | { type: 'step'; surface: string; pushing: boolean };
+
+type V3 = { x: number; y: number; z: number };
+
+/**
+ * Una mano sobre la piedra. Apoyada, queda agarrada a un punto de la piedra
+ * (en sus coordenadas) y lo acompaña cuando rueda; cuando el brazo queda
+ * incómodo, se suelta y se apoya de nuevo más abajo. Mientras se reacomoda,
+ * no empuja.
+ */
+export interface Grip {
+  planted: boolean;
+  local: V3; // punto de apoyo, en coordenadas de la piedra
+  normal: V3; // normal de la superficie ahí, en coordenadas de la piedra
+  move: number; // 0..1: cuánto lleva reacomodándose
+  from: V3; // dónde se soltó (mundo)
+  home: V3; // dónde se apoyaría ahora (mundo)
+  homeNormal: V3;
+  homeOk: boolean;
+}
+
+export function createGrip(): Grip {
+  const z = () => ({ x: 0, y: 0, z: 0 });
+  return { planted: false, local: z(), normal: z(), move: 0, from: z(), home: z(), homeNormal: z(), homeOk: false };
+}
 
 export interface PlayerState {
   phase: Phase;
@@ -50,28 +69,18 @@ export interface PlayerState {
   /** Pies del jugador */
   pos: { x: number; y: number; z: number };
 
-  lean: number; // −1..1: inclinación de la piedra hacia la derecha; ±1 se vuelca
-  leanVel: number;
-  hands: number; // −1..1: dónde apoyan las manos (el mouse, empujando)
-  handTravel: number; // cuánto se movieron las manos desde el último cuadro (cansa)
-  gripL: number; // 0..1: cuánto aprieta cada mano (modo clics)
-  gripR: number;
-  strainL: number; // 0..1: carga de cada brazo por apretar (modo clics)
-  strainR: number;
-  clock: number;
+  grips: [Grip, Grip]; // izquierda, derecha
+  pushL: boolean; // qué manos empujan
+  pushR: boolean;
+  forceL: number; // N que hace cada mano ahora (empujando o sosteniendo)
+  forceR: number;
+  strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
   fatigue: number; // 0..1
   exhausted: boolean;
-  steadiness: number; // 0..1: qué tan derecha viene la piedra (promedio)
-  steadyTime: number; // segundos seguidos firme
   holdT: number; // segundos desde que se dejó de empujar en pendiente
   giveT: number; // agotado y sosteniendo: segundos hasta que ceden las manos
-  effort: number; // 0..1: empujar más fuerte cuando la piedra no avanza
   lastEscape: EscapeCause | null; // para el panel de depuración
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
-  heavySide: number; // −1..1: hacia dónde cae su centro de masa
-  braceCooldown: number;
-  edgeT: number; // segundos al borde del vuelco (0 = no está al borde)
-  braceAnim: number; // 1 → 0 durante el gesto
   engageT: number;
   slipT: number;
   shake: number;
@@ -85,7 +94,6 @@ export interface PlayerState {
   slopeDeg: number;
   onLanding: boolean;
   surface: string;
-  targetSpeed: number;
   rockSpeedAlong: number;
   rockSpeed: number;
   pushedDistance: number;
@@ -102,28 +110,18 @@ export function createPlayerState(): PlayerState {
     freeLook: false,
     lookOverflow: 0,
     pos: { x: 0, y: 0, z: 2.5 },
-    lean: 0,
-    leanVel: 0,
-    hands: 0,
-    handTravel: 0,
-    gripL: 0,
-    gripR: 0,
-    strainL: 0,
-    strainR: 0,
-    clock: 0,
+    grips: [createGrip(), createGrip()],
+    pushL: false,
+    pushR: false,
+    forceL: 0,
+    forceR: 0,
+    strain: 0,
     fatigue: 0,
     exhausted: false,
-    steadiness: 0.5,
-    steadyTime: 0,
     holdT: 0,
     giveT: 0,
     anchored: false,
     lastEscape: null,
-    effort: 0,
-    heavySide: 0,
-    braceCooldown: 0,
-    edgeT: 0,
-    braceAnim: 0,
     engageT: 0,
     slipT: 0,
     shake: 0,
@@ -135,7 +133,6 @@ export function createPlayerState(): PlayerState {
     slopeDeg: 0,
     onLanding: true,
     surface: 'landing',
-    targetSpeed: 0,
     rockSpeedAlong: 0,
     rockSpeed: 0,
     pushedDistance: 0,

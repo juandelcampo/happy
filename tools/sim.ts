@@ -6,7 +6,7 @@
 import { P } from '../src/config.ts';
 import { PHYSICS_DT, createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
+import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { heightAt, segmentStarts } from '../src/world/course.ts';
 
@@ -20,19 +20,17 @@ function run(label: string, z0: number, seconds: number, mode: 'push' | 'release
   placeRock(ph, 0, z0);
   const s = createPlayerState();
   s.pos = { x: 0, y: heightAt(0, z0 - 1.2), z: z0 - 1.2 };
-  const intent: Intent = { push: mode === 'push', brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+  const intent: Intent = { push: mode === 'push', leave: false, fwd: 0, strafe: 0, run: false };
   const startZ = ph.rock.translation().z;
   let escapes = 0, resettles = 0, angSum = 0, n = 0, escapeAt = -1;
   const frameDt = 1 / 30;
   for (let f = 0; f < seconds / frameDt; f++) {
     updateDerived(s, ph);
-    autoBalance(s, frameDt);
     const ev: SimEvent[] = [];
     if (s.phase === 'contact' || s.phase === 'engaging') updateContact(s, ph, intent, frameDt, ev);
     updateFatigue(s, frameDt);
     for (const e of ev) {
       if (e.type === 'escape') { escapes++; if (escapeAt < 0) escapeAt = f * frameDt; }
-      if (e.type === 'brace') resettles++;
     }
     if (s.phase === 'slipping' && mode === 'push') break;
     for (let k = 0; k < 2; k++) { applyRockForces(s, ph); ph.world.step(); }
@@ -45,7 +43,7 @@ function run(label: string, z0: number, seconds: number, mode: 'push' | 'release
   console.log(
     `${label.padEnd(26)} ${mode.padEnd(7)} pend=${s.slopeDeg.toFixed(1).padStart(5)}°  ` +
       `avance=${dz.toFixed(2).padStart(6)} m en ${elapsed.toFixed(1)} s  v=${(dz / elapsed).toFixed(2)} m/s  ` +
-      `objetivo=${s.targetSpeed.toFixed(2)}  afirm=${resettles}  cansancio=${s.fatigue.toFixed(2)}  ` +
+      `fuerza=${(s.strain*100).toFixed(0)}%  cansancio=${s.fatigue.toFixed(2)}  ` +
       `giro=${(angSum / n).toFixed(2)} rad/s  escape=${escapes ? escapeAt.toFixed(1) + 's' : 'no'}  fase=${s.phase}${s.anchored ? ' (anclada)' : ''}  x=${t.x.toFixed(2)}`,
   );
 }

@@ -12,69 +12,27 @@ export const P = {
   rockAngularDamping: 0.6,
   rockLinearDamping: 0.05,
 
-  // Empuje
-  speedEasy: 0.6, // m/s en pendiente suave
-  speedSteep: 0.15, // m/s en la pendiente más fuerte
-  slopeEasyDeg: 7,
-  slopeSteepDeg: 30,
-  pushGain: 6, // qué tan rápido se corrige la velocidad hacia la deseada
-  strength: 2.2, // fuerza máxima, en múltiplos del peso a 30°
-  pushHeight: 0.15, // dónde apoyan las manos, sobre el centro de masa (m)
-  rollTorque: 15000, // N·m máximos para hacerla rodar
-  rollGain: 1.5,
-  pushFriction: 0.3, // agarre piedra-suelo mientras se empuja (arrastre + rodadura)
-  frictionAssist: 0.5, // cuánto de ese roce compensa el empuje
-  rollRadius: 0.8,
-  lateralGrip: 12, // cuánto corrigen las manos la deriva lateral (1/s)
-  yawDamping: 4, // cuánto frenan el giro sobre sí misma (1/s)
-  effortRise: 1.2, // s hasta el esfuerzo máximo si la piedra no avanza
-  effortFatigue: 1.5, // cansancio extra al máximo esfuerzo (×)
+  // Empuje. Cada mano es una fuerza real donde toca la piedra; la piedra
+  // rueda por su forma. Nada de velocidad objetivo ni equilibrio inventado.
+  slopeEasyDeg: 7, // para el cansancio: pendiente "suave" ...
+  slopeSteepDeg: 30, // ... y "fuerte"
+  handForce: 12000, // N máximos por mano (juego: un Sísifo, no una persona)
+  handMaxSpeed: 1.2, // m/s: a esta velocidad la mano ya no alcanza a empujar
+  handEccentric: 1.4, // aguantar la piedra que viene: × la fuerza máxima
+  handHeight: 1.0, // m sobre los pies donde apoyan las manos (a media piedra; en pendiente fuerte suben, ver handAboveCenter)
+  handSpread: 0.25, // m del centro a cada mano
+  handAboveCenter: 0.15, // m: las manos buscan apoyo al menos esto por encima del centro de la piedra
+  regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
+  regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
-
-  // Equilibrio: la piedra como péndulo invertido; las manos la enderezan.
-  // Unidades: inclinación normalizada (1 = se vuelca), por segundo².
-  leanGrowEasy: 0.3, // qué tan rápido se vuelca sola en pendiente suave (ahí se aprende)
-  leanGrowSteep: 2.4, // ... en la más fuerte
-  leanBiasEasy: 0.05, // empuje hacia el lado pesado
-  leanBiasSteep: 0.45,
-  leanDamping: 0.9,
-  leanNoise: 0.35, // irregularidades del suelo al avanzar
-  gravelNoiseMul: 2,
-  gravelKickPerSec: 0.35, // probabilidad por segundo de un tirón en el pedregal
-  gravelKick: 0.25, // velocidad de vuelco que mete un tirón
-  handAuthority: 4.5, // cuánto enderezan las manos corridas del todo
-  handSens: 0.004, // recorrido de manos por píxel de mouse (1 = todo un lado)
-  handHoldFatigue: 1.2, // cansancio extra (×) con las manos corridas del todo
-  handMoveFatigue: 0.01, // cansancio por recorrido completo de manos (de golpe cansa)
-  fatigueTremor: 0.12, // temblor de manos agotado
-  braceDamp: 0.85, // espacio: cuánto frena el vuelco
-  braceFatigue: 0.05,
-  braceCooldown: 1.2,
-  edgeGrace: 0.5, // s que queda al borde del vuelco antes de caer (se salva con manos o espacio)
-  leanTorque: 900, // N·m con que tira la piedra inclinada del todo
-  leanVisualDeg: 14, // cuánto se ve ladeada al borde del vuelco
-
-  // Manos con clics (a prueba): clic izquierdo y derecho aprietan cada mano.
-  // La diferencia entre las dos endereza la piedra; la suma es el agarre.
-  // El mouse queda libre para mirar y dirigir.
-  handMode: 'mouse' as 'mouse' | 'clicks',
-  gripRise: 0.35, // s de floja a apretada del todo
-  gripFall: 0.25, // s para aflojar
-  gripLooseForce: 0.7, // fuerza de empuje sin apretar ninguna mano (× la máxima)
-  gripLooseLateral: 0.4, // corrección de deriva lateral sin apretar (×)
-  gripStrainFlat: 1 / 90, // carga del brazo por segundo apretando del todo, en plano
-  gripStrainSteep: 1 / 35, // ... en la pendiente más fuerte
-  gripRecover: 1 / 6, // descarga por segundo con la mano floja
-  gripStrainLoss: 0.5, // cuánto pierde de fuerza un brazo cargado del todo
-  gripStrainTremor: 0.25, // temblor de un brazo cargado
+  strainFatigue: 1.5, // cansancio extra empujando con toda la fuerza (×)
 
   // Soltar
   landingDeg: 4, // por debajo de esto, rellano
   holdSeconds: 5, // agotado y sin calzar: cuánto aguantan las manos antes de ceder
-  holdStart: 0.92, // fracción del peso que sostienen las manos sin empujar
-  holdDamping: 3, // cuánto frenan las manos el retroceso al soltar (1/s)
+  holdDamping: 3, // sosteniendo: cuánto frenan las manos el retroceso (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
   creepMinSpeed: 0.15, // la tendencia a bajar solo actúa si ya rueda (m/s)
   creep: 0.6, // tendencia a bajar sola cuando nadie la sostiene
@@ -93,7 +51,7 @@ export const P = {
 
   // Cuerpo y cámara
   eyeHeight: 1.62,
-  eyeHeightPushing: 1.32, // inclinado sobre la piedra
+  eyeHeightPushing: 1.45, // inclinado sobre la piedra (las manos apoyan más abajo, a la altura del pecho)
   contactGap: 0.5, // distancia del ojo a la superficie de la piedra
   catchSpeed: 2.0, // m/s máximos a los que se puede atajar la piedra
 

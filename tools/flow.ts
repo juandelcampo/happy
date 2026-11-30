@@ -3,7 +3,7 @@
 
 import { PHYSICS_DT, createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, canEngage, startEngage, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
+import { applyRockForces, canEngage, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { heightAt, segmentStarts } from '../src/world/course.ts';
@@ -27,7 +27,7 @@ let fallStart = 0;
 for (let f = 0; f < 60 * 30; f++) {
   t += dt;
   updateDerived(s, ph);
-  const intent: Intent = { push: false, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+  const intent: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
   const rock = ph.rock.translation();
   if (escapedAt < 0) {
     intent.push = true; // sin reacomodar nunca
@@ -42,7 +42,6 @@ for (let f = 0; f < 60 * 30; f++) {
     intent.push = !far;
   } else if (s.phase === 'contact') {
     intent.push = true;
-    autoBalance(s, dt);
   }
   const ev: SimEvent[] = [];
   if (s.phase === 'contact' || s.phase === 'engaging') updateContact(s, ph, intent, dt, ev);
@@ -64,7 +63,7 @@ for (let f = 0; f < 60 * 30; f++) {
     if (e.type === 'escape') {
       escapedAt = t;
       fallStart = rock.z;
-      log(`la piedra se escapa (inclinación ${s.lean.toFixed(2)}, z=${rock.z.toFixed(1)})`);
+      log(`la piedra se escapa (z=${rock.z.toFixed(1)})`);
     } else if (e.type !== 'step') log(`evento: ${e.type}`);
   }
   if (s.phase !== lastPhase) {

@@ -2,19 +2,14 @@
 // reacomoda en el punto justo, descansa en los rellanos y, si la piedra se
 // escapa, baja a buscarla. Mide el tiempo y registra cada escape.
 // Uso: node tools/climb-bot.ts [minutos]
-// HUMAN=1: equilibra como una persona: ve la piedra con DELAY segundos de
-// retraso, corrige con un error de ±SLOP, se afirma (espacio) cuando se le
-// va con probabilidad REACT, y cada tanto suelta W unos segundos en plena
-// pendiente.
-// CLICKS=1: equilibra con clics (cada mano aprieta), no corriendo las manos.
-// FIRM=1 (con CLICKS): mantiene las dos apretadas y afloja una para corregir.
+// HUMAN=1: cada tanto suelta W unos segundos en plena pendiente, como una
+// persona que para a respirar.
 
 import { Ascent } from '../src/ascent.ts';
 import { PHYSICS_DT, createPhysics, initRapier, placeRock, updatePatch } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
 import { createLeash, updateLeash } from '../src/player/leash.ts';
-import { applyRockForces, canEngage, placeAtRock, startEngage, autoBalance, autoGrip, updateContact, updateDerived } from '../src/player/push.ts';
-import { P } from '../src/config.ts';
+import { applyRockForces, canEngage, placeAtRock, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, wrapAngle } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { setTerrain } from '../src/world/terrain.ts';
@@ -24,10 +19,6 @@ const T = M.mountainTerrain();
 setTerrain(T);
 await initRapier();
 const route = M.routePolyline();
-const CLICKS = process.env.CLICKS === '1';
-if (CLICKS) P.handMode = 'clicks';
-const held = { l: false, r: false };
-const FIRM = process.env.FIRM === '1';
 const minutes = Number(process.argv[2] ?? 60);
 
 const ph = createPhysics();
@@ -54,14 +45,9 @@ let aroundCooldown = 0;
 const log: string[] = [];
 let lastPhase = '';
 const HUMAN = process.env.HUMAN === '1';
-const SLOP = Number(process.env.SLOP ?? 0.3); // error relativo de cada corrección
-const DELAY = Number(process.env.DELAY ?? 0.2); // tiempo de reacción (s)
-const REACT = Number(process.env.REACT ?? 0.7); // probabilidad de afirmarse cuando se le va
-const seenHist: { lean: number; leanVel: number }[] = [];
-let braceArmed = true;
 let pauseIn = 30 + Math.random() * 30, pauseFor = 0;
 const counts: Record<string, number> = {};
-let pushTime = 0, maxH = 0, vSum = 0, tSum = 0, wSum = 0, effSum = 0;
+let pushTime = 0, maxH = 0, vSum = 0, wSum = 0, effSum = 0;
 for (let f = 0; f < (minutes * 60) / dt; f++) {
   t += dt;
   updateDerived(s, ph);
@@ -70,24 +56,16 @@ for (let f = 0; f < (minutes * 60) / dt; f++) {
   // Avance sobre la ruta: no retroceder por error en las curvas (sí si la piedra cayó lejos).
   const near = nearestRouteIndex(r.x, r.z, ri);
   ri = near >= ri - 2 || (route[ri].x - r.x) ** 2 + (route[ri].z - r.z) ** 2 > 400 ? near : ri;
-  const intent: Intent = { push: false, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+  const intent: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
   if (s.phase === 'contact' || s.phase === 'engaging') {
     if (s.onLanding && s.fatigue > 0.45) resting = true;
     if (resting && s.fatigue < 0.08) resting = false;
     intent.push = !resting && !s.exhausted;
-    seenHist.push({ lean: s.lean, leanVel: s.leanVel });
-    if (seenHist.length > 60) seenHist.shift();
     if (HUMAN) {
-      const seen = seenHist[Math.max(0, seenHist.length - 1 - Math.round(DELAY / dt))];
-      if (CLICKS) autoGrip(s, intent, held, SLOP, seen, FIRM);
-      else autoBalance(s, dt, SLOP, seen);
-      if (Math.abs(seen.lean) > 0.75 && braceArmed) { braceArmed = false; intent.brace = Math.random() < REACT; }
-      if (Math.abs(seen.lean) < 0.5) braceArmed = true;
       if (!s.onLanding && s.pushing) pauseIn -= dt;
       if (pauseIn <= 0) { pauseIn = 30 + Math.random() * 30; pauseFor = 3 + Math.random() * 5; }
       if (pauseFor > 0) { pauseFor -= dt; intent.push = false; }
-    } else if (CLICKS) autoGrip(s, intent, held, 0, undefined, FIRM);
-    else autoBalance(s, dt);
+    }
     const aim = route[Math.min(route.length - 1, ri + 5)];
     const want = Math.atan2(-(aim.x - r.x), -(aim.z - r.z));
     // Curva cerrada en un rellano: soltar y rodearla.
@@ -117,7 +95,7 @@ for (let f = 0; f < (minutes * 60) / dt; f++) {
   else if (!ascent.pushLocked && intent.push && canEngage(s, ph)) startEngage(s, ph, ev);
   else updateWalk(s, ph, intent, dt, ev);
   updateFatigue(s, dt);
-  if (s.pushing) { pushTime += dt; vSum += s.rockSpeedAlong * dt; tSum += s.targetSpeed * dt; effSum += s.effort * dt; const w = ph.rock.angvel(); wSum += Math.hypot(w.x, w.y, w.z) * dt; }
+  if (s.pushing) { pushTime += dt; vSum += s.rockSpeedAlong * dt; effSum += Math.min(1, s.strain) * dt; const w = ph.rock.angvel(); wSum += Math.hypot(w.x, w.y, w.z) * dt; }
   maxH = Math.max(maxH, ph.rock.translation().y);
   if (updateLeash(leash, s, ph, dt)) { placeAtRock(s, ph); log.push(`${(t / 60).toFixed(1)} min  la correa lo devolvió a la piedra`); }
   s.leash = leash.intensity;
@@ -135,7 +113,6 @@ for (let f = 0; f < (minutes * 60) / dt; f++) {
 }
 console.log(log.join('\n'));
 console.log('eventos:', JSON.stringify(counts));
-console.log(`empujando: velocidad media ${(vSum / pushTime).toFixed(3)} m/s de ${(tSum / pushTime).toFixed(3)} deseada · esfuerzo medio ${(effSum / pushTime).toFixed(2)} · giro medio ${(wSum / pushTime).toFixed(2)} rad/s`);
+console.log(`empujando: velocidad media ${(vSum / pushTime).toFixed(3)} m/s · fuerza media ${((effSum / pushTime) * 100).toFixed(0)}% de la máxima · giro medio ${(wSum / pushTime).toFixed(2)} rad/s`);
 console.log(`empujando ${(pushTime / 60).toFixed(1)} min · escapes/min empujando ${((counts.escape ?? 0) / (pushTime / 60)).toFixed(2)} · altura máx ${maxH.toFixed(0)} m`);
-if (CLICKS) console.log(`carga de brazos al final: izq ${s.strainL.toFixed(2)} der ${s.strainR.toFixed(2)}`);
 console.log(`terminó a los ${(t / 60).toFixed(1)} min, fase de la subida: ${ascent.phase}`);

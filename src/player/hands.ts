@@ -4,11 +4,15 @@
 // Mientras el modelo carga, se ven las manos simples de geometría básica.
 
 import * as THREE from 'three';
-import { ArmRig, type HandTarget } from './armRig.ts';
+import { P } from '../config.ts';
+import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
 import { type PlayerState, clamp, lerp, smoothstep } from './state.ts';
 
+/** Del centro de la palma a la punta de los dedos (m). */
+const FINGER_REACH = 0.09;
+
 /** Punto medio entre los hombros, respecto de los ojos (m). */
-const SHOULDERS = new THREE.Vector3(0, -0.27, 0.03);
+const SHOULDERS = new THREE.Vector3(0, -0.28, 0.07);
 
 interface Hand {
   root: THREE.Group;
@@ -16,7 +20,12 @@ interface Hand {
   forearm: THREE.Mesh;
   fingers: THREE.Mesh[];
   side: number; // -1 izquierda, 1 derecha
-  depth: number; // distancia actual a la piedra
+  /** Dónde está la palma ahora, en espacio de cámara (suavizado). */
+  at: THREE.Vector3;
+  touching: boolean; // apoyada sobre la piedra este cuadro
+  contact: number; // 0..1, suavizado: cuánto se acuestan los dedos sobre la piedra
+  press: number; // 0..1, suavizado: fuerza de esa mano
+  bend: number; // curvatura de la piedra bajo los dedos (1/m), suavizada
   /** Normal de la superficie donde apoya, en espacio de cámara (suavizada). */
   normal: THREE.Vector3;
   offX: number;
@@ -28,6 +37,13 @@ export class Hands {
   private hands: Hand[] = [];
   private ray = new THREE.Raycaster();
   private open = 0; // 0 apoyadas, 1 abiertas de golpe
+  /** Cuánto se adelanta el cuerpo hacia la piedra (m); lo aplica la cámara. */
+  lean = 0;
+  /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
+  elbows = [180, 180];
+  private tmpP = new THREE.Vector3();
+  private tmpD = new THREE.Vector3();
+  private tmpW = new THREE.Vector3();
   private lowered = 0; // 0 a la vista, 1 abajo fuera de cuadro
   private skin: THREE.MeshStandardMaterial;
   private tmpQ = new THREE.Quaternion();
@@ -40,6 +56,9 @@ export class Hands {
     facing: new THREE.Vector3(),
     pole: new THREE.Vector3(),
     curl: 0,
+    contact: 0,
+    press: 0,
+    bend: 0,
   }));
 
   constructor() {
@@ -88,7 +107,28 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, depth: 0.45, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, bend: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+  }
+
+  /**
+   * Lleva un punto de apoyo (del casco físico, que envuelve a la piedra) a
+   * la superficie visible, despegado lo que mide la piel. Deja el resultado
+   * en `p` y la normal de la cara en `n`.
+   */
+  private onSurface(p: THREE.Vector3, n: THREE.Vector3, rock: THREE.Object3D): void {
+    this.tmpF.copy(p).addScaledVector(n, 0.15);
+    this.ray.set(this.tmpF, this.tmpD.copy(n).negate());
+    this.ray.far = 0.4;
+    const hit = this.ray.intersectObject(rock, false)[0];
+    this.ray.far = 2.5;
+    if (hit) {
+      p.copy(hit.point);
+      if (hit.face) {
+        this.tmpF.copy(hit.face.normal).transformDirection(rock.matrixWorld);
+        if (this.tmpF.dot(n) > 0.3) n.lerp(this.tmpF, 0.5).normalize();
+      }
+    }
+    p.addScaledVector(n, SKIN);
   }
 
   /**
@@ -103,60 +143,63 @@ export class Hands {
     this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? 2.5 : 4)));
 
     const tension = s.pushing ? 1 : 0.3;
-    const ra = s.braceAnim;
-    // Afirmarse: las manos se hunden en la piedra.
-    const braceIn = ra > 0 ? -Math.sin((1 - ra) * Math.PI) * 0.04 : 0;
     const coldShake = smoothstep(0.7, 1, s.fatigue) * 0.004;
 
     this.group.position.copy(cam.position);
     this.group.quaternion.copy(cam.quaternion);
     this.group.updateMatrixWorld();
 
-    for (const h of this.hands) {
-      // Posición base en espacio de cámara
+    for (let i = 0; i < 2; i++) {
+      const h = this.hands[i];
+      const g = s.grips[i];
+      // Sin la piedra: posición de reposo en espacio de cámara.
       let x = h.side * lerp(0.19, 0.15, tension);
       let y = lerp(-0.17, -0.12, tension);
-      // Las manos van donde las pone el mouse; la del lado que cae, más baja.
-      if (contact) {
-        x += s.hands * 0.07;
-        y -= h.side * s.lean * 0.04 + Math.abs(s.lean) * 0.02;
-      }
-      // Abrirse de golpe
-      x += h.side * this.open * 0.28;
+      x += h.side * this.open * 0.28; // abrirse de golpe
       y -= this.open * 0.05;
-      // Bajadas fuera de cuadro al caminar
-      y -= this.lowered * 0.5;
-      // Temblor (cansancio general y, con clics, la carga de ese brazo)
-      const grip = h.side < 0 ? s.gripL : s.gripR;
-      const armShake = smoothstep(0.45, 1, h.side < 0 ? s.strainL : s.strainR) * 0.006 * (0.3 + grip);
-      x += Math.sin(time * 33 + h.side) * coldShake + Math.sin(time * 41 + h.side * 2) * armShake;
-      y += Math.sin(time * 27 - h.side) * coldShake + Math.sin(time * 37 - h.side) * armShake;
+      y -= this.lowered * 0.5; // bajadas fuera de cuadro al caminar
+      // Temblor: cansancio general y, en cada brazo, empujar con toda su fuerza.
+      const force = contact ? (h.side < 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce) : 0;
+      const armShake = smoothstep(0.8, 1.1, force) * 0.004;
+      const sx = Math.sin(time * 33 + h.side) * coldShake + Math.sin(time * 41 + h.side * 2) * armShake;
+      const sy = Math.sin(time * 27 - h.side) * coldShake + Math.sin(time * 37 - h.side) * armShake;
 
-      // Profundidad: hasta la superficie de la piedra si está a la vista.
-      let depth = 0.5;
-      this.tmpN.set(0, 0, 1);
+      // Sobre la piedra, la mano está donde la física la tiene agarrada (y
+      // ahí empuja): acompaña a la piedra cuando rueda. Reacomodándose, va
+      // por el aire, separándose un poco, hasta donde se va a apoyar.
+      h.touching = false;
+      let placed = false;
       if (contact && this.lowered < 0.5) {
-        const origin = cam.position;
-        const dir = new THREE.Vector3(x * 1.1, y * 1.1, -1).normalize().applyQuaternion(cam.quaternion);
-        this.ray.set(origin, dir);
-        const hit = this.ray.intersectObject(rock, false)[0];
-        if (hit) {
-          depth = clamp(hit.distance - 0.02, 0.3, 0.75);
-          // Normal de la cara tocada, llevada a espacio de cámara.
-          if (hit.face) {
-            this.tmpN.copy(hit.face.normal).transformDirection(rock.matrixWorld);
-            this.tmpN.applyQuaternion(this.tmpQ.copy(cam.quaternion).invert());
-            if (this.tmpN.z < 0.2) this.tmpN.set(0, 0, 1); // cara de canto: no apoyar ahí
-          }
+        if (g.planted) {
+          this.tmpW.set(g.local.x, g.local.y, g.local.z);
+          rock.localToWorld(this.tmpW);
+          this.tmpN.set(g.normal.x, g.normal.y, g.normal.z).transformDirection(rock.matrixWorld);
+          this.onSurface(this.tmpW, this.tmpN, rock);
+          h.touching = placed = true;
+        } else if (Number.isFinite(g.from.x)) {
+          const e = smoothstep(0, 1, g.move);
+          this.tmpW.set(g.from.x, g.from.y, g.from.z).lerp(this.tmpD.set(g.home.x, g.home.y, g.home.z), e);
+          this.tmpN.set(g.homeNormal.x, g.homeNormal.y, g.homeNormal.z);
+          this.tmpW.addScaledVector(this.tmpN, SKIN + Math.sin(Math.PI * e) * 0.08);
+          placed = true;
         }
       }
-      // La piedra es facetada: suavizar para que la mano no salte de cara en cara.
-      h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 8)).normalize();
-      // La mano que aprieta se hunde en la piedra.
-      depth += braceIn + this.open * 0.15 - grip * 0.035;
-      h.depth += (depth - h.depth) * (1 - Math.exp(-dt * 18));
+      if (placed) {
+        this.tmpP.copy(this.group.worldToLocal(this.tmpW));
+        this.tmpP.x += sx;
+        this.tmpP.y += sy;
+        this.tmpN.applyQuaternion(this.tmpQ.copy(cam.quaternion).invert());
+        h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
+        // Apoyada sigue a la piedra sin demora (si no, se metería en ella).
+        if (h.touching) h.at.copy(this.tmpP);
+        else h.at.lerp(this.tmpP, 1 - Math.exp(-dt * 30));
+      } else {
+        this.tmpP.set(x + sx, y + sy, -0.5 + this.open * 0.15);
+        h.normal.lerp(this.tmpN.set(0, 0, 1), 1 - Math.exp(-dt * 8)).normalize();
+        h.at.lerp(this.tmpP, 1 - Math.exp(-dt * 18));
+      }
 
-      h.root.position.set(x, y, -h.depth);
+      h.root.position.copy(h.at);
       // Palmas apoyadas: dedos hacia arriba, un poco hacia afuera.
       h.palm.rotation.set(-0.25 - tension * 0.1 + this.open * 0.6, 0, -h.side * (0.25 + this.open * 0.5));
       // Dedos: abiertos al empujar, flojos al descansar.
@@ -190,11 +233,46 @@ export class Hands {
         this.tmpF.copy(h.normal).negate().applyQuaternion(q);
         t.facing.lerp(this.tmpF, press).normalize();
         t.fingers.addScaledVector(t.facing, -t.fingers.dot(t.facing)).normalize();
+        // Cuánto se curva la piedra bajo los dedos: un rayo bajo la punta
+        // mide cuánto baja (o sube) la superficie respecto del plano de la
+        // palma. Con eso cada falange se acuesta sobre ella.
+        let bend = 0;
+        if (h.touching && press > 0.5) {
+          this.tmpW.copy(t.palm).addScaledVector(t.fingers, FINGER_REACH).addScaledVector(t.facing, -0.12);
+          this.ray.set(this.tmpW, t.facing);
+          this.ray.far = 0.3;
+          const tip = this.ray.intersectObject(rock, false)[0];
+          this.ray.far = 2.5;
+          if (tip) {
+            // Altura de la superficie bajo la punta, sobre el plano de la palma.
+            const drop = this.tmpW.copy(tip.point).sub(t.palm).dot(t.facing) - SKIN;
+            bend = clamp((2 * drop) / (FINGER_REACH * FINGER_REACH), -8, 25);
+          }
+        }
+        h.bend += (bend - h.bend) * (1 - Math.exp(-dt * 12));
+        t.bend = h.bend;
+        // Apoyada, los dedos se acuestan en la piedra; reacomodándose, van
+        // en el aire, flojos y doblados.
+        h.contact += ((h.touching ? press : 0) - h.contact) * (1 - Math.exp(-dt * 16));
+        t.contact = h.contact;
+        const handForce = (i === 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce);
+        h.press += (clamp(handForce, 0, 1) - h.press) * (1 - Math.exp(-dt * 8));
+        t.press = h.press;
         // El codo, abajo y hacia afuera.
         t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
-        t.curl = curl;
+        t.curl = h.touching ? curl : Math.max(curl, 0.35);
       }
+      // Codos: el cuerpo se mete o se aleja para que el brazo quede doblado
+      // lo justo (el resto lo hace la piedra, que se lleva las manos al
+      // rodar). Empujando, algo doblado; con toda la fuerza y la piedra
+      // trabada, el cuerpo se mete y los codos se doblan más.
+      const pushing = contact && s.pushing ? 1 : 0;
+      const load = pushing * smoothstep(0.4, 1, s.strain) * (1 - clamp(s.rockSpeed / 0.25, 0, 1));
+      const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load;
+      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.22) : 0;
+      this.lean += (want - this.lean) * (1 - Math.exp(-dt * 6));
       this.rig.solve(this.targets);
+      this.elbows = this.rig.elbowDeg();
       this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
     }
     this.group.visible = this.lowered < 0.98;

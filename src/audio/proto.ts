@@ -7,9 +7,8 @@ export interface AudioFrame {
   rockSpeed: number; // m/s
   rockGrounded: boolean;
   rockDistance: number; // m desde el jugador
-  lean: number; // −1..1
+  strain: number; // 0..1+: cuánta fuerza se hace (fracción de la máxima)
   fatigue: number;
-  steady: number; // 0..1, firmeza sostenida
   pushing: boolean;
   surface: string;
   leash: number; // 0..1, intensidad de la correa
@@ -250,25 +249,6 @@ export class ProtoAudio {
     if (click > 0) this.burst({ dur: 0.08, gain: gain * click, type: 'lowpass', freq: 900 });
   }
 
-  /** Reacomodar: golpe sordo y roce de manos. Opaco si fue temprano. */
-  /** Afirmarse: golpe seco de pies y manos. */
-  brace(): void {
-    this.burst({ dur: 0.2, gain: 0.25, type: 'lowpass', freq: 200, q: 1.5, attack: 0.005, freqEnd: 120 });
-    this.burst({ dur: 0.15, gain: 0.06, type: 'bandpass', freq: 1800, q: 0.6, attack: 0.01 });
-  }
-
-  /** Al borde del vuelco: crujido tenso que sube. */
-  edge(): void {
-    this.burst({ dur: 0.5, gain: 0.18, type: 'bandpass', freq: 500, q: 2.5, attack: 0.03, freqEnd: 900 });
-    this.thump(0.25, 55, 0.25, 0.4);
-  }
-
-  /** Se salvó: la piedra vuelve a asentarse, golpe grave y aire. */
-  saved(): void {
-    this.thump(0.35, 50, 0.35, 0.6);
-    this.burst({ at: this.ctx.currentTime + 0.1, dur: 0.6, gain: 0.06, type: 'lowpass', freq: 600, q: 0.7, attack: 0.08, freqEnd: 300 });
-  }
-
   escape(): void {
     this.thump(0.6, 45, 0.6, 0.8);
     this.burst({ dur: 1.4, gain: 0.12, type: 'bandpass', freq: 2600, q: 0.5, attack: 0.05 });
@@ -309,18 +289,18 @@ export class ProtoAudio {
     const att = 1 / (1 + f.rockDistance / 8);
     const speed = f.rockGrounded ? clamp(f.rockSpeed / 0.6, 0, 1.5) : 0;
     this.grindGain.gain.setTargetAtTime(speed * 0.4 * att, now, 0.08);
-    // Más grave y estable con buen ritmo.
-    this.grindFilter.frequency.setTargetAtTime(lerp(420, 230, f.steady) + speed * 80, now, 0.3);
-    this.grindFilter.Q.setTargetAtTime(lerp(1.4, 3, f.steady), now, 0.3);
+    this.grindFilter.frequency.setTargetAtTime(300 + speed * 80, now, 0.3);
+    this.grindFilter.Q.setTargetAtTime(2, now, 0.3);
     const gravel = f.surface === 'gravel' ? 1 : 0.15;
     this.gravelGain.gain.setTargetAtTime(speed * 0.05 * gravel * att, now, 0.1);
 
-    // Crujido grave de roca contra tierra cuando se inclina: cada vez más seguido.
-    const lean = Math.abs(f.lean);
-    const crunchGap = lerp(0.8, 0.14, clamp((lean - 0.35) / 0.65, 0, 1));
-    if (lean > 0.35 && now - this.lastCrunch > crunchGap * (0.85 + Math.random() * 0.3)) {
+    // Crujido grave de roca contra tierra cuando se la empuja con toda la
+    // fuerza y no cede (trabada contra una arista): cada vez más seguido.
+    const stuck = clamp((f.strain - 0.7) / 0.3, 0, 1) * (1 - clamp(f.rockSpeed / 0.15, 0, 1));
+    const crunchGap = lerp(0.8, 0.2, stuck);
+    if (stuck > 0.2 && now - this.lastCrunch > crunchGap * (0.85 + Math.random() * 0.3)) {
       this.lastCrunch = now;
-      this.burst({ dur: 0.18, gain: 0.12 + lean * 0.25, type: 'lowpass', freq: 220, q: 2, attack: 0.01 });
+      this.burst({ dur: 0.18, gain: 0.1 + stuck * 0.2, type: 'lowpass', freq: 220, q: 2, attack: 0.01 });
       this.burst({ dur: 0.06, gain: 0.04, type: 'bandpass', freq: 1400, q: 1 });
     }
 
@@ -328,7 +308,8 @@ export class ProtoAudio {
     if (now >= this.nextBreath) {
       // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
       const period = lerp(lerp(4.2, 1.0, Math.pow(f.fatigue, 0.8)), 3.4, f.leash);
-      const vol = Math.max(lerp(0.012, 0.16, Math.pow(f.fatigue, 1.2)) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
+      const effort = Math.max(Math.pow(f.fatigue, 1.2), 0.6 * clamp(f.strain, 0, 1));
+      const vol = Math.max(lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
       if (this.breathIn) {
         this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25 });
         this.nextBreath = now + period * 0.42;

@@ -34,7 +34,7 @@ for (const v0 of [0.8, 1.5, 3.5]) {
   s.phase = 'walking';
   s.pos = { x: 0, y: heightAt(0, 32.3), z: 32.3 };
   s.lookYaw = Math.PI; // mirando cuesta arriba, hacia la piedra
-  const intent: Intent = { push: true, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+  const intent: Intent = { push: true, leave: false, fwd: 0, strafe: 0, run: false };
   const ev: SimEvent[] = [];
   for (let f = 0; f < 90; f++) step(s, intent, ev, 1 / 30);
   const kinds = ev.filter((e) => e.type !== 'step').map((e) => e.type);
@@ -49,7 +49,7 @@ s.phase = 'walking';
 s.pos = { x: 0, y: heightAt(0, 8), z: 8 };
 s.lookYaw = Math.PI;
 const leash = createLeash();
-const intent: Intent = { push: false, brace: false, leave: false, fwd: 1, strafe: 0, run: false };
+const intent: Intent = { push: false, leave: false, fwd: 1, strafe: 0, run: false };
 let t = 0;
 let back = -1;
 for (let f = 0; f < 120 * 30; f++) {
@@ -74,7 +74,7 @@ const l3 = createLeash();
 l3.intensity = 0.8; l3.distance = 60;
 let maxI = 0;
 for (let f = 0; f < 20 * 30; f++) {
-  step(s3, { push: false, brace: false, leave: false, fwd: 1, strafe: 0, run: false }, [], 1 / 30, l3);
+  step(s3, { push: false, leave: false, fwd: 1, strafe: 0, run: false }, [], 1 / 30, l3);
   if (f > 0) maxI = Math.max(maxI, l3.intensity);
 }
 console.log(`bajando hacia la piedra desde 44 m: intensidad máx ${maxI.toFixed(2)} (venía de 0,8), final ${l3.intensity.toFixed(2)}, fundido ${l3.phase}`);

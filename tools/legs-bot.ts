@@ -2,7 +2,7 @@
 // empuja hasta el siguiente. Uso: node tools/legs-bot.ts [desde] [hasta]
 import { PHYSICS_DT, createPhysics, initRapier, placeRock, updatePatch } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
-import { applyRockForces, canEngage, placeAtRock, startEngage, autoBalance, updateContact, updateDerived } from '../src/player/push.ts';
+import { rockToWorld, applyRockForces, canEngage, placeAtRock, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, wrapAngle } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { setTerrain } from '../src/world/terrain.ts';
@@ -47,14 +47,13 @@ for (let g = from; g < to; g++) {
     const nr = nearest(r.x, r.z);
     if (Math.abs(nr - ri) < 25) ri = Math.max(ri - 2, nr); else ri = nr;
     if ((r.x - b.x) ** 2 + (r.z - b.z) ** 2 < 64 || ri >= goalIdx) { ok = true; break; }
-    const intent: Intent = { push: false, brace: false, leave: false, fwd: 0, strafe: 0, run: false };
+    const intent: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
     const aim = route[Math.min(route.length - 1, ri + 5)];
     const want = Math.atan2(-(aim.x - r.x), -(aim.z - r.z));
     if (s.phase === 'contact' || s.phase === 'engaging') {
       if (s.onLanding && s.fatigue > 0.45) resting = true;
       if (resting && s.fatigue < 0.08) resting = false;
       intent.push = !resting && !s.exhausted;
-      autoBalance(s, dt);
       if (aroundCd <= 0 && s.phase === 'contact' && s.onLanding && Math.abs(wrapAngle(want - s.bodyYaw)) > 1.1 && s.rockSpeed < 0.2) {
         aroundCd = 8; intent.leave = true; intent.push = false;
         walkTarget = { x: r.x + Math.sin(want) * 2.1, z: r.z + Math.cos(want) * 2.1 };
@@ -71,6 +70,8 @@ for (let g = from; g < to; g++) {
       intent.push = !far;
     }
     const ev: SimEvent[] = [];
+    // Las manos antes de este cuadro (para explicar un escape).
+    const before = `manos ${s.grips.map((g) => (g.planted ? 'apoyada' : `reacomodando ${g.move.toFixed(2)}`)).join(' / ')} · fuerza ${(s.forceL / 1000).toFixed(1)}/${(s.forceR / 1000).toFixed(1)} kN · vel ${s.rockSpeedAlong.toFixed(2)} · altura de las manos sobre el centro ${s.grips.map((g) => (g.planted ? (rockToWorld(ph, g.local, { x: 0, y: 0, z: 0 }).y - ph.rock.worldCom().y).toFixed(2) : '-')).join('/')} m`;
     if (s.phase === 'contact' || s.phase === 'engaging') updateContact(s, ph, intent, dt, ev);
     else if (s.phase === 'slipping') { s.slipT += dt; if (s.slipT > 1.1) s.phase = 'walking'; }
     else if (intent.push && canEngage(s, ph)) startEngage(s, ph, ev);
@@ -79,7 +80,7 @@ for (let g = from; g < to; g++) {
     updatePatch(ph);
     acc += dt;
     while (acc >= PHYSICS_DT) { applyRockForces(s, ph); ph.world.step(); acc -= PHYSICS_DT; }
-    for (const e of ev) if (e.type === 'escape') { escapes++; if (process.env.TRACE) console.log(`  ESCAPE causa=${e.cause} t=${t.toFixed(0)}s h=${r.y.toFixed(1)} pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} inclinación=${s.lean.toFixed(2)} vel=${s.rockSpeedAlong.toFixed(2)} fase=${s.phase} rellano=${s.onLanding}`); }
+    for (const e of ev) if (e.type === 'escape') { escapes++; if (process.env.TRACE) console.log(`  ESCAPE causa=${e.cause} t=${t.toFixed(0)}s h=${r.y.toFixed(1)} pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} vel=${s.rockSpeedAlong.toFixed(2)} fase=${s.phase} rellano=${s.onLanding} · antes: ${before}`); }
     if (process.env.TRACE && Math.round(t / dt) % 300 === 0) {
       const led = T.obstacles.filter((o) => o.kind === 'ledge').map((o) => Math.hypot(o.x - r.x, o.z - r.z)).sort((x, y) => x - y)[0];
       const bo = T.obstacles.filter((o) => o.kind === 'boulder').map((o) => Math.hypot(o.x - r.x, o.z - r.z) - o.size).sort((x, y) => x - y)[0];
@@ -90,7 +91,7 @@ for (let g = from; g < to; g++) {
         touching.push(`${other === ph.terrain ? 'terreno' : ph.pebbles.includes(other) ? 'piedrita' : 'obstáculo'}(tipo ${sh}, y=${c.y.toFixed(2)})`);
       });
       console.log(`  toca: ${touching.join(', ') || 'nada'}  piedra y=${r.y.toFixed(2)} suelo=${T.heightAt(r.x, r.z).toFixed(2)}`);
-      console.log(`  ${t.toFixed(0)}s h=${r.y.toFixed(1)} ri=${ri}/${goalIdx} fase=${s.phase} empuja=${s.pushing} vel=${s.rockSpeedAlong.toFixed(2)} esfuerzo=${s.effort.toFixed(2)} pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} losa a ${led?.toFixed(1)} m roca a ${bo?.toFixed(1)} m desvío=${wrapAngle(want - s.bodyYaw).toFixed(2)}`);
+      console.log(`  ${t.toFixed(0)}s h=${r.y.toFixed(1)} ri=${ri}/${goalIdx} fase=${s.phase} empuja=${s.pushing} vel=${s.rockSpeedAlong.toFixed(2)} fuerza=${(s.strain*100).toFixed(0)}% pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} losa a ${led?.toFixed(1)} m roca a ${bo?.toFixed(1)} m desvío=${wrapAngle(want - s.bodyYaw).toFixed(2)}`);
     }
   }
   const r = ph.rock.translation();

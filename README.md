@@ -16,10 +16,10 @@ Una rampa gris de ~215 m con todos los tipos de terreno en orden:
 rellano, pendiente suave (8°), rellano, pedregal (14°), rellano,
 pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
-**Controles:** mantener W empuja · empujando, el mouse corre las manos
-sobre la piedra y la endereza · A/D giran · espacio se afirma (frena el
-vuelco, cansa mucho) · soltar W en pendiente la sostiene · S suelta la
-piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
+**Controles:** mantener W empuja con las dos manos · clic izquierdo o
+derecho empuja con esa mano sola (la piedra gira hacia el otro lado) ·
+el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
+sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
 ataja · Esc pausa.
 
@@ -33,7 +33,8 @@ mantenido 5 s reinicia.
   tramo, sin navegador. `OVR='{"pushGain":8}' ONLY=push node tools/sim.ts`
   prueba otros parámetros.
 - `node tools/flow.ts`: ciclo completo de caída por error, caminar y retomar.
-- `HUMAN=1 node tools/climb-bot.ts 15`: sube la montaña equilibrando como una persona (`DELAY`, `SLOP`, `REACT`); sin `HUMAN`, equilibra perfecto.
+- `node tools/legs-bot.ts [desde] [hasta]`: ¿se puede subir cada tramo? (`TRACE=1` muestra el detalle, `OVR` prueba otros parámetros).
+- `HUMAN=1 node tools/climb-bot.ts 60`: sube la montaña entera; con `HUMAN`, cada tanto suelta W en plena pendiente.
 - `node tools/ascent.ts`: un jugador simulado sube todo el recorrido; registra escapes y su causa.
 - `node tools/anchor-stats.ts`: frecuencia de anclaje al soltar, por pendiente.
 - `node tools/catch-leash.ts`: atajar la piedra y la correa.
@@ -45,7 +46,7 @@ mantenido 5 s reinicia.
 - `src/world/course.ts`: perfil, alturas y superficies (sin dependencias).
 - `src/world/rockShape.ts` y `src/world/rockModel.ts`: forma de la piedra. El casco de la física sale del modelo (`public/models/rock.glb`) y lo genera `node tools/rock-model.mjs`; la malla visible la carga `scene.ts`.
 - `src/physics.ts`: Rapier: heightfield, frenos y la piedra.
-- `src/player/push.ts`: empuje, equilibrio (la piedra como péndulo invertido que las manos enderezan), soltar, caída.
+- `src/player/push.ts`: empujar, sostener, soltar y perder la piedra.
 - `src/player/body.ts`: cansancio y cámara.
 - `src/player/walk.ts`: caminar sin la piedra.
 - `src/player/leash.ts`: la correa (no alejarse de la piedra).
@@ -55,10 +56,22 @@ mantenido 5 s reinicia.
 - `src/audio/proto.ts`: sonido provisorio sintetizado.
 - `src/config.ts`: todos los parámetros ajustables.
 
-Empujar es híbrido: mientras se empuja, la piedra tiene menos agarre
-con el suelo y un controlador lleva su velocidad hacia la deseada,
-con un torque que la hace rodar. Al soltar vuelve el agarre completo
-y la física decide sola.
+Empujar es física: cada mano es una fuerza aplicada donde toca la
+piedra (un rayo desde el hombro), en la dirección de la pendiente. La
+fuerza sigue la curva de un músculo: máxima con la piedra quieta, nula
+si la piedra se aleja más rápido de lo que acompaña el brazo, y un poco
+mayor al aguantarla cuando viene hacia atrás. La piedra rueda o se
+traba por su forma, su peso, la pendiente y el suelo; no hay velocidad
+objetivo ni equilibrio inventado. Sin W, las manos sostienen hasta
+donde les da la fuerza.
+
+Cada mano queda agarrada a un punto de la piedra y lo acompaña cuando
+rueda; cuando la piedra se lo llevó unos 25 cm hacia adelante o arriba,
+se suelta y se apoya más abajo, de a una mano por vez y nunca mientras
+la piedra viene hacia atrás. Reacomodándose no empuja, así que la fuerza
+llega en pulsos. Las manos buscan apoyo a la altura del pecho, o por
+encima del centro de la piedra si queda más alta (en pendiente fuerte).
+Los brazos que se ven están en esos mismos puntos.
 
 ## Créditos
 
