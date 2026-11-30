@@ -877,20 +877,29 @@ export class ProtoAudio {
     this.thump(0.15, 80, 0.15, 0.3);
   }
 
-  /** Un latido: "lub" grave y "dub" más suave, cada vez más fuerte con el cansancio. */
-  private heartbeat(fatigue: number, exhausted: boolean): void {
-    const g = Math.max(0, (fatigue - 0.2) / 0.8) ** 1.4 * (exhausted ? 0.55 : 0.4);
+  /** Un latido: "lub" grave y "dub" más suave. Más fuerte con el cansancio
+   *  y con el esfuerzo (empujando fuerte, y un rato después de soltar). Con
+   *  esfuerzo suma un golpe sordo audible también en parlantes chicos. */
+  private heartbeat(fatigue: number, exhausted: boolean, effort: number): void {
+    const tired = Math.max(0, (fatigue - 0.2) / 0.8) ** 1.4 * (exhausted ? 0.55 : 0.4);
+    const pushing = clamp((effort - 0.3) / 0.6, 0, 1) ** 1.2 * 0.42;
+    const g = Math.max(tired, pushing);
     if (g < 0.01) return;
     const t = this.ctx.currentTime;
-    this.thump(g, 52, 0.16, 0);
-    this.thump(g * 0.6, 44, 0.14, 0, t + 0.17);
+    const thud = 0.25 * clamp(effort, 0, 1);
+    this.thump(g, 52, 0.16, thud);
+    this.thump(g * 0.6, 44, 0.14, thud * 0.6, t + 0.17);
   }
 
   /** Por cuadro: capas continuas y respiración. */
   update(f: AudioFrame, dt: number): void {
     const now = this.ctx.currentTime;
     // El corazón: un latido cada vez que la fase vuelve a empezar.
-    if (f.heartPhase < this.lastHeart) this.heartbeat(f.fatigue, f.exhausted);
+    if (f.heartPhase < this.lastHeart) {
+      // Esfuerzo del momento: fuerza que hace ahora o lo que le queda de antes.
+      const effortNow = Math.max(f.pushing ? clamp(f.strain, 0, 1) * 0.8 + 0.2 * this.exertion : 0, this.exertion);
+      this.heartbeat(f.fatigue, f.exhausted, effortNow);
+    }
     this.lastHeart = f.heartPhase;
     const att = 1 / (1 + f.rockDistance / 8);
     this.rockRoll(f, att, dt);
