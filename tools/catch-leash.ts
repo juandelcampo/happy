@@ -6,8 +6,10 @@ import { createLeash, updateLeash } from '../src/player/leash.ts';
 import { applyRockForces, canCatch, canEngage, catchRock, dodgeRock, placeAtRock, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
-import { heightAt } from '../src/world/course.ts';
+import { rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 const ph = createPhysics();
 

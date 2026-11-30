@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "test:slow": "node --test test/slow/*.test.ts",
+    "test:all": "npm run typecheck && npm test && npm run test:slow"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

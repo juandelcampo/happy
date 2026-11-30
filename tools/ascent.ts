@@ -6,8 +6,10 @@ import { updateFatigue } from '../src/player/body.ts';
 import { applyRockForces, canEngage, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, wrapAngle } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
-import { COURSE_LENGTH, heightAt, segmentAt } from '../src/world/course.ts';
+import { COURSE_LENGTH, segmentAt, rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 const minutes = Number(process.argv[2] ?? 12);
 const ph = createPhysics();

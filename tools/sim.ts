@@ -8,8 +8,10 @@ import { PHYSICS_DT, createPhysics, initRapier, placeRock } from '../src/physics
 import { updateFatigue } from '../src/player/body.ts';
 import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState } from '../src/player/state.ts';
-import { heightAt, segmentStarts } from '../src/world/course.ts';
+import { segmentStarts, rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 const over = process.env.OVR ? JSON.parse(process.env.OVR) : {};
 Object.assign(P, over);

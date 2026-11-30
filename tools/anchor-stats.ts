@@ -6,8 +6,10 @@ import { createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
 import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, createPlayerState } from '../src/player/state.ts';
-import { heightAt, segmentStarts } from '../src/world/course.ts';
+import { segmentStarts, rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 Object.assign(P, process.env.OVR ? JSON.parse(process.env.OVR) : {});
 const starts = segmentStarts();

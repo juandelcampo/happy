@@ -6,8 +6,10 @@ import { updateFatigue } from '../src/player/body.ts';
 import { applyRockForces, canEngage, startEngage, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
-import { heightAt, segmentStarts } from '../src/world/course.ts';
+import { segmentStarts, rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 const ph = createPhysics();
 const z0 = segmentStarts()[5].z + 8; // pendiente con resalte

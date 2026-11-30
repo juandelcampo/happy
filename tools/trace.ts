@@ -3,8 +3,10 @@ import { createPhysics, initRapier, placeRock } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
 import { applyRockForces, updateContact, updateDerived } from '../src/player/push.ts';
 import { type Intent, createPlayerState } from '../src/player/state.ts';
-import { PEBBLES, groundSlope, heightAt, pebbleToWedge } from '../src/world/course.ts';
+import { PEBBLES, groundSlope, pebbleToWedge, rampTerrain } from '../src/world/course.ts';
+import { heightAt, setTerrain } from '../src/world/terrain.ts';
 
+setTerrain(rampTerrain());
 await initRapier();
 const z0 = Number(process.argv[2] ?? 59);
 const mode = process.argv[3] ?? 'push';

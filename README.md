@@ -27,7 +27,24 @@ ataja · Esc pausa.
 a cada tramo, guardar ajustes en el navegador) · Shift + Retroceso
 mantenido 5 s reinicia.
 
+## Tests
+
+- `npm test` (~1 min): manos que se gastan ([test/wear.test.ts](test/wear.test.ts)) y, en la
+  rampa, empuje por pendiente, soltar sin que se escape, atajar y la correa
+  ([test/ramp.test.ts](test/ramp.test.ts)).
+- `npm run test:slow`: el jugador simulado sube cada tramo de la montaña
+  ([test/slow/](test/slow/)).
+- `npm run test:all`: typecheck + todo lo anterior.
+
+Los umbrales dejan margen respecto de lo medido con las herramientas de
+abajo; si un cambio de diseño los mueve a propósito, se ajustan en el test.
+[test/harness.ts](test/harness.ts) corre un cuadro igual que el loop de `main.ts`.
+
 ## Herramientas
+
+Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
+`trace`) eligen la rampa con `setTerrain(rampTerrain())`; `legs-bot` y
+`climb-bot`, la montaña.
 
 - `node tools/sim.ts`: mide velocidad y comportamiento al soltar en cada
   tramo, sin navegador. `OVR='{"pushGain":8}' ONLY=push node tools/sim.ts`
