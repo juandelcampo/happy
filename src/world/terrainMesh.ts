@@ -27,12 +27,7 @@ export class TerrainMesh {
   private queue: Chunk[] = [];
 
   constructor() {
-    this.material = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 1,
-      metalness: 0,
-      map: grainTexture(),
-    });
+    this.material = groundMaterial();
     const b = terrain().bounds;
     for (let z0 = Math.floor(b.zMin / CHUNK) * CHUNK; z0 < b.zMax; z0 += CHUNK)
       for (let x0 = Math.floor(b.xMin / CHUNK) * CHUNK; x0 < b.xMax; x0 += CHUNK) this.chunks.push({ x0, z0, step: 0, mesh: null });
@@ -76,6 +71,7 @@ export class TerrainMesh {
     const nor = new Float32Array((gridCount + skirtCount) * 3);
     const col = new Float32Array((gridCount + skirtCount) * 3);
     const uv = new Float32Array((gridCount + skirtCount) * 2);
+    const snow = new Float32Array(gridCount + skirtCount);
     const rgb: [number, number, number] = [0, 0, 0];
     const e = Math.max(0.5, step * 0.5);
     for (let iz = 0; iz < rows; iz++) {
@@ -89,9 +85,14 @@ export class TerrainMesh {
         const inv = 1 / Math.hypot(gx, 1, gz);
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
         nor[i * 3] = -gx * inv; nor[i * 3 + 1] = inv; nor[i * 3 + 2] = -gz * inv;
-        T.colorAt(x, z, (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI, rgb);
-        col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2];
-        uv[i * 2] = x / 6; uv[i * 2 + 1] = z / 6;
+        const slope = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+        T.colorAt(x, z, slope, rgb);
+        const sn = T.snowAt ? T.snowAt(x, z, slope) : 0;
+        snow[i] = sn;
+        col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
+        col[i * 3 + 1] = rgb[1] + (SNOW_TINT[1] - rgb[1]) * sn;
+        col[i * 3 + 2] = rgb[2] + (SNOW_TINT[2] - rgb[2]) * sn;
+        uv[i * 2] = x / UV_METERS; uv[i * 2 + 1] = z / UV_METERS;
       }
     }
     const idx: number[] = [];
@@ -112,6 +113,7 @@ export class TerrainMesh {
       pos[si * 3] = pos[bi * 3]; pos[si * 3 + 1] = pos[bi * 3 + 1] - drop; pos[si * 3 + 2] = pos[bi * 3 + 2];
       for (let q = 0; q < 3; q++) { nor[si * 3 + q] = nor[bi * 3 + q]; col[si * 3 + q] = col[bi * 3 + q] * 0.8; }
       uv[si * 2] = uv[bi * 2]; uv[si * 2 + 1] = uv[bi * 2 + 1];
+      snow[si] = snow[bi];
     });
     for (let k = 0; k < border.length; k++) {
       const a = border[k], bnext = border[(k + 1) % border.length];
@@ -123,6 +125,7 @@ export class TerrainMesh {
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('snow', new THREE.BufferAttribute(snow, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     if (c.mesh) {
@@ -139,22 +142,66 @@ export class TerrainMesh {
   }
 }
 
-/** Grano suave para que el suelo no sea plano de color. */
-function grainTexture(): THREE.Texture {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  for (let i = 0; i < size * size; i++) {
-    const v = 215 + Math.random() * 40;
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
-    img.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+/** Metros que abarca una repetición de la textura del suelo. */
+const UV_METERS = 3.5;
+/** Color (lineal) de la nieve antes de la textura. */
+const SNOW_TINT = [0.78, 0.79, 0.84];
+
+// Color medio (lineal) de cada textura: se divide por él para que la textura
+// aporte solo el detalle y el color lo pongan los vértices (la paleta).
+const ROCK_AVG = [0.251, 0.148, 0.082];
+const SNOW_AVG = [0.384, 0.384, 0.394];
+
+/**
+ * Suelo: textura de sendero pedregoso (Poly Haven, CC0) teñida por los
+ * colores de los vértices, mezclada con una segunda lectura más grande para
+ * que no se note la repetición; nieve encima donde el atributo lo pide.
+ */
+function groundMaterial(): THREE.MeshStandardMaterial {
+  const loader = new THREE.TextureLoader();
+  const tex = (name: string, srgb: boolean) => {
+    const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    metalness: 0,
+    map: tex('rocky_trail_02_diff.jpg', true),
+    normalMap: tex('rocky_trail_02_nor.jpg', false),
+    normalScale: new THREE.Vector2(0.9, 0.9),
+  });
+  const snowMap = tex('snow_02_diff.jpg', true);
+  const snowNormal = tex('snow_02_nor.jpg', false);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.snowMap = { value: snowMap };
+    sh.uniforms.snowNormal = { value: snowNormal };
+    sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
+    sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nvarying float vSnow;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        vec3 tNear = texture2D(map, vMapUv).rgb;
+        vec3 tFar = texture2D(map, vMapUv * 0.213 + vec2(0.37, 0.71)).rgb;
+        vec3 tRock = tNear * mix(0.7, 1.3, clamp(dot(tFar, vec3(0.3, 0.6, 0.1)) / 0.34, 0.0, 1.0)) * rockGain;
+        vec3 tSnow = texture2D(snowMap, vMapUv * 0.7).rgb * snowGain;
+        diffuseColor.rgb *= mix(tRock, tSnow, vSnow);`,
+      )
+      .replace(
+        'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;',
+      );
+  };
+  return mat;
 }

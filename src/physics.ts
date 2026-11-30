@@ -26,6 +26,8 @@ export interface Physics {
   hull: Float32Array;
   patch: { cx: number; cz: number; bare: boolean };
   pebbles: RAPIER.Collider[];
+  /** Handles de las piedritas, para reconocerlas en los contactos. */
+  pebbleHandles: Set<number>;
   pebbleCenter: { x: number; z: number };
 }
 
@@ -56,13 +58,14 @@ function buildPatch(world: RAPIER.World, cx: number, cz: number, bare: boolean):
 function rebuildPebbles(ph: Physics, x: number, z: number): void {
   for (const c of ph.pebbles) ph.world.removeCollider(c, false);
   ph.pebbles = [];
+  ph.pebbleHandles = new Set();
   ph.pebbleCenter = { x, z };
   if (ph.patch.bare) return;
   const r = PEBBLE_RADIUS;
   for (const p of terrain().pebblesIn(x - r, z - r, x + r, z + r)) {
-    ph.pebbles.push(
-      ph.world.createCollider(RAPIER.ColliderDesc.ball(p.r).setTranslation(p.x, p.y, p.z).setFriction(1).setRestitution(0.05)),
-    );
+    const c = ph.world.createCollider(RAPIER.ColliderDesc.ball(p.r).setTranslation(p.x, p.y, p.z).setFriction(1).setRestitution(0.05));
+    ph.pebbles.push(c);
+    ph.pebbleHandles.add(c.handle);
   }
 }
 
@@ -153,6 +156,7 @@ export function createPhysics(): Physics {
     hull,
     patch: { cx, cz, bare: false },
     pebbles: [],
+    pebbleHandles: new Set(),
     pebbleCenter: { x: 1e9, z: 1e9 },
   };
   updatePatch(ph);
@@ -166,4 +170,64 @@ export function placeRock(ph: Physics, x: number, z: number): void {
   ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);
   ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, true);
   updatePatch(ph, true);
+}
+
+export interface RockContact {
+  /** Impulso normal total del paso (N·s), contra suelo, piedritas y frenos. */
+  impulse: number;
+  /** Velocidad de deslizamiento del punto de apoyo (m/s), ponderada por impulso. */
+  slip: number;
+  /** Distancia del centro de masa al punto de apoyo (m): el radio que rueda. */
+  lever: number;
+  /** Colisionadores tocados en este paso. */
+  touching: Set<number>;
+}
+
+/** Lee los contactos de la piedra después de un paso de física. */
+export function rockContacts(ph: Physics): RockContact {
+  const rc = ph.rockCollider;
+  const v = ph.rock.linvel();
+  const w = ph.rock.angvel();
+  const c = ph.rock.worldCom();
+  let impulse = 0, slip = 0, lever = 0;
+  const touching = new Set<number>();
+  const o = rc.translation();
+  const q = rc.rotation();
+  ph.world.contactPairsWith(rc, (other) => {
+    ph.world.contactPair(rc, other, (m, flipped) => {
+      const n = m.numContacts();
+      for (let i = 0; i < n; i++) {
+        const imp = m.contactImpulse(i);
+        if (imp <= 0) continue;
+        // El punto en coordenadas de la piedra, llevado al mundo.
+        const l = flipped ? m.localContactPoint2(i) : m.localContactPoint1(i);
+        if (!l) continue;
+        const p = rotate(q, l);
+        touching.add(other.handle);
+        const rx = p.x + o.x - c.x, ry = p.y + o.y - c.y, rz = p.z + o.z - c.z;
+        // Velocidad del punto de la piedra que toca: v + ω × r.
+        const px = v.x + w.y * rz - w.z * ry;
+        const py = v.y + w.z * rx - w.x * rz;
+        const pz = v.z + w.x * ry - w.y * rx;
+        impulse += imp;
+        slip += Math.hypot(px, py, pz) * imp;
+        lever += Math.hypot(rx, ry, rz) * imp;
+      }
+    });
+  });
+  if (impulse > 0) {
+    slip /= impulse;
+    lever /= impulse;
+  }
+  return { impulse, slip, lever, touching };
+}
+
+/** Rota un vector por un cuaternión unitario. */
+function rotate(q: { x: number; y: number; z: number; w: number }, v: { x: number; y: number; z: number }) {
+  const tx = 2 * (q.y * v.z - q.z * v.y), ty = 2 * (q.z * v.x - q.x * v.z), tz = 2 * (q.x * v.y - q.y * v.x);
+  return {
+    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
+  };
 }

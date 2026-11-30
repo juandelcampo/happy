@@ -53,6 +53,11 @@ export class Input {
     return this.pressed.has(code);
   }
 
+  /** Si se está tocando algo este cuadro (tecla, botón o mouse). */
+  active(): boolean {
+    return this.down.size > 0 || this.mouseDX !== 0 || this.mouseDY !== 0;
+  }
+
   /** Llamar al final de cada cuadro. */
   endFrame(): void {
     this.pressed.clear();

@@ -1,6 +1,10 @@
 // Cielo, sol, estrellas, niebla y luz según la hora del mundo. La hora va de
-// 0 (amanecer en la base) a 1 (noche cerrada en la cima). Provisorio para el
-// hito 2: degradés calculados, sin panorámicas (eso es el hito 3).
+// 0 (amanecer en la base) a 1 (noche cerrada en la cima).
+//
+// La referencia es el Sísifo de Franz von Stuck: un cielo rojo en franjas
+// horizontales, con vetas oscuras, sobre una tierra casi negra. El rojo
+// llega al amanecer y al atardecer; al mediodía el cielo es una luz blanca
+// y polvorienta que no da sombra a nada; la noche es negra verdosa.
 
 import * as THREE from 'three';
 
@@ -20,19 +24,30 @@ interface Key {
   hemiI: number;
   stars: number;
   exposure: number;
+  /** Vetas de nubes: color oscuro, color de los bordes iluminados, cantidad. */
+  cloudDark: number;
+  cloudLit: number;
+  clouds: number;
 }
 
 // El sol sale por el este (+X) y se pone por el oeste (-X). La ruta sube por
 // la cara que mira a +Z.
 const KEYS: Key[] = [
-  { t: 0.0, sunElev: 3, sunAz: 15, sun: 0xffa47a, sunI: 1.2, zenith: 0x3a4f7a, horizon: 0xe8a98f, fog: 0xc9a59a, fogNear: 30, fogFar: 260, hemiSky: 0x9aa8c4, hemiGround: 0x5a4a44, hemiI: 0.8, stars: 0.12, exposure: 0.95 },
-  { t: 0.18, sunElev: 32, sunAz: 40, sun: 0xfff0dc, sunI: 2.3, zenith: 0x2f6db5, horizon: 0xbfd6e8, fog: 0xc8d6e0, fogNear: 40, fogFar: 300, hemiSky: 0xc4d4e8, hemiGround: 0x7a6a58, hemiI: 1.0, stars: 0, exposure: 0.85 },
-  { t: 0.42, sunElev: 72, sunAz: 90, sun: 0xfffaf2, sunI: 2.9, zenith: 0x3a78bd, horizon: 0xe4ebee, fog: 0xe2e6e6, fogNear: 20, fogFar: 230, hemiSky: 0xd8e2ec, hemiGround: 0x8a7a64, hemiI: 1.1, stars: 0, exposure: 0.78 },
-  { t: 0.62, sunElev: 16, sunAz: 150, sun: 0xffc27a, sunI: 2.4, zenith: 0x3a6aa8, horizon: 0xf0c890, fog: 0xe6c9a0, fogNear: 30, fogFar: 280, hemiSky: 0xc8c0b0, hemiGround: 0x7a5a40, hemiI: 0.95, stars: 0, exposure: 0.88 },
-  { t: 0.72, sunElev: 2, sunAz: 165, sun: 0xff7a48, sunI: 1.4, zenith: 0x4a4f7a, horizon: 0xf08a5a, fog: 0xd08a6a, fogNear: 25, fogFar: 240, hemiSky: 0x9a8aa0, hemiGround: 0x5a4038, hemiI: 0.75, stars: 0.05, exposure: 1.0 },
-  { t: 0.8, sunElev: -6, sunAz: 175, sun: 0x8a9ac8, sunI: 0.25, zenith: 0x1a2440, horizon: 0x5a5a80, fog: 0x5a5a72, fogNear: 25, fogFar: 260, hemiSky: 0x5a6688, hemiGround: 0x2a2630, hemiI: 0.55, stars: 0.5, exposure: 1.15 },
-  { t: 0.9, sunElev: 40, sunAz: 250, sun: 0x9fb2e0, sunI: 0.45, zenith: 0x070b1a, horizon: 0x1c2440, fog: 0x141a2c, fogNear: 40, fogFar: 520, hemiSky: 0x3a4870, hemiGround: 0x141218, hemiI: 0.45, stars: 1, exposure: 1.35 },
-  { t: 1.0, sunElev: 50, sunAz: 260, sun: 0x8a9cd0, sunI: 0.35, zenith: 0x04060f, horizon: 0x121830, fog: 0x0c1020, fogNear: 40, fogFar: 520, hemiSky: 0x2e3a5c, hemiGround: 0x0e0c12, hemiI: 0.38, stars: 1, exposure: 1.45 },
+  // Amanecer en la base: el rojo de Stuck.
+  { t: 0.0, sunElev: 3, sunAz: 15, sun: 0xff7a46, sunI: 1.6, zenith: 0x2a1418, horizon: 0xd23c1e, fog: 0x9a4a30, fogNear: 30, fogFar: 260, hemiSky: 0xc07a60, hemiGround: 0x5a4030, hemiI: 1.0, stars: 0.06, exposure: 1.05, cloudDark: 0x3a0e0a, cloudLit: 0xff7a3a, clouds: 0.8 },
+  // Mañana: cielo de tormenta gris azulado, luz dorada sobre el ocre.
+  { t: 0.18, sunElev: 30, sunAz: 40, sun: 0xffdcaa, sunI: 2.6, zenith: 0x4a5a70, horizon: 0xcdb89a, fog: 0xb8a68c, fogNear: 40, fogFar: 300, hemiSky: 0xb4b0a6, hemiGround: 0x7a6040, hemiI: 1.0, stars: 0, exposure: 0.9, cloudDark: 0x5a5e6c, cloudLit: 0xf0d2a8, clouds: 0.7 },
+  // Mediodía: blanco, polvoriento, sin piedad.
+  { t: 0.42, sunElev: 72, sunAz: 90, sun: 0xfff2dc, sunI: 3.0, zenith: 0x6a7a8a, horizon: 0xe4d8c0, fog: 0xd6cab0, fogNear: 20, fogFar: 230, hemiSky: 0xd4cebe, hemiGround: 0x8a7050, hemiI: 1.05, stars: 0, exposure: 0.75, cloudDark: 0x8e9098, cloudLit: 0xf6f0e2, clouds: 0.4 },
+  // Tarde: ámbar sucio, vuelven las vetas.
+  { t: 0.62, sunElev: 16, sunAz: 150, sun: 0xffa060, sunI: 2.5, zenith: 0x4a3c48, horizon: 0xd88048, fog: 0xb07450, fogNear: 30, fogFar: 280, hemiSky: 0xb8947c, hemiGround: 0x6a4a30, hemiI: 1.0, stars: 0, exposure: 0.9, cloudDark: 0x4a2620, cloudLit: 0xffa868, clouds: 0.8 },
+  // Atardecer (dentro del banco de nubes: la niebla se vuelve roja).
+  { t: 0.72, sunElev: 2, sunAz: 165, sun: 0xff5a2a, sunI: 1.7, zenith: 0x3a1418, horizon: 0xd83a1e, fog: 0xa83a22, fogNear: 25, fogFar: 240, hemiSky: 0xa86050, hemiGround: 0x4a3024, hemiI: 0.95, stars: 0.03, exposure: 1.0, cloudDark: 0x340c08, cloudLit: 0xff6a30, clouds: 0.9 },
+  // Sobre las nubes: una franja roja que muere bajo un cielo oscuro.
+  { t: 0.8, sunElev: -6, sunAz: 175, sun: 0xb07060, sunI: 0.6, zenith: 0x161018, horizon: 0x9a2a18, fog: 0x5a2a20, fogNear: 25, fogFar: 260, hemiSky: 0x8a6a6a, hemiGround: 0x3a2e26, hemiI: 1.0, stars: 0.4, exposure: 1.4, cloudDark: 0x1a0806, cloudLit: 0xc03a1c, clouds: 0.8 },
+  // Noche: verde oscuro y luna, como el fondo del cuadro (pero se ve).
+  { t: 0.9, sunElev: 40, sunAz: 250, sun: 0xb4c8c0, sunI: 0.8, zenith: 0x080c10, horizon: 0x243430, fog: 0x1c2824, fogNear: 40, fogFar: 520, hemiSky: 0x5a7068, hemiGround: 0x2a2a24, hemiI: 0.75, stars: 1, exposure: 1.5, cloudDark: 0x050806, cloudLit: 0x2a3a34, clouds: 0.4 },
+  { t: 1.0, sunElev: 50, sunAz: 260, sun: 0xa8bcb4, sunI: 0.7, zenith: 0x06090c, horizon: 0x1e2c28, fog: 0x18221e, fogNear: 40, fogFar: 520, hemiSky: 0x50645c, hemiGround: 0x242420, hemiI: 0.7, stars: 1, exposure: 1.55, cloudDark: 0x040605, cloudLit: 0x24322c, clouds: 0.35 },
 ];
 
 const ca = new THREE.Color(), cb = new THREE.Color();
@@ -66,12 +81,50 @@ uniform vec3 sunColor;
 uniform float sunGlow;
 uniform vec3 fogColor;
 uniform float fogMix;
+uniform vec3 cloudDark;
+uniform vec3 cloudLit;
+uniform float clouds;
+uniform float time;
 varying vec3 vDir;
+
+float h3(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}
+float fbm3(vec3 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += n3(p) * a; p = p * 2.03 + vec3(1.7, 9.2, 4.1); a *= 0.5; }
+  return s / 0.94;
+}
+
 void main() {
   vec3 d = normalize(vDir);
   float e = d.y;
   vec3 c = e > 0.0 ? mix(horizon, zenith, pow(min(1.0, e * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -e * 4.0));
   float s = max(0.0, dot(d, sunDir));
+
+  // Vetas: ruido muy estirado en lo horizontal, con bandas que ondulan.
+  float w = smoothstep(-0.02, 0.05, e) * (1.0 - smoothstep(0.3, 0.8, e)) * clouds;
+  if (w > 0.001) {
+    vec3 q = vec3(d.x * 1.2 + time * 0.004, e * 30.0, d.z * 1.2);
+    q.y += (n3(d * 1.5 + 3.0) - 0.5) * 1.6;
+    float dark = fbm3(q);
+    float lit = fbm3(q * vec3(1.3, 0.8, 1.3) + vec3(5.2, 1.3, 8.8));
+    // Cerca del sol las vetas se encienden; lejos, son sombra.
+    float glow = 0.35 + 0.65 * pow(s, 3.0);
+    c = mix(c, cloudDark, smoothstep(0.42, 0.72, dark) * w);
+    c = mix(c, cloudLit, smoothstep(0.58, 0.85, lit) * w * glow * 0.85);
+  }
+
   c += sunColor * (pow(s, 600.0) * 6.0 + pow(s, 12.0) * 0.35 * sunGlow);
   // Hacia el horizonte el cielo se funde con la niebla (no se ve dónde termina el terreno).
   c = mix(fogColor, c, smoothstep(-0.05, 0.22, e));
@@ -102,6 +155,10 @@ export class Sky {
         sunGlow: { value: 1 },
         fogColor: { value: new THREE.Color() },
         fogMix: { value: 0 },
+        cloudDark: { value: new THREE.Color() },
+        cloudLit: { value: new THREE.Color() },
+        clouds: { value: 0 },
+        time: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -165,6 +222,10 @@ export class Sky {
     u.sunDir.value.copy(this.state.sunDir);
     lerpHex(a.sun, b.sun, k, u.sunColor.value);
     u.sunGlow.value = Math.max(0, Math.min(1, (elev + 4) / 10)) * (t < 0.85 ? 1 : 0.15);
+    lerpHex(a.cloudDark, b.cloudDark, k, u.cloudDark.value);
+    lerpHex(a.cloudLit, b.cloudLit, k, u.cloudLit.value);
+    u.clouds.value = L(a.clouds, b.clouds);
+    u.time.value = performance.now() / 1000;
 
     lerpHex(a.sun, b.sun, k, sun.color);
     sun.intensity = L(a.sunI, b.sunI) * Math.min(1, Math.max(0.15, (elev + 6) / 8));

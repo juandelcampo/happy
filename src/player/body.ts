@@ -2,41 +2,65 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
-import { slopeT } from './push.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
+/**
+ * Cansancio: lo que cansa es la fuerza. Empujar por encima de lo que se
+ * aguanta (P.aerobic) cansa, más cuanto más fuerte; por debajo, se recupera.
+ * Agotado no se puede empujar (push.ts), pero las manos siguen sosteniendo.
+ * El corazón lo anuncia: late más rápido con el cansancio y con la fuerza.
+ */
 export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
+  const effort = s.phase === 'contact' ? s.effort : 0;
   let rate = 0;
-  if (s.phase === 'contact') {
-    if (s.pushing) {
-      rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * (1 + Math.min(1, s.strain) * P.strainFatigue);
-    } else if (s.anchored) {
-      rate = -P.recoverWalk;
-    } else if (!s.onLanding) {
-      rate = (P.fatigueFlat + (P.fatigueSteep - P.fatigueFlat) * slopeT(s.slopeDeg)) * P.fatigueHoldMul;
-    } else {
-      rate = s.onLanding ? -P.recoverRest : -P.recoverWalk;
-    }
+  if (s.phase === 'contact' && s.pushing) {
+    const a = P.aerobic;
+    rate = effort > a ? (effort - a) / (1 - a) / P.fatigueSeconds : -(a - effort) / a / P.recoverPushSeconds;
+  } else if (s.phase === 'contact' || s.phase === 'engaging') {
+    // Sosteniendo en pendiente se recupera despacio; quieta, más rápido.
+    const resting = s.onLanding || s.anchored || (s.rockSpeed < 0.02 && s.forceL + s.forceR < 1);
+    rate = -1 / (resting ? P.recoverRestSeconds : P.recoverHoldSeconds);
   } else if (s.phase === 'walking') {
-    rate = -P.recoverWalk + (P.recoverWalk + P.runFatigue) * s.running;
+    rate = s.running > 0.5 ? P.runFatigue * s.running : -1 / P.recoverRestSeconds;
   }
   s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
   if (!P.fatigueEnabled) {
     s.fatigue = 0;
     s.exhausted = false;
-    return;
   }
   if (s.exhausted && s.fatigue < P.exhaustedUntil) s.exhausted = false;
+
+  // Flojeras: cansado, la fuerza cae a ratos, sin ritmo fijo (suma de ondas
+  // lentas, de las que solo cuentan los picos). Más seguidas y hondas
+  // cuanto más cansado.
+  s.bodyClock += dt;
+  const t = s.bodyClock;
+  const wave = (Math.sin(t * 1.3) + Math.sin(t * 2.17 + 1.1) + Math.sin(t * 0.53 + 2.3)) / 3; // −1..1
+  const dip = smoothstep(0.55 - 0.45 * s.fatigue, 1 - 0.4 * s.fatigue, wave * 0.5 + 0.5);
+  s.weak = P.fatigueEnabled ? Math.pow(s.fatigue, 1.2) * dip : 0;
+
+  // Corazón: sube rápido con el esfuerzo, baja despacio.
+  const want = P.heartRest + (P.heartMax - P.heartRest) * Math.pow(s.fatigue, 1.3) + 20 * effort * (s.pushing ? 1 : 0);
+  s.heartRate += (want - s.heartRate) * (1 - Math.exp(-dt * (want > s.heartRate ? 0.8 : 0.25)));
+  s.heartPhase = (s.heartPhase + (dt * s.heartRate) / 60) % 1;
+}
+
+/** El golpe de un latido (0..1): "lub" al empezar y "dub" un poco después. */
+export function heartPulse(phase: number): number {
+  const lub = Math.exp(-((phase - 0.02) ** 2) / 0.002);
+  const dub = 0.6 * Math.exp(-((phase - 0.2) ** 2) / 0.002);
+  return Math.max(lub, dub);
 }
 
 /** Avanza el ciclo de pasos según la distancia recorrida y emite pasos. */
 export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]): void {
   const before = Math.floor(s.stepPhase / Math.PI);
-  const stepLen = (P.stepLength + (P.runStepLength - P.stepLength) * s.running) * (1 + 0.6 * s.leash);
+  const base = s.phase === 'walking' ? P.walkStepLength : P.stepLength;
+  const stepLen = (base + (P.runStepLength - base) * s.running) * (1 + 0.6 * s.leash);
   s.stepPhase += (moved / stepLen) * Math.PI;
   if (Math.floor(s.stepPhase / Math.PI) !== before) {
-    events.push({ type: 'step', surface: s.surface, pushing: s.pushing });
+    events.push({ type: 'step', surface: s.surface, pushing: s.pushing, running: s.running });
   }
 }
 
@@ -47,7 +71,8 @@ const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
  * `lean`: cuánto se mete el cuerpo hacia la piedra (m) para que los brazos
  * lleguen doblados (lo calcula hands.ts).
  */
-export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0): void {
+/** `dip`: cuánto baja la vista para mirarse las manos (rad; hands.ts). */
+export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0, dip = 0): void {
   s.shake = Math.max(0, s.shake - dt * 0.9);
   const b = P.bobAmount;
   const push = s.phase === 'contact' && s.pushing ? 1 : 0;
@@ -66,8 +91,9 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
 
   // Temblor de la vista con cansancio alto.
   // Temblor de la vista: cansancio alto, la correa, o empujar con toda la fuerza.
-  const fullForce = s.phase === 'contact' ? smoothstep(0.85, 1.05, s.strain) * 0.5 : 0;
-  const tremorAmt = Math.max(smoothstep(0.65, 1, s.fatigue), smoothstep(0.75, 1, s.leash) * 0.6, fullForce) * 0.006;
+  // El cansancio y la fuerza tiemblan en las manos (hands.ts), no en la vista:
+  // acá solo queda el temblor de la correa.
+  const tremorAmt = smoothstep(0.75, 1, s.leash) * 0.6 * 0.006;
   const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt;
   const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt;
 
@@ -87,6 +113,8 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const eyeTarget = s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight;
   s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * 3));
 
+  // Cada latido se siente en la vista cuando el cansancio es alto.
+
   const fx = -Math.sin(s.lookYaw);
   const fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw);
@@ -98,6 +126,6 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     s.pos.y + s.eye + bobY + breath - strainDip,
     s.pos.z + fz * fwd + rz * (bobSide + shift),
   );
-  tmpEuler.set(s.pitch + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5, 'YXZ');
+  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 }

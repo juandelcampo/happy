@@ -15,6 +15,7 @@
 import {
   type Landing,
   type Obstacle,
+  type Outcrop,
   type Pebble,
   type Surface,
   type TerrainDef,
@@ -455,7 +456,7 @@ export let GEN_MS = 0;
   if (typeof performance !== 'undefined') GEN_MS = performance.now() - t0;
 }
 
-function sample(arr: Float32Array, x: number, z: number): number {
+function sample(arr: ArrayLike<number>, x: number, z: number): number {
   const fx = (x + EXT) / CELL, fz = (z + EXT) / CELL;
   const ix = Math.min(N - 1, Math.max(0, Math.floor(fx)));
   const iz = Math.min(N - 1, Math.max(0, Math.floor(fz)));
@@ -470,11 +471,60 @@ function nearestIndex(x: number, z: number): number {
   return iz * STRIDE + ix;
 }
 
-/** Detalle fino: irregularidad de pocos centímetros. */
+// Rellanos (y cima) como 0..255, para apagar el desnivel de la ruta en ellos.
+const FLAT = new Uint8Array(STRIDE * STRIDE);
+for (let i = 0; i < FLAT.length; i++) FLAT[i] = KIND[i] === 2 || KIND[i] === 4 ? 255 : 0;
+
+/** Cuánto es rellano en este punto (0..1), suavizado unos metros. */
+function flatness(x: number, z: number): number {
+  let f = 0;
+  for (const [dx, dz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) f += sample(FLAT, x + dx, z + dz);
+  return Math.min(1, f / (255 * 5) * 1.6);
+}
+
+/**
+ * El desnivel de la ruta: no es una rampa. Ondulaciones largas que la
+ * inclinan de costado y la hacen más o menos empinada, lomas y pozos cada
+ * pocos metros, y escalones y piedras incrustadas. Crece con la altura, se
+ * apaga en los rellanos (para descansar) y se modera donde la ruta ya es
+ * muy empinada.
+ */
+function routeRelief(x: number, z: number): number {
+  const flat = flatness(x, z);
+  if (flat >= 0.999) return 0;
+  const h = sample(HMAP, x, z);
+  const rough = 0.6 + 0.7 * smoothstep(0, HEND, h);
+  // Pendiente de la ruta acá (de la grilla, ±2 m).
+  const gx = (sample(HMAP, x + 2, z) - sample(HMAP, x - 2, z)) / 4;
+  const gz = (sample(HMAP, x, z + 2) - sample(HMAP, x, z - 2)) / 4;
+  const slopeDeg = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+  const steep = 1 - 0.6 * smoothstep(26, 36, slopeDeg);
+  // Ondulaciones largas (~25 m): inclinación de costado y tramos más o menos
+  // empinados.
+  const swell = (valueNoise(x / 24 + 71, z / 24 - 33) - 0.5) * 1.6 * steep;
+  // Lomas y pozos (~5 m).
+  const bumps = (valueNoise(x / 5 - 9, z / 5 + 51) - 0.5) * 0.4;
+  // Escalones y piedras incrustadas (1–2 m): crestas de ruido, solo los picos.
+  const ridge = 1 - Math.abs(2 * valueNoise(x / 1.6 + 13, z / 1.6 - 7) - 1);
+  const steps = smoothstep(0.75, 0.95, ridge) * 0.15;
+  return (swell + bumps * rough + steps * rough) * (1 - flat);
+}
+
+/** Detalle fino: irregularidad de pocos centímetros sobre la ruta, más su
+ * desnivel; afuera, roca viva: crestas, afloramientos y escalones de hasta
+ * un metro. */
 function detail(x: number, z: number): number {
-  const onRoute = MASK[nearestIndex(x, z)] / 255;
+  const onRoute = sample(MASK, x, z) / 255;
   const k = 1 - 0.55 * onRoute;
-  return ((valueNoise(x * 0.9, z * 0.9) - 0.5) * 0.08 + (valueNoise(x * 3.1 + 17, z * 3.1) - 0.5) * 0.035) * k;
+  const fine = ((valueNoise(x * 0.9, z * 0.9) - 0.5) * 0.08 + (valueNoise(x * 3.1 + 17, z * 3.1) - 0.5) * 0.035) * k;
+  const relief = onRoute > 0.001 ? routeRelief(x, z) * onRoute : 0;
+  const off = (1 - onRoute) ** 2;
+  if (off < 0.001) return fine + relief;
+  // Más áspero cuanto más alto.
+  const amp = 0.7 + 0.6 * smoothstep(0, HEND, sample(HMAP, x, z));
+  const ridge = 1 - Math.abs(2 * valueNoise(x / 8 + 31, z / 8 - 12) - 1);
+  const crag = 1 - Math.abs(2 * valueNoise(x / 3.2 - 5, z / 3.2 + 44) - 1);
+  return fine + relief + (ridge * ridge * 0.8 + crag * crag * 0.25 + (valueNoise(x / 1.3, z / 1.3) - 0.5) * 0.12) * amp * off;
 }
 
 // Resaltes: un escalón de ~22 cm de frente (cuesta abajo) que baja suave atrás.
@@ -526,13 +576,15 @@ function mountainSurface(x: number, z: number): Surface {
   return 'dirt';
 }
 
-// Paleta del documento (sRGB → aproximada en lineal por el renderer).
+// Paleta (sRGB): desierto de ocre y arena, roca cálida. Nada vivo. La
+// piedra de Sísifo es lo único oscuro del paisaje.
 const C = {
-  calizaSol: [0.91, 0.886, 0.831],
-  calizaSombra: [0.612, 0.576, 0.518],
-  tierra: [0.722, 0.525, 0.353],
-  ocre: [0.788, 0.659, 0.361],
-  olivo: [0.49, 0.518, 0.388],
+  rocaSombra: [0.42, 0.35, 0.28],
+  roca: [0.6, 0.52, 0.42],
+  rocaLuz: [0.76, 0.69, 0.58],
+  ocre: [0.72, 0.53, 0.29],
+  arena: [0.82, 0.67, 0.43],
+  polvo: [0.86, 0.77, 0.6],
 };
 function mix3(a: number[], b: number[], t: number, out: [number, number, number]) {
   out[0] = a[0] + (b[0] - a[0]) * t;
@@ -543,26 +595,33 @@ function mix3(a: number[], b: number[], t: number, out: [number, number, number]
 function mountainColor(x: number, z: number, slopeDeg: number, out: [number, number, number]): void {
   const i = nearestIndex(x, z);
   const zone = ZONE[i];
-  const route = MASK[i] / 255;
+  const route = sample(MASK, x, z) / 255;
   const n = fbm(x / 23, z / 23, 3);
-  // Ladera: pasto seco y matorral abajo, caliza arriba y en lo empinado.
-  const rocky = Math.min(1, smoothstep(24, 40, slopeDeg) + zone * 0.18);
-  const veg: [number, number, number] = [0, 0, 0];
-  mix3(C.ocre, C.olivo, smoothstep(0.45, 0.7, n) * (zone < 2 ? 0.8 : 0.3), veg);
+  // Ladera: arena y ocre en lo tendido, roca en lo empinado y arriba.
+  const rocky = Math.min(1, smoothstep(20, 36, slopeDeg) + zone * 0.15);
+  const sand: [number, number, number] = [0, 0, 0];
+  mix3(C.arena, C.ocre, smoothstep(0.35, 0.7, n), sand);
   const rock: [number, number, number] = [0, 0, 0];
-  mix3(C.calizaSombra, C.calizaSol, 0.35 + n * 0.5, rock);
-  mix3(veg, rock, rocky, out);
-  // La ruta: tierra pisada (abajo) o roca clara (arriba).
+  const r = Math.hypot(x, z) || 1;
+  // Vetas de pedregal que bajan por la ladera (ruido estirado en lo radial).
+  const streak = fbm((x / r) * 40 + r / 60, (z / r) * 40 - r / 60, 2);
+  mix3(C.rocaSombra, C.roca, smoothstep(0.25, 0.75, n * 0.6 + streak * 0.6), rock);
+  if (streak > 0.6) mix3(rock, C.rocaLuz, smoothstep(0.6, 0.8, streak) * 0.6, rock);
+  // Arena acumulada en las vetas claras aunque sea empinado.
+  mix3(sand, rock, rocky * (1 - smoothstep(0.55, 0.75, streak) * 0.5), out);
+  // La ruta: polvo pisado, más pálido que todo lo demás (se lee de lejos).
   if (route > 0) {
     const path: [number, number, number] = [0, 0, 0];
-    mix3(C.tierra, C.calizaSol, Math.min(1, zone * 0.25) * 0.8, path);
-    mix3(out, path, route * 0.75, out);
+    mix3(C.polvo, C.rocaLuz, Math.min(1, zone * 0.2) * 0.6, path);
+    mix3(out, path, route * 0.8, out);
   }
-  if (KIND[i] === 2) mix3(out, C.calizaSol, 0.15, out);
+  if (KIND[i] === 2) mix3(out, C.polvo, 0.2, out);
+  // Manchas: nada es parejo.
+  const v = 0.88 + valueNoise(x / 4.3 + 9, z / 4.3) * 0.2;
   // La paleta está en sRGB; la malla quiere lineal.
-  out[0] = out[0] ** 2.2;
-  out[1] = out[1] ** 2.2;
-  out[2] = out[2] ** 2.2;
+  out[0] = (out[0] * v) ** 2.2;
+  out[1] = (out[1] * v) ** 2.2;
+  out[2] = (out[2] * v) ** 2.2;
 }
 
 // ---------------------------------------------------------------------------
@@ -631,6 +690,70 @@ function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble
   return out;
 }
 
+/** Nieve: sobre el banco de nubes, en manchas, menos en lo empinado y en la
+ * ruta (pisada). Solo se ve. */
+function mountainSnow(x: number, z: number, slopeDeg: number): number {
+  const h = sample(HMAP, x, z);
+  const top = ZONE_TOPS[3];
+  let s = smoothstep(top + 2, top + 30, h);
+  if (s <= 0) return 0;
+  s *= smoothstep(0.3, 0.55, fbm(x / 9 + 4, z / 9 - 2, 3) + s * 0.35);
+  s *= 1 - smoothstep(30, 48, slopeDeg);
+  s *= 1 - (sample(MASK, x, z) / 255) * 0.35;
+  return s;
+}
+
+/** Lajas de roca por la ladera, lejos de la ruta: chatas y del color del
+ * suelo, para que nada se confunda con la piedra. Solo se ven. */
+const OUTCROPS: Outcrop[] = [];
+{
+  const cell = 7;
+  const lim = R0 + 60;
+  for (let cz = Math.floor(-lim / cell); cz <= lim / cell; cz++)
+    for (let cx = Math.floor(-lim / cell); cx <= lim / cell; cx++) {
+      const x = (cx + hash2(cx * 5 + 3, cz * 9 + 1)) * cell;
+      const z = (cz + hash2(cx * 11 + 7, cz * 3 + 2)) * cell;
+      const r = Math.hypot(x, z);
+      if (r > lim || r < SUMMIT_R + 4) continue;
+      // Lejos de la ruta (y de sus bordes).
+      if (sample(MASK, x, z) > 0 || sample(MASK, x + 5, z) > 0 || sample(MASK, x - 5, z) > 0 || sample(MASK, x, z + 5) > 0 || sample(MASK, x, z - 5) > 0) continue;
+      const h = sample(HMAP, x, z);
+      // Campos de pedregal: manchas donde se amontonan.
+      const field = fbm(x / 60 + 7, z / 60 - 3, 3);
+      const dens = 0.06 + smoothstep(0.5, 0.75, field) * 0.4 + smoothstep(0, HEND, h) * 0.15;
+      const roll = hash2(cx * 13 + 17, cz * 7 + 23);
+      if (roll > dens) continue;
+      const t = hash2(cx + 71, cz + 83);
+      const size = 0.5 + t * t * 1.6;
+      // Sobre el punto más bajo alrededor: de lejos la malla tiene menos
+      // detalle y en las crestas queda más baja (la laja flotaría).
+      const ground = Math.min(mountainHeight(x, z), mountainHeight(x + 4, z), mountainHeight(x - 4, z), mountainHeight(x, z + 4), mountainHeight(x, z - 4));
+      OUTCROPS.push({ x, y: ground - size * 0.12, z, size, yaw: hash2(cx + 3, cz + 5) * 6.283, variant: Math.floor(hash2(cx + 9, cz + 1) * 3) });
+    }
+}
+
+/** Cascotes sueltos fuera de la ruta, cerca del jugador. Solo se ven. */
+function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[] {
+  const out: Pebble[] = [];
+  const cell = 1.1;
+  for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
+    for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
+      const roll = hash2(cx * 17 + 4, cz * 19 + 8);
+      if (roll > 0.6) continue;
+      const px = (cx + hash2(cx + 401, cz + 77)) * cell;
+      const pz = (cz + hash2(cx + 133, cz + 911)) * cell;
+      if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+      const m = sample(MASK, px, pz);
+      if (m >= 90) continue; // la ruta tiene sus propias piedritas
+      if (roll > 0.6 * (1 - m / 90)) continue;
+      const t = hash2(cx + 59, cz + 613);
+      const r = 0.04 + t * t * 0.16;
+      out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.15 });
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 
 export function mountainTerrain(): TerrainDef {
@@ -641,8 +764,11 @@ export function mountainTerrain(): TerrainDef {
     surfaceAt: mountainSurface,
     screeAt: mountainScree,
     colorAt: mountainColor,
+    snowAt: mountainSnow,
     obstacles: OBST,
     pebblesIn: mountainPebbles,
+    stonesIn: mountainStones,
+    outcrops: OUTCROPS,
     start: ROUTE_START,
     landings: LANDINGS,
     progressAt: (h) => Math.min(1, Math.max(0, h / HEND)),

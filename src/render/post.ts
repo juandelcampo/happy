@@ -1,4 +1,5 @@
-// Un único pase de posprocesado: desaturación (salvo la piedra), viñeta y
+// Un único pase de posprocesado: desaturación (salvo la piedra), viñeta,
+// la vista que se nubla por el cansancio (como cuando baja la presión) y
 // fundido a blanco. Acá también irán el grano fílmico y la viñeta suave
 // permanente del hito 3.
 //
@@ -26,9 +27,21 @@ uniform float vignette;
 uniform float white;
 uniform float black;
 uniform float useMask;
+uniform float faint;
 varying vec2 vUv;
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
+  float d = distance(vUv, vec2(0.5)) * 1.41;
+  // Desmayo: desenfoque, más hacia los bordes.
+  if (faint > 0.001) {
+    float r = faint * (0.002 + 0.012 * d);
+    vec3 acc = c;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.785398;
+      acc += texture2D(tColor, vUv + vec2(cos(a), sin(a) * 1.4) * r).rgb;
+    }
+    c = mix(c, acc / 9.0, clamp(faint * 1.3, 0.0, 1.0));
+  }
   float isRock = 0.0;
   if (useMask > 0.5) {
     float rd = texture2D(tRockDepth, vUv).x;
@@ -37,8 +50,12 @@ void main() {
   }
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(c, vec3(l), desat * (1.0 - isRock));
-  float d = distance(vUv, vec2(0.5)) * 1.41;
   c *= 1.0 - smoothstep(0.45, 1.05, d) * vignette;
+  // Desmayo: pierde el color, se apaga y se cierra en túnel.
+  float lf = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, vec3(lf) * 0.92, faint * 0.75);
+  c *= 1.0 - smoothstep(0.1, 0.95, d) * faint * 0.92;
+  c *= 1.0 - 0.3 * faint;
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -51,6 +68,8 @@ export class Post {
   vignette = 0;
   white = 0;
   black = 0;
+  /** 0..1: la vista se nubla (cansancio). */
+  faint = 0;
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -73,6 +92,7 @@ export class Post {
         white: { value: 0 },
         black: { value: 0 },
         useMask: { value: 0 },
+        faint: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -124,6 +144,7 @@ export class Post {
     u.white.value = this.white;
     u.black.value = this.black;
     u.useMask.value = useMask ? 1 : 0;
+    u.faint.value = this.faint;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);
   }

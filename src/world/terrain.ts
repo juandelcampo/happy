@@ -21,6 +21,16 @@ export interface Pebble {
   r: number;
 }
 
+/** Peñasco solo visual (no choca). */
+export interface Outcrop {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  yaw: number;
+  variant: number;
+}
+
 export interface Landing {
   name: string;
   x: number;
@@ -36,11 +46,17 @@ export interface TerrainDef {
   surfaceAt(x: number, z: number): Surface;
   /** Freno del suelo suelto a una piedra que cae (1/s); 0 si no hay. */
   screeAt?(x: number, z: number): number;
+  /** Cuánta nieve hay (0..1), para la malla. */
+  snowAt?(x: number, z: number, slopeDeg: number): number;
   /** Color base del suelo (lineal), para la malla. */
   colorAt(x: number, z: number, slopeDeg: number, out: [number, number, number]): void;
   obstacles: Obstacle[];
   /** Piedritas en un rectángulo (deterministas). */
   pebblesIn(x0: number, z0: number, x1: number, z1: number): Pebble[];
+  /** Cascotes fuera de la ruta (solo se ven, no chocan). */
+  stonesIn?(x0: number, z0: number, x1: number, z1: number): Pebble[];
+  /** Peñascos por la ladera (solo se ven). */
+  outcrops?: Outcrop[];
   start: { x: number; z: number; yaw: number };
   landings: Landing[];
   /** 0 en la base, 1 en la cima: para la hora del día. */

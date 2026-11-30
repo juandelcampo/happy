@@ -69,10 +69,10 @@ export function updateDerived(s: PlayerState, ph: Physics): void {
   s.rockSpeed = Math.hypot(v.x, v.y, v.z);
 }
 
-/** Fuerza máxima de una mano ahora (N): menos cansado y con mal pie. */
+/** Fuerza máxima de una mano ahora (N): con mal pie, y en las flojeras del cansancio. */
 export function handForceMax(s: PlayerState): number {
   const footing = SURFACE_FOOTING[s.surface as keyof typeof SURFACE_FOOTING] ?? 1;
-  return P.handForce * (1 - 0.25 * s.fatigue) * footing;
+  return P.handForce * footing * (1 - P.fatigueWeakness * s.weak);
 }
 
 /**
@@ -110,7 +110,6 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.phase = 'engaging';
   s.engageT = 0;
   s.holdT = 0;
-  s.giveT = 0;
   s.freeLook = false;
   events.push({ type: 'engage' });
 }
@@ -179,7 +178,6 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
   s.pushing = s.pushL = s.pushR = false;
   letGo(s);
   s.holdT = 0;
-  s.giveT = 0;
   s.anchored = false;
   s.freeLook = false;
   s.running = 0;
@@ -208,12 +206,12 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
     s.phase = 'walking';
     s.pushing = s.pushL = s.pushR = false;
     letGo(s);
-    if (!s.onLanding) s.holdT = P.holdSeconds;
+    if (!s.onLanding) s.holdT = 5;
     events.push({ type: 'release' });
     return;
   }
 
-  // Cansancio máximo: las manos ceden
+  // Agotado: no puede empujar hasta recuperarse, pero las manos sostienen.
   if (!s.exhausted && s.fatigue >= 1) {
     s.exhausted = true;
     events.push({ type: 'exhausted' });
@@ -251,6 +249,13 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   // Cuánto se está haciendo de fuerza (para el cuerpo, la cámara y el sonido).
   const strainNow = (s.forceL + s.forceR) / (2 * Math.max(1, handForceMax(s)));
   s.strain += (Math.min(1.5, strainNow) - s.strain) * (1 - Math.exp(-dt * 6));
+  s.power += (s.powerNow - s.power) * (1 - Math.exp(-dt * 3));
+  // Qué tan duro se trabaja: la fuerza (contra algo trabado no hay
+  // movimiento, pero cansa) o la potencia, la que sea mayor. La potencia se
+  // compara con la máxima del músculo (curva de Hill: a ~1/3 de su
+  // velocidad máxima da ~0,115 × fuerza × velocidad máximas por mano).
+  const maxPower = 2 * 0.115 * handForceMax(s) * P.handMaxSpeed;
+  s.effort = clamp(Math.max(s.strain, s.power / Math.max(1, maxPower)), 0, 1);
 
   // Sin empujar, las manos sostienen. Si queda trabada (una piedrita
   // cuesta abajo, o quieta en una pendiente que lo permite), descansan.
@@ -264,12 +269,10 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
       s.anchored = g.deg < P.anchorMaxDeg && pebbleToWedge(t0.x, t0.z, g.downX, g.downZ, minR) !== null;
     }
     s.holdT += dt;
-    s.giveT = s.exhausted && !s.anchored ? s.giveT + dt : Math.max(0, s.giveT - dt * 2);
   } else {
     s.anchored = false;
     if (s.pushing) s.holdT = 0;
     else s.holdT = Math.max(0, s.holdT - dt * 2);
-    s.giveT = Math.max(0, s.giveT - dt * 2);
   }
 
   // Perderla: se vino encima más rápido de lo que se puede aguantar, o se
@@ -279,7 +282,7 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const gapNow = (t.x - s.pos.x) * bx + (t.z - s.pos.z) * bz;
   const tooFar = gapNow > rockBackExtent(ph, bx, bz) + P.contactGap + 0.9;
   if (s.rockSpeedAlong < -P.escapeSpeed || tooFar) {
-    const cause = tooFar ? 'tooFar' : s.exhausted ? 'exhausted' : s.pushing ? 'jolt' : 'released';
+    const cause = tooFar ? 'tooFar' : s.pushing ? 'jolt' : 'released';
     escape(s, events, cause);
     return;
   }
@@ -344,7 +347,6 @@ function escape(s: PlayerState, events: SimEvent[], cause: EscapeCause): void {
   s.slipT = 0;
   s.shake = 1;
   s.holdT = 0;
-  s.giveT = 0;
   s.freeLook = false;
   s.fatigue = Math.min(1, s.fatigue + 0.08);
   events.push({ type: 'escape', cause });
@@ -509,7 +511,7 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
 
   const holding = s.phase === 'contact' || s.phase === 'engaging';
   ph.terrain.setFriction(SURFACE_FRICTION[surfaceAt(t.x, t.z)]);
-  const unheld = !holding || (!s.pushing && !s.anchored && s.giveT >= P.holdSeconds);
+  const unheld = !holding;
   // Solo una piedra que ya rueda cuesta abajo pierde agarre y se acelera:
   // quieta, puede quedar anclada en una piedrita o en una cara plana.
   const vDown = v.x * ground.downX + v.z * ground.downZ;
@@ -518,10 +520,9 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   ph.rockCollider.setFriction(loose ? P.looseFriction : P.rockFriction);
 
   s.forceL = s.forceR = 0;
+  s.powerNow = 0;
   if (holding && !s.anchored) {
     const fMax = handForceMax(s);
-    // Agotado y sin empujar, las manos ceden de a poco.
-    const give = s.exhausted && !s.pushing ? clamp(1 - s.giveT / P.holdSeconds, 0, 1) : 1;
     const p: V3 = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < 2; i++) {
       const g = s.grips[i];
@@ -540,12 +541,13 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       } else {
         // Sostener: lo justo para frenarla, hasta lo que dé el brazo.
         const need = 0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp));
-        F = Math.min(need, fMax * hill(vp)) * give;
+        F = Math.min(need, fMax * hill(vp));
       }
       if (F <= 0) continue;
       rock.applyImpulseAtPoint({ x: dx * F * dt, y: dy * F * dt, z: dz * F * dt }, p, true);
       if (i === 0) s.forceL = F;
       else s.forceR = F;
+      s.powerNow += F * Math.max(0, vp);
     }
   }
 

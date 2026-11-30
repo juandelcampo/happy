@@ -18,12 +18,12 @@ export interface DebugHooks {
   setRenderScale: (s: number) => void;
   fps: () => number;
   elbows: () => number[];
+  lookNow?: () => void;
 }
 
 const STORAGE_KEY = 'happy.debug.params';
 
 const ESCAPE_NAMES: Record<string, string> = {
-  exhausted: 'cansancio al máximo',
   jolt: 'te ganó: rodó para atrás mientras empujabas',
   tooFar: 'se separó de vos',
   released: 'soltaste en pendiente',
@@ -70,7 +70,6 @@ export class DebugPanel {
 
     const rel = g.addFolder('Soltar');
     rel.add(P, 'landingDeg', 0, 10, 0.5).name('rellano bajo (°)');
-    rel.add(P, 'holdSeconds', 0.5, 12, 0.1).name('agotado: sostén (s)');
     rel.add(P, 'holdDamping', 0, 10, 0.1).name('freno al soltar');
     rel.add(P, 'anchorMaxDeg', 0, 35, 0.5).name('anclaje hasta (°)');
     rel.add(P, 'creepMinSpeed', 0, 1, 0.01).name('rueda desde (m/s)');
@@ -85,13 +84,41 @@ export class DebugPanel {
       set v(x: number) { (P as unknown as Record<string, number>)[k] = x / 60; },
     });
     fat.add(P, 'fatigueEnabled').name('activado');
-    fat.add(perMin('fatigueFlat'), 'v', 0, 0.5, 0.005).name('subida plano /min');
-    fat.add(perMin('fatigueSteep'), 'v', 0, 3, 0.01).name('subida empinado /min');
-    fat.add(perMin('recoverRest'), 'v', 0, 5, 0.05).name('recup. rellano /min');
-    fat.add(perMin('recoverWalk'), 'v', 0, 3, 0.05).name('recup. caminando /min');
+    fat.add(P, 'aerobic', 0, 1, 0.01).name('sin cansarse hasta (× fuerza)');
+    fat.add(P, 'fatigueSeconds', 10, 600, 1).name('a fondo: agotado en (s)');
+    fat.add(P, 'recoverPushSeconds', 10, 600, 1).name('recup. empujando liviano (s)');
+    fat.add(P, 'recoverHoldSeconds', 5, 300, 1).name('recup. sosteniendo (s)');
+    fat.add(P, 'recoverRestSeconds', 5, 120, 1).name('recup. quieto / caminando (s)');
+    fat.add(P, 'exhaustedUntil', 0, 0.95, 0.01).name('agotado: vuelve a empujar bajo');
     fat.add(perMin('runFatigue'), 'v', 0, 3, 0.05).name('subida corriendo /min');
-    fat.add(P, 'fatigueHoldMul', 0, 1.5, 0.05).name('× sostener');
-    fat.add(P, 'strainFatigue', 0, 5, 0.1).name('× empujando con toda la fuerza');
+    fat.add(P, 'fatigueWeakness', 0, 0.9, 0.01).name('flojeras: cae la fuerza ×');
+    fat.add(P, 'fatigueTremor', 0, 3, 0.05).name('temblor ×');
+    fat.add(P, 'heartRest', 30, 120, 1).name('latidos descansado');
+    fat.add(P, 'heartMax', 80, 220, 1).name('latidos agotado');
+
+    const wear = g.addFolder('Manos (tierra y heridas)');
+    const setWear = (d: number, w: number) => {
+      const s = hooks.state();
+      s.dirt = [d, d];
+      s.wound = [w, w];
+      s.scar = [w * P.woundScar, w * P.woundScar];
+    };
+    wear.add({ go: () => setWear(0, 0) }, 'go').name('Limpias');
+    wear.add({ go: () => setWear(0.6, 0.3) }, 'go').name('A media subida');
+    wear.add({ go: () => setWear(1, 0.8) }, 'go').name('Destrozadas');
+    if (hooks.lookNow) wear.add({ go: () => hooks.lookNow!() }, 'go').name('Mirarse las palmas ahora');
+    wear.add(P, 'lookAfter', 1, 60, 0.5).name('mirarse tras (s quieto)');
+    wear.add(P, 'lookSeconds', 1, 20, 0.5).name('mirarse durante (s)');
+    wear.add(P, 'lookCooldown', 0, 600, 5).name('volver a mirarse tras (s)');
+    wear.add(P, 'skinPale', 0, 1, 0.01).name('piel pálida');
+    wear.add(P, 'dirtBase', 0, 1, 0.01).name('tierra de arranque');
+    wear.add(P, 'dirtSeconds', 10, 600, 1).name('sucias en (s apoyadas)');
+    wear.add(P, 'woundFrom', 0, 0.95, 0.01).name('lastima desde (× fuerza)');
+    wear.add(P, 'woundSeconds', 20, 1200, 1).name('a fondo: destrozadas en (s)');
+    wear.add(P, 'regripScrape', 0, 0.05, 0.001).name('raspón al reacomodar');
+    wear.add(P, 'catchScrape', 0, 0.3, 0.005).name('raspón al atajar');
+    wear.add(P, 'woundScar', 0, 1, 0.01).name('queda de la peor');
+    wear.add(P, 'healSeconds', 10, 1200, 1).name('cierra en (s lejos)');
 
     const cam = g.addFolder('Cuerpo y cámara');
     cam.add(P, 'mouseSens', 0.0005, 0.006, 0.0001).name('sensibilidad');
@@ -147,9 +174,11 @@ export class DebugPanel {
       `velocidad   ${s.rockSpeedAlong.toFixed(2)} m/s\n` +
       `manos       izq ${(s.forceL / 1000).toFixed(1)} kN${s.pushL ? ' (empuja)' : ''}  der ${(s.forceR / 1000).toFixed(1)} kN${s.pushR ? ' (empuja)' : ''}\n` +
       `codos       izq ${this.hooks.elbows()[0].toFixed(0)}°  der ${this.hooks.elbows()[1].toFixed(0)}°  (180° = estirado)\n` +
-      `fuerza      ${bar(Math.min(1, s.strain))} ${(s.strain * 100).toFixed(0)}% de la máxima\n` +
-      (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}\n` : '') +
-      `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}${s.giveT > 0 ? ` · cediendo ${s.giveT.toFixed(1)} s` : ''}\n` +
+      `fuerza      ${bar(Math.min(1, s.strain))} ${(s.strain * 100).toFixed(0)}% de la máxima · ${(s.power / 1000).toFixed(1)} kW\n` +
+      `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > P.aerobic ? ' · cansa' : ''}\n` +
+      (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm\n` : '') +
+      `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')}\n` +
+      `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
       `correa      ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +

@@ -78,6 +78,24 @@ Los brazos que se ven están en esos mismos puntos.
 - Brazos: ["Rigged Arms"](https://sketchfab.com/3d-models/rigged-arms-76f4c7ae0b3e4cf9a57613ab991fad06)
   de mrgyarmati, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Se usa el esqueleto original; la pose se calcula en `src/player/armRig.ts`.
+- Árboles muertos: ["Dead-tree-004"](https://sketchfab.com/3d-models/dead-tree-004-fdeabba6b92b4cb4a16da16088071d26),
+  ["Dead-tree-005"](https://sketchfab.com/3d-models/dead-tree-005-168fd43e945b4e5187df2b1d5ab913a3),
+  ["Dead-tree-009"](https://sketchfab.com/3d-models/dead-tree-009-4b735a5eece24deb8e2ab129405a82a4) y
+  ["Dead-tree-010"](https://sketchfab.com/3d-models/dead-tree-010-fae93a1ce3014611bfeffea4d9c9ccf2)
+  de [waffen2009](https://sketchfab.com/waffen2009), licencia
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Texturas reducidas a 512 px.
+- Lajas y rocas de la ruta: ["Block Sand Rock"](https://sketchfab.com/3d-models/block-sand-rock-21cd6b9b860d4b45940522823cea379e)
+  de [bilgehan.korkmaz](https://sketchfab.com/bilgehan.korkmaz), licencia
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Texturas reducidas a 512 px.
+- Suelo: ["Rocky Trail 02"](https://polyhaven.com/a/rocky_trail_02) de Amal Kumar y
+  ["Snow 02"](https://polyhaven.com/a/snow_02) de Rob Tuytel, en Poly Haven, CC0.
+
+Los originales descargados quedan en `assets-src/` (fuera de git). Las
+texturas de los GLB de `public/models/` están reencodadas en JPEG para que
+pesen menos; la geometría es la original.
+- Quejidos de esfuerzo (`public/audio/grunt1.ogg`, `grunt2.ogg`): recortes de
+  ["Grunting effort pushing something"](https://freesound.org/people/DeqstersLab/sounds/680135/)
+  de [DeqstersLab](https://freesound.org/people/DeqstersLab/), en Freesound, CC0.
 - Piedra: ["Realistic boulder"](https://sketchfab.com/3d-models/realistic-boulder-620936a382274ab5bc108e1a64e17adc)
   de Luke.G, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Escalada a ~1,6 m y con los ejes algo emparejados para que ruede (`tools/rock-model.mjs`).

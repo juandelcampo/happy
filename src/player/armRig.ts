@@ -123,6 +123,7 @@ export class ArmRig {
         mat.roughness = 0.8;
         mat.metalness = 0;
         this.materials.push(mat);
+        this.addWear(mat, mesh);
       }
       // El modelo trae lámpara y cámara de la escena original.
       if ((o as THREE.Light).isLight || (o as THREE.Camera).isCamera) o.visible = false;
@@ -193,6 +194,189 @@ export class ArmRig {
     _nd.copy(t.facing).normalize();
     _nd.addScaledVector(_fd, -_nd.dot(_fd)).normalize();
     return out.copy(t.palm).addScaledVector(_fd, -WRIST_TO_PALM).addScaledVector(_nd, -PALM_THICKNESS);
+  }
+
+  /** Tierra y heridas de cada mano (0..1; [izquierda, derecha]). */
+  setWear(dirt: readonly number[], wound: readonly number[], pale: number): void {
+    this.wear.uPale.value = pale;
+    this.wear.uDirt.value.set(dirt[0], dirt[1]);
+    this.wear.uWound.value.set(wound[0], wound[1]);
+  }
+
+  /**
+   * La piel se ensucia y se lastima sin texturas nuevas: cada hueso dice de
+   * qué zona es (mano, punta de los dedos, lado) y el shader mezcla, con
+   * ruido fijo sobre la piel en reposo, tierra y sangre a medida que suben.
+   * La tierra empieza en las manos y sube por el antebrazo; las heridas,
+   * en nudillos y yemas, y solo en las manos.
+   */
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 } };
+
+  private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
+    const bones = mesh.skeleton.bones;
+    this.addPalm(mesh);
+    const region = bones.map((b) => {
+      const n = b.name.replace(/_\d+$/, '');
+      const side = /_r(_end)?$/.test(n) ? 1 : 0;
+      const finger = /^(thumb|index|middle|ring|pinky)_/.test(n);
+      const knuckle = finger && /_01_/.test(n);
+      const hand = n.startsWith('hand_') || finger ? 1 : 0;
+      const tip = finger ? (knuckle ? 0.55 : 1) : 0;
+      return new THREE.Vector3(hand, tip, side);
+    });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region } });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+uniform vec3 uBoneRegion[${region.length}];
+attribute float aPalm;
+attribute vec2 aNail;
+varying vec3 vRegion;
+varying vec3 vRest;
+varying float vPalm;
+varying vec2 vNail;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vRest = position;
+vPalm = aPalm;
+vNail = aNail;
+vRegion = uBoneRegion[int(skinIndex.x)] * skinWeight.x + uBoneRegion[int(skinIndex.y)] * skinWeight.y
+        + uBoneRegion[int(skinIndex.z)] * skinWeight.z + uBoneRegion[int(skinIndex.w)] * skinWeight.w;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform vec2 uDirt;
+uniform vec2 uWound;
+uniform float uPale;
+varying float vPalm;
+varying vec2 vNail;
+varying vec3 vRegion;
+varying vec3 vRest;
+float wHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wNoise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wHash(i), wHash(i + vec3(1,0,0)), f.x), mix(wHash(i + vec3(0,1,0)), wHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(wHash(i + vec3(0,0,1)), wHash(i + vec3(1,0,1)), f.x), mix(wHash(i + vec3(0,1,1)), wHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+// Piel: más pálida (menos saturada y un poco más clara, apenas fría).
+float wLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+diffuseColor.rgb = mix(diffuseColor.rgb, wLum * vec3(1.1, 1.04, 1.02), uPale);
+// La malla viene ×100: q queda en unidades de ~1,3 mm. Manchas de tierra de
+// 2-3 cm, heridas más finas.
+vec3 q = vRest * 100.0;
+float wHand = vRegion.x;
+float wSide = clamp(vRegion.z, 0.0, 1.0);
+float wDirt = mix(uDirt.x, uDirt.y, wSide);
+float wWound = mix(uWound.x, uWound.y, wSide);
+float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0.15;
+// La palma es la que toca la piedra; el reverso se ensucia como el brazo.
+float dReach = wDirt * mix(0.5, 1.2, wHand * vPalm);
+float dMask = smoothstep(1.0 - dReach - 0.1, 1.0 - dReach + 0.4, dn);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.42, 0.34), dMask * 0.85);
+// Mugre bajo las uñas: una medialuna oscura en el borde libre, despareja.
+float gn = wNoise(q * vec3(0.9, 0.9, 0.9) + 3.1);
+// vNail.x: de la articulación (0) a la punta (1); vNail.y: del lado de la uña.
+float band = smoothstep(0.80, 0.84, vNail.x) * (1.0 - smoothstep(0.93, 0.96, vNail.x)) * clamp(vNail.y, 0.0, 1.0);
+float grime = band * smoothstep(0.6 - 0.55 * wDirt, 0.75 - 0.45 * wDirt, gn) * (0.55 + 0.45 * wDirt);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.032, 0.022), clamp(grime, 0.0, 0.9));
+float bn = wNoise(q * 0.12 + 7.3) * 0.6 + wNoise(q * 0.45) * 0.4;
+float bReach = wWound * wHand * mix(0.25, 0.7, clamp(vRegion.y, 0.0, 1.0));
+float wWet = smoothstep(1.0 - bReach, 1.0 - bReach + 0.06, bn);
+float wDried = smoothstep(1.0 - bReach * 1.5, 1.0 - bReach * 1.5 + 0.12, bn) * (1.0 - wWet);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014), wDried * 0.7);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.006, 0.006), wWet);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
+    };
+    mat.customProgramCacheKey = () => 'arm-wear';
+    mat.needsUpdate = true;
+  }
+
+  /**
+   * Cuánto mira cada vértice hacia el lado de la palma (0..1), en la pose de
+   * reposo: la normal contra la dirección de la palma de su mano, que sale de
+   * los mismos huesos con que solveArm la orienta.
+   */
+  private addPalm(mesh: THREE.SkinnedMesh): void {
+    const g = mesh.geometry;
+    const { bones, boneInverses } = mesh.skeleton;
+    const at = (name: string) => {
+      const i = bones.findIndex((b) => b.name.replace(/_\d+$/, '') === name);
+      return new THREE.Vector3().setFromMatrixPosition(boneInverses[i].clone().invert());
+    };
+    const palmDir = ['l', 'r'].map((s, k) => {
+      const hand = at(`hand_${s}`);
+      const f = at(`middle_01_${s}`).sub(hand).normalize();
+      const x = at(`index_01_${s}`).sub(at(`pinky_01_${s}`));
+      x.addScaledVector(f, -x.dot(f)).normalize();
+      return new THREE.Vector3().crossVectors(x, f).multiplyScalar(k === 0 ? -1 : 1).normalize();
+    });
+    const sideOf = bones.map((b) => (/_r(_end)?$/.test(b.name.replace(/_\d+$/, '')) ? 1 : 0));
+    const nrm = g.getAttribute('normal');
+    const si = g.getAttribute('skinIndex');
+    const sw = g.getAttribute('skinWeight');
+    const nm = new THREE.Matrix3().getNormalMatrix(mesh.bindMatrix);
+    const palm = new Float32Array(nrm.count);
+    const n = new THREE.Vector3();
+
+    // Uñas: la falange distal de cada dedo, de la articulación a la punta, y
+    // hacia qué lado queda la uña (el dorso del dedo; en el pulgar, el lado
+    // opuesto al índice, que es hacia donde mira su yema). Los huesos "_end"
+    // no traen pose de reposo: la dirección sale de la falange anterior y el
+    // largo, del vértice más lejano.
+    const boneId = (nm: string) => bones.findIndex((b) => b.name.replace(/_\d+$/, '') === nm);
+    const nails = ['l', 'r'].flatMap((s) =>
+      ['index', 'middle', 'ring', 'pinky', 'thumb'].map((f) => {
+        const joint = at(`${f}_03_${s}`);
+        const dir = joint.clone().sub(at(`${f}_02_${s}`)).normalize();
+        const ids = [boneId(`${f}_03_${s}`), boneId(`${f}_03_${s}_end`)];
+        return { f, s, joint, dir, len: 0, back: new THREE.Vector3(), ids };
+      }),
+    );
+    const pos = g.getAttribute('position');
+    const p = new THREE.Vector3();
+    const owner = new Int8Array(nrm.count).fill(-1);
+    for (let v = 0; v < nrm.count; v++) {
+      let best = -1;
+      let bw = 0;
+      for (let k = 0; k < nails.length; k++) {
+        let w = 0;
+        for (let c = 0; c < 4; c++) if (nails[k].ids.includes(si.getComponent(v, c))) w += sw.getComponent(v, c);
+        if (w > bw) { bw = w; best = k; }
+      }
+      if (bw < 0.5) continue;
+      owner[v] = best;
+      const nl = nails[best];
+      nl.len = Math.max(nl.len, p.fromBufferAttribute(pos, v).applyMatrix4(mesh.bindMatrix).sub(nl.joint).dot(nl.dir));
+    }
+    for (const nl of nails) {
+      const k = nl.s === 'l' ? 0 : 1;
+      const tipOf = (f: string) => { const o = nails.find((x) => x.f === f && x.s === nl.s)!; return o.joint.clone().addScaledVector(o.dir, o.len); };
+      const pad = nl.f === 'thumb' ? tipOf('index').sub(tipOf('thumb')) : palmDir[k].clone();
+      nl.back.copy(pad).addScaledVector(nl.dir, -pad.dot(nl.dir)).normalize().negate();
+    }
+    const nail = new Float32Array(nrm.count * 2).fill(-1); // (t a lo largo de la falange, lado de la uña)
+    const r = new THREE.Vector3();
+
+    for (let v = 0; v < nrm.count; v++) {
+      let side = 0;
+      for (let c = 0; c < 4; c++) side += sideOf[si.getComponent(v, c)] * sw.getComponent(v, c);
+      n.fromBufferAttribute(nrm, v).applyMatrix3(nm).normalize();
+      const d = n.dot(side > 0.5 ? palmDir[1] : palmDir[0]);
+      palm[v] = THREE.MathUtils.smoothstep(d, -0.15, 0.45);
+
+      const best = owner[v];
+      if (best < 0) continue;
+      const nl = nails[best];
+      p.fromBufferAttribute(pos, v).applyMatrix4(mesh.bindMatrix).sub(nl.joint);
+      const t = p.dot(nl.dir) / nl.len; // 0 en la articulación, 1 en la punta
+      r.copy(p).addScaledVector(nl.dir, -p.dot(nl.dir)).normalize();
+      // Del lado de la uña, por posición y por normal. La franja la recorta
+      // el shader, que así queda nítida aunque la malla sea gruesa.
+      nail[v * 2] = t;
+      nail[v * 2 + 1] = THREE.MathUtils.smoothstep(r.dot(nl.back), 0.3, 0.7) * THREE.MathUtils.smoothstep(n.dot(nl.back), -0.1, 0.4);
+    }
+    g.setAttribute('aPalm', new THREE.BufferAttribute(palm, 1));
+    g.setAttribute('aNail', new THREE.BufferAttribute(nail, 2));
   }
 
   setTint(r: number, g: number, b: number): void {

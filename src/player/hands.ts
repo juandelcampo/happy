@@ -25,6 +25,7 @@ interface Hand {
   touching: boolean; // apoyada sobre la piedra este cuadro
   contact: number; // 0..1, suavizado: cuánto se acuestan los dedos sobre la piedra
   press: number; // 0..1, suavizado: fuerza de esa mano
+  shake: number; // cuánto tiembla esa mano ahora
   bend: number; // curvatura de la piedra bajo los dedos (1/m), suavizada
   /** Normal de la superficie donde apoya, en espacio de cámara (suavizada). */
   normal: THREE.Vector3;
@@ -37,6 +38,19 @@ export class Hands {
   private hands: Hand[] = [];
   private ray = new THREE.Raycaster();
   private open = 0; // 0 apoyadas, 1 abiertas de golpe
+  /** Cuánto baja la vista para mirarse las palmas (rad); lo aplica la cámara. */
+  dip = 0;
+  /** Segundos sin tocar nada (lo lleva main.ts). */
+  idle = 0;
+  private lookOn = false;
+  private lookForce = false;
+  private lookT = 0;
+  private lookDur = 0;
+  private lookCool = 20; // al empezar, no enseguida
+  private lookAmt = [0, 0];
+  private lookP = new THREE.Vector3();
+  private lookF = new THREE.Vector3();
+  private lookN = new THREE.Vector3();
   /** Cuánto se adelanta el cuerpo hacia la piedra (m); lo aplica la cámara. */
   lean = 0;
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
@@ -107,7 +121,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, bend: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
   }
 
   /**
@@ -135,15 +149,91 @@ export class Hands {
    * Coloca las manos en espacio de cámara. `rock` es la malla de la piedra,
    * para apoyar las palmas sobre su superficie.
    */
+  /**
+   * Mirarse las palmas: un rato sin tocar nada, con la piedra quieta (en un
+   * rellano, calzada o lejos de ella), las manos suben a la cara, primero
+   * una y después la otra. Cualquier tecla o el mouse lo corta. No vuelve a
+   * pasar hasta un buen rato después.
+   */
+  private updateLook(s: PlayerState, dt: number): number {
+    const still = s.rockSpeed < 0.05 && !s.pushing && !s.freeLook;
+    const quiet = this.lookForce || (still && (s.phase === 'walking' || (s.phase === 'contact' && (s.onLanding || s.anchored))));
+    const idle = this.lookForce ? Infinity : this.idle;
+    this.lookCool -= dt;
+    if (!this.lookOn && quiet && idle > P.lookAfter && this.lookCool <= 0) {
+      this.lookOn = true;
+      this.lookT = 0;
+      // Cuanto peor están, más se las queda mirando.
+      this.lookDur = P.lookSeconds * (0.7 + 1.3 * Math.max(s.wound[0], s.wound[1]));
+    }
+    if (this.lookOn) {
+      this.lookT += dt;
+      if (this.lookT > this.lookDur || idle < P.lookAfter || !quiet || (this.lookForce && this.idle < 0.05 && this.lookT > 0.5)) {
+        this.lookOn = false;
+        this.lookForce = false;
+        this.lookCool = P.lookCooldown;
+      }
+    }
+    let most = 0;
+    for (let i = 0; i < 2; i++) {
+      // La izquierda primero; la derecha llega un poco después y se va antes.
+      const lag = i * 0.9;
+      const want = this.lookOn && this.lookT > lag && this.lookT < this.lookDur - lag * 0.5 ? 1 : 0;
+      const rate = want ? 1.1 : this.idle < 0.1 ? 6 : 1.6;
+      this.lookAmt[i] += (want - this.lookAmt[i]) * (1 - Math.exp(-dt * rate));
+      most = Math.max(most, this.lookAmt[i]);
+    }
+    return most;
+  }
+
+  /** Para depurar: mirarse las palmas ya, sin esperar nada (lo corta cualquier input). */
+  lookNow(): void {
+    this.lookCool = 0;
+    this.lookForce = true;
+  }
+
+  /** Para depurar. */
+  lookInfo() {
+    return { on: this.lookOn, t: this.lookT, dur: this.lookDur, cool: this.lookCool, idle: this.idle, amt: this.lookAmt.slice(), dip: this.dip, rig: !!this.rig };
+  }
+
+  /** Lleva el objetivo de la mano `i` hacia la pose de mirarse la palma. */
+  private lookPose(t: HandTarget, i: number, side: number, q: THREE.Quaternion, time: number): void {
+    const a = smoothstep(0, 1, this.lookAmt[i]);
+    if (a <= 0.001) return;
+    // Palma delante de la cara, abajo; un vaivén lento como quien la da vuelta.
+    const sway = Math.sin(time * 0.5 + i * 2.1);
+    // A una distancia que el brazo alcanza doblado (si no, el IK la deja corta y abajo).
+    this.lookP.set(side * (0.075 - 0.015 * sway), -0.12 + 0.01 * sway, -0.23);
+    this.group.localToWorld(this.tmpW.copy(this.lookP));
+    t.palm.lerp(this.tmpW, a);
+    // La palma mira a los ojos; los dedos, arriba y un poco afuera.
+    this.lookN.copy(this.lookP).negate().normalize();
+    this.lookF.set(side * (0.35 + 0.25 * sway), 1, -0.3);
+    this.lookF.addScaledVector(this.lookN, -this.lookF.dot(this.lookN)).normalize();
+    t.facing.lerp(this.lookN.applyQuaternion(q), a).normalize();
+    t.fingers.lerp(this.lookF.applyQuaternion(q), a);
+    t.fingers.addScaledVector(t.facing, -t.fingers.dot(t.facing)).normalize();
+    t.pole.lerp(this.tmpN.set(side * 0.9, -1, 0.4).applyQuaternion(q), a);
+    // Flojos, y de vez en cuando los dedos se cierran un poco: ¿duele?
+    const flex = Math.pow(Math.max(0, Math.sin(time * 0.9 + i * 1.7)), 6) * 0.35;
+    t.curl = lerp(t.curl, 0.22 + flex, a);
+    t.contact *= 1 - a;
+    t.press *= 1 - a;
+  }
+
   update(cam: THREE.Camera, s: PlayerState, rock: THREE.Object3D, dt: number, time: number): void {
     const contact = s.phase === 'contact' || s.phase === 'engaging';
+    const looking = this.updateLook(s, dt);
+    this.dip = smoothstep(0, 1, looking) * 0.19;
     const targetOpen = s.phase === 'slipping' ? 1 : 0;
     this.open += (targetOpen - this.open) * (1 - Math.exp(-dt * (targetOpen ? 14 : 3)));
     const targetLow = contact && !s.freeLook ? 0 : s.phase === 'slipping' ? 0.2 : 1;
     this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? 2.5 : 4)));
 
     const tension = s.pushing ? 1 : 0.3;
-    const coldShake = smoothstep(0.7, 1, s.fatigue) * 0.004;
+    // Temblor del cansancio: crece con él y se dispara en las flojeras.
+    const tiredShake = (smoothstep(0.25, 1, s.fatigue) * 0.5 + s.weak) * P.fatigueTremor;
 
     this.group.position.copy(cam.position);
     this.group.quaternion.copy(cam.quaternion);
@@ -160,9 +250,14 @@ export class Hands {
       y -= this.lowered * 0.5; // bajadas fuera de cuadro al caminar
       // Temblor: cansancio general y, en cada brazo, empujar con toda su fuerza.
       const force = contact ? (h.side < 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce) : 0;
-      const armShake = smoothstep(0.8, 1.1, force) * 0.004;
-      const sx = Math.sin(time * 33 + h.side) * coldShake + Math.sin(time * 41 + h.side * 2) * armShake;
-      const sy = Math.sin(time * 27 - h.side) * coldShake + Math.sin(time * 37 - h.side) * armShake;
+      // Temblor de cada mano: el de un músculo cansado o al límite, de 8 a
+      // 12 temblores por segundo, irregular y distinto en cada mano.
+      const shake = (tiredShake + smoothstep(0.8, 1.1, force) * 0.4) * (contact ? 1 : 0.4);
+      h.shake = shake;
+      const ph = h.side * 1.7;
+      const amp = shake * 0.005;
+      const sx = (Math.sin(time * 61 + ph) + 0.6 * Math.sin(time * 83 + ph * 2.3) + 0.4 * Math.sin(time * 9.3 + ph)) * amp;
+      const sy = (Math.sin(time * 57 - ph) + 0.6 * Math.sin(time * 77 + ph * 1.1) + 0.4 * Math.sin(time * 7.1 - ph)) * amp;
 
       // Sobre la piedra, la mano está donde la física la tiene agarrada (y
       // ahí empuja): acompaña a la piedra cuando rueda. Reacomodándose, va
@@ -257,10 +352,12 @@ export class Hands {
         t.contact = h.contact;
         const handForce = (i === 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce);
         h.press += (clamp(handForce, 0, 1) - h.press) * (1 - Math.exp(-dt * 8));
-        t.press = h.press;
+        // Los dedos tiemblan también: la presión salta de a poco.
+        t.press = clamp(h.press + h.shake * 0.25 * Math.sin(time * 71 + h.side * 3) * Math.sin(time * 13.7 + h.side), 0, 1);
         // El codo, abajo y hacia afuera.
         t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
         t.curl = h.touching ? curl : Math.max(curl, 0.35);
+        this.lookPose(t, i, h.side, q, time);
       }
       // Codos: el cuerpo se mete o se aleja para que el brazo quede doblado
       // lo justo (el resto lo hace la piedra, que se lleva las manos al
@@ -269,12 +366,15 @@ export class Hands {
       const pushing = contact && s.pushing ? 1 : 0;
       const load = pushing * smoothstep(0.4, 1, s.strain) * (1 - clamp(s.rockSpeed / 0.25, 0, 1));
       const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load;
-      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.22) : 0;
+      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.22) * (1 - looking) : 0;
       this.lean += (want - this.lean) * (1 - Math.exp(-dt * 6));
       this.rig.solve(this.targets);
       this.elbows = this.rig.elbowDeg();
       this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
+      // Ya arranca con algo de tierra: no es la primera vez que sube.
+      const dirt = s.dirt.map((d) => P.dirtBase + (1 - P.dirtBase) * d);
+      this.rig.setWear(dirt, s.wound, P.skinPale);
     }
-    this.group.visible = this.lowered < 0.98;
+    this.group.visible = this.lowered < 0.98 || (this.rig !== null && looking > 0.01);
   }
 }

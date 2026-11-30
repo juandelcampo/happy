@@ -19,7 +19,7 @@ export interface Intent {
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'jolt' | 'tooFar' | 'exhausted' | 'released';
+export type EscapeCause = 'jolt' | 'tooFar' | 'released';
 
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
@@ -28,7 +28,7 @@ export type SimEvent =
   | { type: 'exhausted' }
   | { type: 'catch'; strength: number }
   | { type: 'knocked' }
-  | { type: 'step'; surface: string; pushing: boolean };
+  | { type: 'step'; surface: string; pushing: boolean; running: number };
 
 type V3 = { x: number; y: number; z: number };
 
@@ -75,10 +75,16 @@ export interface PlayerState {
   forceL: number; // N que hace cada mano ahora (empujando o sosteniendo)
   forceR: number;
   strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
+  power: number; // W que hacen las manos sobre la piedra (suavizado)
+  powerNow: number; // ... en el último paso de física
+  effort: number; // 0..1: qué tan duro se trabaja (fuerza contra algo trabado, o potencia)
   fatigue: number; // 0..1
   exhausted: boolean;
   holdT: number; // segundos desde que se dejó de empujar en pendiente
-  giveT: number; // agotado y sosteniendo: segundos hasta que ceden las manos
+  weak: number; // 0..1: flojera de este momento (cansado, la fuerza cae a ratos)
+  bodyClock: number; // s, para las flojeras
+  heartRate: number; // latidos por minuto (suavizado)
+  heartPhase: number; // 0..1 dentro del latido actual
   lastEscape: EscapeCause | null; // para el panel de depuración
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
@@ -89,6 +95,10 @@ export interface PlayerState {
   eye: number; // altura de ojos actual (se inclina al empujar)
   running: number; // 0..1, suavizado
   leash: number; // 0..1, intensidad de la correa (la calcula leash.ts)
+  dirt: [number, number]; // 0..1 por mano: tierra (wear.ts)
+  wound: [number, number]; // 0..1 por mano: heridas abiertas
+  scar: [number, number]; // por debajo de esto ya no cierran
+  wasPlanted: [boolean, boolean];
 
   // Derivados por cuadro (para cámara, audio, manos y depuración)
   slopeDeg: number;
@@ -116,10 +126,16 @@ export function createPlayerState(): PlayerState {
     forceL: 0,
     forceR: 0,
     strain: 0,
+    power: 0,
+    powerNow: 0,
+    effort: 0,
     fatigue: 0,
     exhausted: false,
     holdT: 0,
-    giveT: 0,
+    weak: 0,
+    bodyClock: 0,
+    heartRate: 60,
+    heartPhase: 0,
     anchored: false,
     lastEscape: null,
     engageT: 0,
@@ -130,6 +146,10 @@ export function createPlayerState(): PlayerState {
     eye: 1.42,
     running: 0,
     leash: 0,
+    dirt: [0, 0],
+    wound: [0, 0],
+    scar: [0, 0],
+    wasPlanted: [false, false],
     slopeDeg: 0,
     onLanding: true,
     surface: 'landing',

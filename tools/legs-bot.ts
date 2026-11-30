@@ -33,6 +33,7 @@ for (let g = from; g < to; g++) {
   placeAtRock(s, ph);
   const goalIdx = nearest(b.x, b.z);
   let ri = nearest(a.x, a.z);
+  let exhaustions = 0, exhaustedTime = 0;
   let t = 0, acc = 0, escapes = 0, resting = false, aroundCd = 0, maxFall = 0;
   let walkTarget: { x: number; z: number } | null = null;
   const dt = 1 / 30;
@@ -80,6 +81,8 @@ for (let g = from; g < to; g++) {
     updatePatch(ph);
     acc += dt;
     while (acc >= PHYSICS_DT) { applyRockForces(s, ph); ph.world.step(); acc -= PHYSICS_DT; }
+    for (const e of ev) if (e.type === 'exhausted') exhaustions++;
+    if (s.exhausted) exhaustedTime += dt;
     for (const e of ev) if (e.type === 'escape') { escapes++; if (process.env.TRACE) console.log(`  ESCAPE causa=${e.cause} t=${t.toFixed(0)}s h=${r.y.toFixed(1)} pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} vel=${s.rockSpeedAlong.toFixed(2)} fase=${s.phase} rellano=${s.onLanding} · antes: ${before}`); }
     if (process.env.TRACE && Math.round(t / dt) % 300 === 0) {
       const led = T.obstacles.filter((o) => o.kind === 'ledge').map((o) => Math.hypot(o.x - r.x, o.z - r.z)).sort((x, y) => x - y)[0];
@@ -91,10 +94,10 @@ for (let g = from; g < to; g++) {
         touching.push(`${other === ph.terrain ? 'terreno' : ph.pebbles.includes(other) ? 'piedrita' : 'obstáculo'}(tipo ${sh}, y=${c.y.toFixed(2)})`);
       });
       console.log(`  toca: ${touching.join(', ') || 'nada'}  piedra y=${r.y.toFixed(2)} suelo=${T.heightAt(r.x, r.z).toFixed(2)}`);
-      console.log(`  ${t.toFixed(0)}s h=${r.y.toFixed(1)} ri=${ri}/${goalIdx} fase=${s.phase} empuja=${s.pushing} vel=${s.rockSpeedAlong.toFixed(2)} fuerza=${(s.strain*100).toFixed(0)}% pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} losa a ${led?.toFixed(1)} m roca a ${bo?.toFixed(1)} m desvío=${wrapAngle(want - s.bodyYaw).toFixed(2)}`);
+      console.log(`  ${t.toFixed(0)}s h=${r.y.toFixed(1)} ri=${ri}/${goalIdx} fase=${s.phase} empuja=${s.pushing} vel=${s.rockSpeedAlong.toFixed(2)} fuerza=${(s.strain*100).toFixed(0)}% esfuerzo=${(s.effort*100).toFixed(0)}% pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} losa a ${led?.toFixed(1)} m roca a ${bo?.toFixed(1)} m desvío=${wrapAngle(want - s.bodyYaw).toFixed(2)}`);
     }
   }
   const r = ph.rock.translation();
-  console.log(`${g === 0 ? 'base' : 'rellano ' + g} → ${g + 1 === goals.length - 1 ? 'cima' : 'rellano ' + (g + 1)}: ${ok ? 'llegó' : 'NO llegó'} en ${(t / 60).toFixed(1)} min · escapes ${escapes} · peor caída ${maxFall.toFixed(0)} m${ok ? '' : ` · quedó en h=${r.y.toFixed(0)} (meta ${heightOf(b)})`}`);
+  console.log(`${g === 0 ? 'base' : 'rellano ' + g} → ${g + 1 === goals.length - 1 ? 'cima' : 'rellano ' + (g + 1)}: ${ok ? 'llegó' : 'NO llegó'} en ${(t / 60).toFixed(1)} min · escapes ${escapes} · peor caída ${maxFall.toFixed(0)} m · agotado ${exhaustions} veces (${exhaustedTime.toFixed(0)} s) · cansancio al final ${s.fatigue.toFixed(2)}${ok ? '' : ` · quedó en h=${r.y.toFixed(0)} (meta ${heightOf(b)})`}`);
 }
 function heightOf(p: { x: number; z: number }) { return T.heightAt(p.x, p.z).toFixed(0); }

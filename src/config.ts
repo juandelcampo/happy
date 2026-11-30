@@ -27,11 +27,9 @@ export const P = {
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
-  strainFatigue: 1.5, // cansancio extra empujando con toda la fuerza (×)
 
   // Soltar
   landingDeg: 4, // por debajo de esto, rellano
-  holdSeconds: 5, // agotado y sin calzar: cuánto aguantan las manos antes de ceder
   holdDamping: 3, // sosteniendo: cuánto frenan las manos el retroceso (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
   creepMinSpeed: 0.15, // la tendencia a bajar solo actúa si ya rueda (m/s)
@@ -40,14 +38,33 @@ export const P = {
   looseFriction: 0.5, // agarre cuando nadie la sostiene en pendiente
   escapeSpeed: 1.1, // m/s cuesta abajo a partir de la cual la piedra se escapa
 
-  // Cansancio (por segundo)
-  fatigueEnabled: false, // apagado por ahora: confundía y hacía escapar la piedra
-  fatigueFlat: 1 / 600, // de 0 a agotado: 10 min empujando en plano
-  fatigueSteep: 1 / 300, // ... 5 min en la pendiente más fuerte
-  fatigueHoldMul: 0.4, // sostener sin empujar (y sin calzar) cansa esto × empujar
-  recoverRest: 1 / 35,
-  recoverWalk: 1 / 90,
-  exhaustedUntil: 0.8,
+  // Cansancio. Lo que cansa es la fuerza, no el tiempo. Agotado no se puede
+  // empujar, pero las manos siguen sosteniendo: la piedra no se suelta.
+  fatigueEnabled: true,
+  aerobic: 0.4, // fracción de la fuerza máxima que se aguanta sin cansarse
+  fatigueSeconds: 75, // s empujando a fondo hasta agotarse
+  recoverPushSeconds: 120, // s para recuperarse del todo empujando muy liviano
+  recoverHoldSeconds: 45, // ... sosteniendo en pendiente
+  recoverRestSeconds: 18, // ... con la piedra quieta en un rellano o calzada, o caminando
+  exhaustedUntil: 0.6, // agotado, se vuelve a poder empujar por debajo de esto
+  fatigueWeakness: 0.4, // cansado, a ratos la fuerza cae hasta esto (× la máxima, agotado)
+  fatigueTremor: 1, // cuánto tiemblan brazos y vista con el cansancio (×)
+  heartRest: 60, // latidos por minuto descansado
+  heartMax: 170, // ... agotado
+
+  // Las manos se gastan (wear.ts). Solo se ve: no cambia el empuje.
+  lookAfter: 7, // s quieto, con la piedra quieta, hasta mirarse las palmas
+  lookSeconds: 5, // cuánto se las mira (más si están lastimadas)
+  lookCooldown: 120, // s antes de volver a mirárselas
+  skinPale: 0.4, // 0 la piel del modelo, 1 sin color
+  dirtBase: 0.3, // tierra con la que ya arranca (0..1)
+  dirtSeconds: 120, // s con las manos apoyadas hasta quedar sucias del todo
+  woundFrom: 0.45, // fracción de la fuerza máxima desde la que la piedra lastima
+  woundSeconds: 240, // s empujando a fondo hasta tener las manos destrozadas
+  regripScrape: 0.004, // herida por cada vez que una mano se reacomoda
+  catchScrape: 0.06, // herida por atajar la piedra (× lo rápido que venía)
+  woundScar: 0.7, // lo que queda de la peor herida aunque se descanse
+  healSeconds: 300, // s lejos de la piedra para cerrar una herida entera
 
   // Cuerpo y cámara
   eyeHeight: 1.62,
@@ -63,13 +80,14 @@ export const P = {
   walkSpeed: 1.4,
   runSpeed: 3.5,
   runFatigue: 1 / 150, // cansancio por segundo corriendo
-  runStepLength: 0.8,
+  runStepLength: 1.2, // m por paso corriendo
   mouseSens: 0.0022,
   lookYawLimitDeg: 40,
   lookDownDeg: 20,
   lookUpDeg: 25,
   bobAmount: 1,
-  stepLength: 0.32,
+  stepLength: 0.32, // m por paso empujando (pasitos cortos)
+  walkStepLength: 0.7, // m por paso caminando
 };
 
 export type Params = typeof P;

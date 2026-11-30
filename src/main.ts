@@ -4,13 +4,15 @@ import * as THREE from 'three';
 import './style.css';
 import { Ascent } from './ascent.ts';
 import { ProtoAudio } from './audio/proto.ts';
+import { RockFeel } from './audio/rockFeel.ts';
 import { P } from './config.ts';
 import { DebugPanel } from './debug/panel.ts';
 import { Input } from './input.ts';
 import { Screens } from './intro.ts';
-import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, updatePatch } from './physics.ts';
-import { advanceSteps, placeCamera, updateFatigue } from './player/body.ts';
+import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, updatePatch } from './physics.ts';
+import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
+import { updateWear } from './player/wear.ts';
 import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
@@ -24,12 +26,12 @@ import {
   updateContact,
   updateDerived,
 } from './player/push.ts';
-import { type Intent, type SimEvent, createPlayerState } from './player/state.ts';
+import { type Intent, type SimEvent, createPlayerState, smoothstep } from './player/state.ts';
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
 import { buildWorld } from './world/scene.ts';
-import { heightAt, setTerrain, terrain } from './world/terrain.ts';
+import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 
 const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
 
@@ -137,6 +139,7 @@ async function main(): Promise<void> {
     setRenderScale: () => resize(),
     fps: () => fps,
     elbows: () => hands.elbows,
+    lookNow: () => hands.lookNow(),
   });
 
   const setPaused = (p: boolean) => {
@@ -165,8 +168,10 @@ async function main(): Promise<void> {
   });
 
   let resetHold = 0;
-  let impactCooldown = 0;
-  let prevVel = { x: 0, y: 0, z: 0 };
+  let faint = 0;
+  const rockFeel = new RockFeel();
+  const earPos = new THREE.Vector3();
+  const earFwd = new THREE.Vector3();
   let acc = 0;
   let renderAcc = 0;
   let last = performance.now();
@@ -223,6 +228,7 @@ async function main(): Promise<void> {
         break;
     }
     updateFatigue(s, dt);
+    updateWear(s, events, dt);
 
     // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
@@ -231,41 +237,51 @@ async function main(): Promise<void> {
     // Física a paso fijo, con el pedazo de terreno alrededor de la piedra.
     updatePatch(ph);
     acc = Math.min(acc + dt, PHYSICS_DT * 4);
-    impactCooldown -= dt;
     while (acc >= PHYSICS_DT) {
       applyRockForces(s, ph);
       ph.world.step();
       acc -= PHYSICS_DT;
-      const v = ph.rock.linvel();
-      const dv = Math.hypot(v.x - prevVel.x, v.y - prevVel.y, v.z - prevVel.z);
-      prevVel = { x: v.x, y: v.y, z: v.z };
-      if (dv > 0.6 && impactCooldown <= 0 && s.phase !== 'contact') {
-        impactCooldown = 0.12;
+      // Golpes de la piedra, leídos de los contactos reales.
+      const hit = rockFeel.step(rockContacts(ph), P.rockMass, PHYSICS_DT, ph.pebbleHandles);
+      if (audio && (hit || rockFeel.newPebbles)) {
         const t = ph.rock.translation();
-        audio?.impact(dv * 3, Math.hypot(t.x - s.pos.x, t.y - s.pos.y, t.z - s.pos.z));
+        const d = Math.hypot(t.x - s.pos.x, t.y - s.pos.y, t.z - s.pos.z);
+        if (hit) audio.rockHit(hit.strength, hit.air, d, surfaceAt(t.x, t.z));
+        if (rockFeel.newPebbles) audio.pebbleCrack(s.rockSpeed, d);
       }
     }
+    rockFeel.frame();
 
     ascent.update(dt, s, ph, leash, world.sign);
 
     for (const e of events) {
       if (!audio) break;
       if (e.type === 'escape') audio.escape();
-      else if (e.type === 'step') audio.step(e.surface, e.pushing);
-      else if (e.type === 'release' || e.type === 'exhausted') audio.handsOff();
+      else if (e.type === 'step') audio.step(e.surface, e.pushing, e.running);
+      else if (e.type === 'release') audio.handsOff();
+      else if (e.type === 'exhausted') audio.exhausted();
       else if (e.type === 'engage') audio.handsOn();
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'knocked') audio.knocked();
     }
 
     const t = ph.rock.translation();
+    const rw = ph.rock.angvel();
     audio?.update(
       {
         rockSpeed: s.rockSpeed,
-        rockGrounded: t.y - heightAt(t.x, t.z) < 1.2,
+        rockSpin: Math.hypot(rw.x, rw.y, rw.z),
+        rockRadius: rockFeel.lever,
+        rockSlip: rockFeel.slip,
+        rockContact: rockFeel.contact,
+        rockLoad: rockFeel.load,
+        rockSurface: surfaceAt(t.x, t.z),
+        rockGrounded: rockFeel.contact > 0,
         rockDistance: Math.hypot(t.x - s.pos.x, t.z - s.pos.z),
         strain: s.phase === 'contact' ? s.strain : 0,
         fatigue: s.fatigue,
+        heartPhase: s.heartPhase,
+        exhausted: s.exhausted,
         pushing: s.pushing,
         surface: s.surface,
         leash: leash.intensity,
@@ -315,12 +331,32 @@ async function main(): Promise<void> {
     world.rock.quaternion.set(rq.x, rq.y, rq.z, rq.w);
     world.rock.updateMatrixWorld();
 
-    placeCamera(camera, s, time, paused ? 0 : dt, hands.lean);
+    placeCamera(camera, s, time, paused ? 0 : dt, hands.lean, hands.dip);
+    if (audio) {
+      // Oído en la cámara, la piedra donde está: sonido en el espacio.
+      camera.getWorldPosition(earPos);
+      camera.getWorldDirection(earFwd);
+      const rp = ph.rock.translation();
+      audio.setSpace(earPos, earFwd, rp);
+    }
+    if (!paused) hands.idle = input.active() ? 0 : hands.idle + dt;
     hands.update(camera, s, world.rock, paused ? 0 : dt, time);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : dt);
     renderer.toneMappingExposure = world.exposure;
     post.desat = 0.9 * leash.intensity;
-    post.vignette = 0.65 * leash.intensity;
+    // Cansado, cada latido oscurece un poco los bordes.
+    const beat = P.fatigueEnabled ? heartPulse(s.heartPhase) * smoothstep(0.5, 1, s.fatigue) * (s.exhausted ? 0.35 : 0.2) : 0;
+    post.vignette = Math.max(0.65 * leash.intensity, beat);
+    // Cansado, la vista se nubla como cuando baja la presión: en las
+    // flojeras, más con el cansancio alto, y del todo agotado; late con el
+    // corazón. Vuelve despacio.
+    const faintWant = P.fatigueEnabled
+      ? Math.min(0.75, smoothstep(0.7, 1, s.fatigue) * 0.3 + s.weak * 0.3 + (s.exhausted ? 0.3 : 0)) *
+        (0.85 + 0.3 * heartPulse(s.heartPhase))
+      : 0;
+    const fdt = paused ? 0 : dt;
+    faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
+    post.faint = faint;
     post.white = leash.white;
     post.black = ascent.black;
     post.render(world.scene, camera);
@@ -339,6 +375,8 @@ async function main(): Promise<void> {
       teleport,
       toSummit,
       elbows: () => hands.elbows,
+      lookNow: () => hands.lookNow(),
+      lookInfo: () => hands.lookInfo(),
     };
 }
 
