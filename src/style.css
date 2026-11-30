@@ -1,0 +1,98 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #e8e2d4;
+  font-family: 'EB Garamond', Georgia, serif;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  cursor: pointer;
+  transition: opacity 1.2s ease;
+  user-select: none;
+}
+
+.screen.title {
+  background: #000;
+}
+
+.screen.pause {
+  background: rgba(0, 0, 0, 0.55);
+  transition: opacity 0.3s ease;
+}
+
+.screen h1 {
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  margin: 0 0 14px;
+}
+
+.faint {
+  font-size: 14px;
+  opacity: 0.35;
+  margin: 0;
+  font-style: italic;
+}
+
+.hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 1;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  text-align: center;
+  font-size: 14px;
+  opacity: 0.55;
+  color: #f4f1ea;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  transition: opacity 2.5s ease;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.debug-readout {
+  position: fixed;
+  left: 10px;
+  top: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #cfd;
+  font: 11px/1.4 ui-monospace, Menlo, monospace;
+  z-index: 20;
+  pointer-events: none;
+}

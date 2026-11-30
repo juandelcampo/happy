@@ -1,0 +1,51 @@
+// Teclado y mouse. Se usan códigos físicos (KeyW, etc.) para que funcione
+// igual en teclados españoles, franceses o alemanes.
+
+export class Input {
+  private down = new Set<string>();
+  private pressed = new Set<string>();
+  mouseDX = 0;
+  mouseDY = 0;
+  locked = false;
+  onLockChange: (locked: boolean) => void = () => {};
+
+  constructor(private canvas: HTMLCanvasElement) {
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      this.down.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    window.addEventListener('blur', () => this.down.clear());
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      this.mouseDX += e.movementX;
+      this.mouseDY += e.movementY;
+    });
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === this.canvas;
+      if (!this.locked) this.down.clear();
+      this.onLockChange(this.locked);
+    });
+  }
+
+  requestLock(): void {
+    const p = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  }
+
+  isDown(code: string): boolean {
+    return this.down.has(code);
+  }
+
+  wasPressed(code: string): boolean {
+    return this.pressed.has(code);
+  }
+
+  /** Llamar al final de cada cuadro. */
+  endFrame(): void {
+    this.pressed.clear();
+    this.mouseDX = 0;
+    this.mouseDY = 0;
+  }
+}
