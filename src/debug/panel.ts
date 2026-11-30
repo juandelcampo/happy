@@ -111,6 +111,7 @@ export class DebugPanel {
     wear.add(P, 'lookSeconds', 1, 20, 0.5).name('mirarse durante (s)');
     wear.add(P, 'lookCooldown', 0, 600, 5).name('volver a mirarse tras (s)');
     wear.add(P, 'skinPale', 0, 1, 0.01).name('piel pálida');
+    wear.add(P, 'armDirtBase', 0, 1, 0.01).name('tierra de arranque (brazos)');
     wear.add(P, 'dirtBase', 0, 1, 0.01).name('tierra de arranque');
     wear.add(P, 'dirtSeconds', 10, 2000, 10).name('sucias en (s apoyadas)');
     wear.add(P, 'woundAfterDirt', 0, 1, 0.01).name('lastima con tierra desde');

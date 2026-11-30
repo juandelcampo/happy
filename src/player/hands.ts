@@ -373,7 +373,7 @@ export class Hands {
       this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
       // Ya arranca con algo de tierra: no es la primera vez que sube.
       const dirt = s.dirt.map((d) => P.dirtBase + (1 - P.dirtBase) * d);
-      this.rig.setWear(dirt, s.wound, P.skinPale);
+      this.rig.setWear(dirt, s.wound, P.skinPale, P.armDirtBase);
     }
     this.group.visible = this.lowered < 0.98 || (this.rig !== null && looking > 0.01);
   }

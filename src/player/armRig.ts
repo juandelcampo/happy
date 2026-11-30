@@ -200,8 +200,9 @@ export class ArmRig {
   }
 
   /** Tierra y heridas de cada mano (0..1; [izquierda, derecha]). */
-  setWear(dirt: readonly number[], wound: readonly number[], pale: number): void {
+  setWear(dirt: readonly number[], wound: readonly number[], pale: number, floor = 0): void {
     this.wear.uPale.value = pale;
+    this.wear.uDirtFloor.value = floor;
     this.wear.uDirt.value.set(dirt[0], dirt[1]);
     this.wear.uWound.value.set(wound[0], wound[1]);
   }
@@ -213,7 +214,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -249,6 +250,7 @@ vRegion = uBoneRegion[int(skinIndex.x)] * skinWeight.x + uBoneRegion[int(skinInd
 uniform vec2 uDirt;
 uniform vec2 uWound;
 uniform float uPale;
+uniform float uDirtFloor;
 varying float vPalm;
 varying vec2 vNail;
 varying vec3 vRegion;
@@ -272,7 +274,7 @@ float wDirt = mix(uDirt.x, uDirt.y, wSide);
 float wWound = mix(uWound.x, uWound.y, wSide);
 float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0.15;
 // La palma es la que toca la piedra; el reverso se ensucia como el brazo.
-float dReach = wDirt * mix(0.5, 1.2, wHand * vPalm);
+float dReach = max(wDirt * mix(0.5, 1.2, wHand * vPalm), uDirtFloor);
 float dMask = smoothstep(1.0 - dReach - 0.1, 1.0 - dReach + 0.4, dn);
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.42, 0.34), dMask * 0.85);
 // Mugre bajo las uñas: una medialuna oscura en el borde libre, despareja.

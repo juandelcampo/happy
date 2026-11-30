@@ -57,6 +57,7 @@ export const P = {
   lookSeconds: 5, // cuánto se las mira (más si están lastimadas)
   lookCooldown: 120, // s antes de volver a mirárselas
   skinPale: 0.4, // 0 la piel del modelo, 1 sin color
+  armDirtBase: 0.35, // tierra con la que ya arrancan los brazos (y el reverso de las manos)
   dirtBase: 0.3, // tierra con la que ya arranca (0..1)
   dirtSeconds: 600, // s con las manos apoyadas hasta quedar sucias del todo
   woundFrom: 0.45, // fracción de la fuerza máxima desde la que la piedra lastima
