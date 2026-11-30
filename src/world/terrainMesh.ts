@@ -137,8 +137,11 @@ export class TerrainMesh {
       c.mesh.matrixAutoUpdate = false;
       this.group.add(c.mesh);
     }
-    // Solo los bloques cercanos reciben sombra (más barato).
+    // Solo los bloques cercanos reciben sombra (más barato). Los más cercanos
+    // también la proyectan: si no, la sombra de una roca sobre la ladera
+    // atraviesa la ladera y cae suelta en la pared de enfrente.
     c.mesh.receiveShadow = step <= 2;
+    c.mesh.castShadow = step <= 1;
   }
 }
 

@@ -12,6 +12,7 @@ import { Screens } from './intro.ts';
 import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
+import { ShadowBody } from './player/shadowBody.ts';
 import { updateWear } from './player/wear.ts';
 import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
@@ -83,6 +84,9 @@ async function main(): Promise<void> {
 
   const hands = new Hands();
   world.scene.add(hands.group);
+  // El cuerpo no se ve, pero proyecta sombra.
+  const shadowBody = new ShadowBody();
+  world.scene.add(shadowBody.group);
 
   // Estado inicial: en la base, con las manos sobre la piedra.
   let s = createPlayerState();
@@ -171,6 +175,7 @@ async function main(): Promise<void> {
   let faint = 0;
   const rockFeel = new RockFeel();
   const rockLift = { h: 0, rise: 0 };
+  const handWas: [boolean, boolean] = [false, false];
   const earPos = new THREE.Vector3();
   const earFwd = new THREE.Vector3();
   let acc = 0;
@@ -259,9 +264,7 @@ async function main(): Promise<void> {
       if (!audio) break;
       if (e.type === 'escape') audio.escape();
       else if (e.type === 'step') audio.step(e.surface, e.pushing, e.running);
-      else if (e.type === 'release') audio.handsOff();
       else if (e.type === 'exhausted') audio.exhausted();
-      else if (e.type === 'engage') audio.handsOn();
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'knocked') audio.knocked();
     }
@@ -297,6 +300,17 @@ async function main(): Promise<void> {
       dt,
     );
     audio?.setLeash(leash.intensity, leash.white);
+    // Manos: cada vez que una palma se apoya o se despega de la piedra.
+    for (let i = 0; i < 2; i++) {
+      const planted = s.grips[i].planted;
+      if (audio && planted !== handWas[i]) {
+        if (planted) audio.handPlant(i, s.dirt[i], s.wound[i], s.rockSpeedAlong < -0.1 ? 1 : 0);
+        else audio.handLift(i, s.dirt[i]);
+      }
+      handWas[i] = planted;
+    }
+    // Ambiente según la hora y lo alto que está.
+    audio?.setWorld(ascent.timeOfDay(), terrain().progressAt(heightAt(s.pos.x, s.pos.z) - heightAt(T.start.x, T.start.z)));
     audio?.setCloud(world.inCloud);
     audio?.setHum(world.sign?.hum ?? 0);
     screens.updateHint(s.pushedDistance);
@@ -349,6 +363,7 @@ async function main(): Promise<void> {
     }
     if (!paused) hands.idle = input.active() ? 0 : hands.idle + dt;
     hands.update(camera, s, world.rock, paused ? 0 : dt, time);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : dt);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : dt);
     renderer.toneMappingExposure = world.exposure;
     post.desat = 0.9 * leash.intensity;

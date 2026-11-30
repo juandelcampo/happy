@@ -33,6 +33,8 @@ export const SKIN = 0.012;
 const FINGER_R = 0.009;
 /** El pulgar es más grueso: lo que tiene que quedar por encima de la piedra (m). */
 const THUMB_R = 0.013;
+/** Lo más que se aparta cada falange del pulgar de su pose natural (rad). */
+const THUMB_MAX = (35 * Math.PI) / 180;
 
 interface Arm {
   side: number; // -1 izquierda, 1 derecha (anatómico)
@@ -44,6 +46,8 @@ interface Arm {
   pinky1: THREE.Bone;
   fingers: THREE.Bone[][]; // [índice, medio, anular, meñique] × [01, 02, 03, punta]
   thumb: THREE.Bone[]; // [01, 02, 03, punta]
+  /** Dirección de cada falange del pulgar el cuadro anterior, en coordenadas de la mano (suavizado). */
+  thumbPrev: (THREE.Vector3 | null)[];
 }
 
 /** Metros por unidad del modelo: el brazo mide 257 unidades ≈ 29 cm. */
@@ -69,6 +73,9 @@ const _x = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _fd = new THREE.Vector3();
 const _nd = new THREE.Vector3();
+const _qh = new THREE.Quaternion();
+const _qhi = new THREE.Quaternion();
+const _qId = new THREE.Quaternion();
 const _out = new THREE.Vector3();
 const _p0 = new THREE.Vector3();
 const _end = new THREE.Vector3();
@@ -150,6 +157,7 @@ export class ArmRig {
           get(`${f}_03_${s}_end`), // solo para saber hacia dónde apunta la última falange
         ]),
         thumb: [...[1, 2, 3].map((k) => get(`thumb_0${k}_${s}`)), get(`thumb_03_${s}_end`)],
+        thumbPrev: [null, null, null],
       });
     }
   }
@@ -484,15 +492,31 @@ roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
     }
     // Pulgar: su dirección de reposo, corregida para no meterse en la piedra.
     // Sale al costado de la palma, donde la aproximación del plano curvado ya
-    // no alcanza: además se mide contra la piedra real.
+    // no sirve: no se lo "acuesta" sobre ese plano (lo doblaba de más), solo
+    // se lo levanta si se mete en la piedra real. Cada falange se aparta como
+    // mucho THUMB_MAX de su pose natural (no hay ganchos ni pulgares doblados
+    // para atrás) y la corrección se suaviza entre cuadros (no salta).
+    arm.hand.getWorldQuaternion(_qh);
+    _qhi.copy(_qh).invert();
     for (let k = 0; k < arm.thumb.length - 1; k++) {
       const cur = pos(arm.thumb[k + 1], new THREE.Vector3()).sub(pos(arm.thumb[k], _a));
       if (cur.lengthSq() < 1e-12) continue;
       const len = cur.length();
       cur.normalize();
       const want = cur.clone();
-      this.onStone(_a, want, len, contact, k > 0, t.bend);
+      this.onStone(_a, want, len, contact, false, t.bend);
       this.outOfStone(_a, want, len, contact, THUMB_R);
+      const turn = cur.angleTo(want);
+      if (turn > THUMB_MAX) {
+        _q.setFromUnitVectors(cur, want);
+        want.copy(cur).applyQuaternion(_qId.identity().slerp(_q, THUMB_MAX / turn));
+      }
+      // Suavizado, en coordenadas de la mano (la mano sí sigue a la piedra al instante).
+      const local = want.clone().applyQuaternion(_qhi);
+      const prev = arm.thumbPrev[k];
+      if (prev) local.copy(prev.lerp(local, 0.35).normalize());
+      arm.thumbPrev[k] = local.clone();
+      want.copy(local).applyQuaternion(_qh);
       aim(arm.thumb[k], cur, want);
     }
   }
