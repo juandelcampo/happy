@@ -19,7 +19,7 @@ export interface Intent {
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'jolt' | 'tooFar' | 'released';
+export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged';
 
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
@@ -136,6 +136,7 @@ export interface PlayerState {
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
   slipT: number;
+  loseT: number; // s que la piedra lo viene arrastrando cuesta abajo
   shake: number;
   stepPhase: number;
   stillTime: number;
@@ -210,6 +211,7 @@ export function createPlayerState(): PlayerState {
     lastEscape: null,
     engageT: 0,
     slipT: 0,
+    loseT: 0,
     shake: 0,
     stepPhase: 0,
     stillTime: 0,

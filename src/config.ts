@@ -42,6 +42,8 @@ export const P = {
   creepRoll: 1.6, // ... y a volcarse cuesta abajo (brazo de palanca, m)
   looseFriction: 0.5, // agarre cuando nadie la sostiene en pendiente
   escapeSpeed: 1.1, // m/s cuesta abajo a partir de la cual la piedra se escapa
+  loseSpeed: 0.3, // m/s: bajando así (para atrás o de costado) sin que la frene, se le va
+  loseTime: 0.8, // s dejándose arrastrar hasta que la suelta
 
   // Cansancio. Lo que cansa es la fuerza, no el tiempo. Agotado no se puede
   // empujar, pero las manos siguen sosteniendo: la piedra no se suelta.

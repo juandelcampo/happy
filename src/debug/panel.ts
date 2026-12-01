@@ -38,6 +38,7 @@ const ESCAPE_NAMES: Record<string, string> = {
   jolt: 'te ganó: rodó para atrás mientras empujabas',
   tooFar: 'se separó de vos',
   released: 'soltaste en pendiente',
+  dragged: 'se te fue de a poco: te arrastraba cuesta abajo',
 };
 
 export class DebugPanel {
@@ -128,6 +129,8 @@ export class DebugPanel {
     rel.add(P, 'creepRoll', 0, 4, 0.05).name('tendencia a volcar');
     rel.add(P, 'looseFriction', 0.05, 1, 0.01).name('agarre suelta');
     rel.add(P, 'escapeSpeed', 0.3, 3, 0.05).name('vel. de escape');
+    rel.add(P, 'loseSpeed', 0.05, 1, 0.01).name('se va desde (m/s)');
+    rel.add(P, 'loseTime', 0.1, 3, 0.05).name('arrastrado hasta soltar (s)');
 
     const fat = g.addFolder('Cansancio');
     const perMin = (k: keyof typeof P) => ({

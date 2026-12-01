@@ -119,6 +119,7 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.phase = 'engaging';
   s.engageT = 0;
   s.holdT = 0;
+  s.loseT = 0;
   s.freeLook = false;
   events.push({ type: 'engage' });
 }
@@ -310,8 +311,17 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const [bx, bz] = headingVec(s.bodyYaw);
   const gapNow = (t.x - s.pos.x) * bx + (t.z - s.pos.z) * bz;
   const tooFar = gapNow > rockBackExtent(ph, bx, bz) + P.contactGap + 0.9;
-  if (s.rockSpeedAlong < -P.escapeSpeed || tooFar) {
-    const cause = tooFar ? 'tooFar' : s.pushing ? 'jolt' : 'released';
+  // O se le va de a poco: rueda cuesta abajo (para atrás o de costado) sin
+  // que las manos la frenen ni la lleven adelante. Dejarse arrastrar no
+  // sirve de nada: la suelta.
+  const v = ph.rock.linvel();
+  const down = groundSlope(t.x, t.z, 1.6);
+  const vDown = v.x * down.downX + v.z * down.downZ;
+  const losing = !s.onLanding && !s.anchored && vDown > P.loseSpeed && s.rockSpeedAlong < 0.1;
+  s.loseT = losing ? s.loseT + dt : Math.max(0, s.loseT - dt * 2);
+  const dragged = s.loseT > P.loseTime;
+  if (s.rockSpeedAlong < -P.escapeSpeed || tooFar || dragged) {
+    const cause = tooFar ? 'tooFar' : s.rockSpeedAlong < -P.escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
     escape(s, events, cause);
     return;
   }
@@ -374,6 +384,7 @@ function escape(s: PlayerState, events: SimEvent[], cause: EscapeCause): void {
   s.forceL = s.forceR = 0;
   letGo(s);
   s.slipT = 0;
+  s.loseT = 0;
   s.shake = 1;
   s.holdT = 0;
   s.freeLook = false;
