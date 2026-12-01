@@ -5,6 +5,7 @@ import { P } from '../config.ts';
 import type { LeashState } from '../player/leash.ts';
 import type { Ascent } from '../ascent.ts';
 import type { PlayerState } from '../player/state.ts';
+import { strike, weather } from '../world/weather.ts';
 
 export interface DebugHooks {
   state: () => PlayerState;
@@ -146,6 +147,19 @@ export class DebugPanel {
     fat.add(P, 'heartRest', 30, 120, 1).name('latidos descansado');
     fat.add(P, 'heartMax', 80, 220, 1).name('latidos agotado');
 
+    const wx = g.addFolder('Clima');
+    wx.add(P, 'weatherForce', -1, 1, 0.05).name('forzar lluvia (−1: según la zona)');
+    wx.add({ mojar: () => (weather().wet = 1) }, 'mojar').name('Empapar el suelo');
+    wx.add({ secar: () => (weather().wet = 0) }, 'secar').name('Secar el suelo');
+    wx.add({ cerca: () => strike(350) }, 'cerca').name('Rayo cerca');
+    wx.add({ lejos: () => strike(2400) }, 'lejos').name('Rayo lejos');
+    wx.add(P, 'wetSeconds', 5, 300, 1).name('se empapa en (s de lluvia)');
+    wx.add(P, 'drySeconds', 10, 1200, 5).name('se seca en (s)');
+    wx.add(P, 'wetGrip', 0, 0.9, 0.01).name('mojado: agarre de la piedra −');
+    wx.add(P, 'wetFooting', 0, 0.9, 0.01).name('mojado: fuerza (pies) −');
+    wx.add(P, 'snowGrip', 0, 0.9, 0.01).name('nieve: agarre de la piedra −');
+    wx.add(P, 'snowFooting', 0, 0.9, 0.01).name('nieve: fuerza (pies) −');
+
     const wear = g.addFolder('Manos (tierra y heridas)');
     const setWear = (d: number, w: number) => {
       const s = hooks.state();
@@ -237,6 +251,7 @@ export class DebugPanel {
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
       `correa      ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +
       `subida      ${this.hooks.ascent().phase} · altura máx ${this.hooks.ascent().maxHeight.toFixed(0)} m · hora ${this.hooks.ascent().timeOfDay().toFixed(2)} · últ. rellano ${this.hooks.ascent().lastLanding + 1}\n` +
+      `clima       nubes ${weather().cloud.toFixed(2)} · lluvia ${weather().rain.toFixed(2)} · nieve ${weather().snow.toFixed(2)} · viento ${weather().wind.toFixed(2)} · suelo mojado ${weather().wet.toFixed(2)}\n` +
       `fps         ${this.hooks.fps().toFixed(0)}`;
   }
 

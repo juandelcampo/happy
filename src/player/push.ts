@@ -15,6 +15,7 @@ import { P } from '../config.ts';
 import { PHYSICS_DT, type Physics } from '../physics.ts';
 import { SURFACE_FOOTING, SURFACE_FRICTION, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt, terrain } from '../world/terrain.ts';
 import { ROCK_AXES } from '../world/rockShape.ts';
+import { weather } from '../world/weather.ts';
 import { type Grip, type Intent, type PlayerState, type EscapeCause, type SimEvent, clamp, lerp, wrapAngle } from './state.ts';
 
 const G = 9.81;
@@ -69,10 +70,18 @@ export function updateDerived(s: PlayerState, ph: Physics): void {
   s.rockSpeed = Math.hypot(v.x, v.y, v.z);
 }
 
+/** Cuánta nieve hay en el suelo en ese punto (0..1). */
+function snowUnder(x: number, z: number): number {
+  const T = terrain();
+  return T.snowAt ? T.snowAt(x, z, groundSlope(x, z).deg) : 0;
+}
+
 /** Fuerza máxima de una mano ahora (N): con mal pie, y en las flojeras del cansancio. */
 export function handForceMax(s: PlayerState): number {
   const footing = SURFACE_FOOTING[s.surface as keyof typeof SURFACE_FOOTING] ?? 1;
-  return P.handForce * footing * (1 - P.fatigueWeakness * s.weak);
+  // Mojado o sobre nieve, los pies resbalan: se empuja con menos fuerza.
+  const wet = (1 - P.wetFooting * weather().wet) * (1 - P.snowFooting * snowUnder(s.pos.x, s.pos.z));
+  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak);
 }
 
 /**
@@ -226,7 +235,23 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const left = intent.push || !!intent.handL;
   const right = intent.push || !!intent.handR;
   if ((left || right) && s.freeLook) s.freeLook = false;
-  const wantsPush = (left || right) && !s.exhausted;
+  // De rodillas: tampoco, hasta haberse levantado.
+  const wantsPush = (left || right) && !s.exhausted && !s.collapsed && s.kneel < 0.15;
+
+  // Se le aflojan las piernas: agotado en pendiente, si insiste en empujar
+  // (o se agota en plena flojera), cae de rodillas contra la piedra. Las
+  // manos la siguen sosteniendo. Se levanta solo, despacio, recuperado.
+  if (s.exhausted && (left || right) && !s.collapsed) s.insistT += dt;
+  else s.insistT = Math.max(0, s.insistT - dt * 2);
+  if (!s.collapsed && s.exhausted && !s.onLanding && (s.insistT > P.collapseInsist || s.weak > 0.75)) {
+    s.collapsed = true;
+    s.insistT = 0;
+    s.shake = Math.max(s.shake, 0.6);
+    events.push({ type: 'collapse' });
+  } else if (s.collapsed && s.fatigue < P.kneelUntil) {
+    s.collapsed = false;
+  }
+
   clampLook(s, dt, !wantsPush && s.onLanding);
   const lookOffset = wrapAngle(s.lookYaw - s.bodyYaw);
   const lookSettled = Math.abs(lookOffset) <= P.lookYawLimitDeg * DEG + 0.02;
@@ -386,7 +411,9 @@ function worldToRock(ph: Physics, w: V3, isDir: boolean, out: V3): V3 {
 
 /** El hombro de cada lado (mundo). */
 function shoulder(s: PlayerState, side: number, hx: number, hz: number): V3 {
-  return { x: s.pos.x - hz * side * P.handSpread, y: s.pos.y + P.handHeight, z: s.pos.z + hx * side * P.handSpread };
+  // De rodillas, los hombros bajan.
+  const y = s.pos.y + P.handHeight - s.kneel * P.kneelDrop;
+  return { x: s.pos.x - hz * side * P.handSpread, y, z: s.pos.z + hx * side * P.handSpread };
 }
 
 /**
@@ -448,7 +475,10 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
     const away = Math.max(0, ahead + Math.max(0, ey)) / P.regripDrift;
     const lateral = Math.abs(ex * -hz + ez * hx) / (P.regripDrift * 1.3);
     const facing = (0.1 - (n.x * -hx + n.z * -hz)) / 0.1 + 1; // > 1 si la cara ya no mira al jugador
-    strain[i] = Math.max(away, lateral, facing);
+    // Si la piedra retrocedió y se llevó el apoyo muy abajo (más de 15 cm
+    // debajo de lo más bajo que se apoya una mano), hay que subirla.
+    const low = (ph.rock.worldCom().y + P.handAboveCenter - a.y) / 0.15;
+    strain[i] = Math.max(away, lateral, facing, low);
   }
   for (let i = 0; i < 2; i++) {
     const g = s.grips[i];
@@ -459,7 +489,7 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
       // las dos a la vez: sin manos, la piedra se viene abajo.
       const worse = strain[i] >= strain[1 - i];
       // Y no se levanta una mano mientras la piedra viene hacia atrás.
-      const settled = s.rockSpeedAlong > -0.05;
+      const settled = s.rockSpeedAlong > -0.25;
       if (strain[i] > 1 && other.planted && settled && (worse || !(strain[1 - i] > 1))) {
         rockToWorld(ph, g.local, g.from);
         g.planted = false;
@@ -483,6 +513,7 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
 
 /** Suelta las dos manos (al soltar la piedra o perderla). */
 function letGo(s: PlayerState): void {
+  s.collapsed = false; // sin la piedra, se levanta
   for (const g of s.grips) {
     g.planted = false;
     g.move = 0;
@@ -510,7 +541,10 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   const near = t.y - heightAt(t.x, t.z) < 1.0; // apoyada en el suelo
 
   const holding = s.phase === 'contact' || s.phase === 'engaging';
-  ph.terrain.setFriction(SURFACE_FRICTION[surfaceAt(t.x, t.z)]);
+  // Mojado o sobre nieve, la piedra agarra menos el suelo.
+  ph.terrain.setFriction(
+    SURFACE_FRICTION[surfaceAt(t.x, t.z)] * (1 - P.wetGrip * weather().wet) * (1 - P.snowGrip * snowUnder(t.x, t.z)),
+  );
   const unheld = !holding;
   // Solo una piedra que ya rueda cuesta abajo pierde agarre y se acelera:
   // quieta, puede quedar anclada en una piedrita o en una cara plana.
@@ -528,23 +562,43 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       const g = s.grips[i];
       if (!g.planted) continue; // reacomodándose: esa mano no empuja
       rockToWorld(ph, g.local, p);
+      // Hacia dónde empuja la mano: a lo largo de la pendiente; pero apoyada
+      // por debajo del centro, hacia arriba y adelante, apuntando apenas por
+      // encima de él (empujar paralelo desde abajo la haría girar para atrás).
+      let ex = dx, ey = dy, ez = dz;
+      const below = com.y + P.pushAimAbove - p.y;
+      if (below > 0) {
+        const ax = com.x - p.x, ay = below, az = com.z - p.z;
+        const al = Math.hypot(ax, ay, az) || 1;
+        const k = Math.min(1, below / 0.25);
+        ex += (ax / al - ex) * k;
+        ey += (ay / al - ey) * k;
+        ez += (az / al - ez) * k;
+        const el = Math.hypot(ex, ey, ez) || 1;
+        ex /= el;
+        ey /= el;
+        ez /= el;
+      }
       // Velocidad de la piedra en ese punto, en la dirección del empuje.
       const rx = p.x - com.x, ry = p.y - com.y, rz = p.z - com.z;
       const vpx = v.x + w.y * rz - w.z * ry;
       const vpy = v.y + w.z * rx - w.x * rz;
       const vpz = v.z + w.x * ry - w.y * rx;
-      const vp = vpx * dx + vpy * dy + vpz * dz;
+      const vp = vpx * ex + vpy * ey + vpz * ez;
       const pushes = i === 0 ? s.pushL : s.pushR;
       let F: number;
       if (pushes) {
         F = fMax * hill(vp);
       } else {
-        // Sostener: lo justo para frenarla, hasta lo que dé el brazo.
-        const need = 0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp));
+        // Sostener: lo justo para frenarla, hasta lo que dé el brazo. Si la
+        // mano empuja inclinada, hace falta más para frenar a lo largo de la
+        // pendiente.
+        const along = Math.max(0.35, ex * dx + ey * dy + ez * dz);
+        const need = (0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp))) / along;
         F = Math.min(need, fMax * hill(vp));
       }
       if (F <= 0) continue;
-      rock.applyImpulseAtPoint({ x: dx * F * dt, y: dy * F * dt, z: dz * F * dt }, p, true);
+      rock.applyImpulseAtPoint({ x: ex * F * dt, y: ey * F * dt, z: ez * F * dt }, p, true);
       if (i === 0) s.forceL = F;
       else s.forceR = F;
       s.powerNow += F * Math.max(0, vp);

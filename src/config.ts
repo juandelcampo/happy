@@ -21,7 +21,8 @@ export const P = {
   handEccentric: 1.4, // aguantar la piedra que viene: × la fuerza máxima
   handHeight: 1.0, // m sobre los pies donde apoyan las manos (a media piedra; en pendiente fuerte suben, ver handAboveCenter)
   handSpread: 0.25, // m del centro a cada mano
-  handAboveCenter: 0.15, // m: las manos buscan apoyo al menos esto por encima del centro de la piedra
+  handAboveCenter: -0.2, // m: las manos buscan apoyo al menos a esta altura respecto del centro de la piedra (negativo: debajo)
+  pushAimAbove: 0.2, // m: apoyada debajo del centro, la mano empuja apuntando a esto por encima de él
   regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
   regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
@@ -47,6 +48,9 @@ export const P = {
   recoverHoldSeconds: 45, // ... sosteniendo en pendiente
   recoverRestSeconds: 18, // ... con la piedra quieta en un rellano o calzada, o caminando
   exhaustedUntil: 0.6, // agotado, se vuelve a poder empujar por debajo de esto
+  collapseInsist: 1, // s insistiendo en empujar agotado hasta caer de rodillas
+  kneelUntil: 0.45, // de rodillas, se levanta recién por debajo de este cansancio
+  kneelDrop: 0.55, // m que bajan los ojos (y los hombros) de rodillas
   fatigueWeakness: 0.4, // cansado, a ratos la fuerza cae hasta esto (× la máxima, agotado)
   fatigueTremor: 1, // cuánto tiemblan brazos y vista con el cansancio (×)
   heartRest: 60, // latidos por minuto descansado
@@ -67,6 +71,15 @@ export const P = {
   catchScrape: 0.015, // herida por atajar la piedra (× lo rápido que venía)
   woundScar: 0.7, // lo que queda de la peor herida aunque se descanse
   healSeconds: 300, // s lejos de la piedra para cerrar una herida entera
+
+  // Clima (world/weather.ts): la lluvia moja el suelo.
+  weatherForce: -1, // panel: forzar lluvia 0..1 (-1 = según la zona)
+  wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
+  drySeconds: 240, // s sin lluvia hasta secarse del todo
+  wetGrip: 0.3, // empapado, la piedra agarra el suelo esto menos (×)
+  wetFooting: 0.15, // empapado, los pies agarran esto menos: menos fuerza (×)
+  snowGrip: 0.3, // sobre nieve, la piedra agarra el suelo esto menos (×)
+  snowFooting: 0.15, // sobre nieve, los pies agarran esto menos (×)
 
   // Cuerpo y cámara
   eyeHeight: 1.62,

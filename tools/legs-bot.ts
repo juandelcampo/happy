@@ -6,6 +6,7 @@ import { rockToWorld, applyRockForces, canEngage, placeAtRock, startEngage, upda
 import { type Intent, type SimEvent, createPlayerState, wrapAngle } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { setTerrain } from '../src/world/terrain.ts';
+import { updateWeather, weather } from '../src/world/weather.ts';
 
 const M = await import('../src/world/mountain.ts');
 const T = M.mountainTerrain();
@@ -33,7 +34,7 @@ for (let g = from; g < to; g++) {
   placeAtRock(s, ph);
   const goalIdx = nearest(b.x, b.z);
   let ri = nearest(a.x, a.z);
-  let exhaustions = 0, exhaustedTime = 0;
+  let exhaustions = 0, exhaustedTime = 0, collapses = 0, kneelTime = 0;
   let t = 0, acc = 0, escapes = 0, resting = false, aroundCd = 0, maxFall = 0;
   let walkTarget: { x: number; z: number } | null = null;
   const dt = 1 / 30;
@@ -78,10 +79,15 @@ for (let g = from; g < to; g++) {
     else if (intent.push && canEngage(s, ph)) startEngage(s, ph, ev);
     else updateWalk(s, ph, intent, dt, ev);
     updateFatigue(s, dt);
+    // El clima según la altura; WET=1 deja el suelo empapado todo el tiempo.
+    updateWeather(s.pos.y, dt);
+    if (process.env.WET) weather().wet = Number(process.env.WET);
     updatePatch(ph);
     acc += dt;
     while (acc >= PHYSICS_DT) { applyRockForces(s, ph); ph.world.step(); acc -= PHYSICS_DT; }
     for (const e of ev) if (e.type === 'exhausted') exhaustions++;
+    for (const e of ev) if (e.type === 'collapse') collapses++;
+    if (s.kneel > 0.5) kneelTime += dt;
     if (s.exhausted) exhaustedTime += dt;
     for (const e of ev) if (e.type === 'escape') { escapes++; if (process.env.TRACE) console.log(`  ESCAPE causa=${e.cause} t=${t.toFixed(0)}s h=${r.y.toFixed(1)} pend=${s.slopeDeg.toFixed(0)} cansancio=${s.fatigue.toFixed(2)} vel=${s.rockSpeedAlong.toFixed(2)} fase=${s.phase} rellano=${s.onLanding} · antes: ${before}`); }
     if (process.env.TRACE && Math.round(t / dt) % 300 === 0) {
@@ -98,6 +104,6 @@ for (let g = from; g < to; g++) {
     }
   }
   const r = ph.rock.translation();
-  console.log(`${g === 0 ? 'base' : 'rellano ' + g} → ${g + 1 === goals.length - 1 ? 'cima' : 'rellano ' + (g + 1)}: ${ok ? 'llegó' : 'NO llegó'} en ${(t / 60).toFixed(1)} min · escapes ${escapes} · peor caída ${maxFall.toFixed(0)} m · agotado ${exhaustions} veces (${exhaustedTime.toFixed(0)} s) · cansancio al final ${s.fatigue.toFixed(2)}${ok ? '' : ` · quedó en h=${r.y.toFixed(0)} (meta ${heightOf(b)})`}`);
+  console.log(`${g === 0 ? 'base' : 'rellano ' + g} → ${g + 1 === goals.length - 1 ? 'cima' : 'rellano ' + (g + 1)}: ${ok ? 'llegó' : 'NO llegó'} en ${(t / 60).toFixed(1)} min · escapes ${escapes} · peor caída ${maxFall.toFixed(0)} m · agotado ${exhaustions} veces (${exhaustedTime.toFixed(0)} s) · de rodillas ${collapses} veces (${kneelTime.toFixed(0)} s) · cansancio al final ${s.fatigue.toFixed(2)} · suelo mojado ${weather().wet.toFixed(2)}${ok ? '' : ` · quedó en h=${r.y.toFixed(0)} (meta ${heightOf(b)})`}`);
 }
 function heightOf(p: { x: number; z: number }) { return T.heightAt(p.x, p.z).toFixed(0); }

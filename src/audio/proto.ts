@@ -2,7 +2,7 @@
 // grabaciones de public/audio; el resto sigue sintetizado. Mientras las
 // grabaciones cargan (o si fallan), suena la versión sintetizada.
 
-import { clamp, lerp } from '../player/state.ts';
+import { clamp, lerp, smoothstep } from '../player/state.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -19,6 +19,7 @@ export interface AudioFrame {
   strain: number; // 0..1+: cuánta fuerza se hace (fracción de la máxima)
   fatigue: number;
   heartPhase: number; // 0..1 dentro del latido
+  heartAbove: number; // latidos por minuto por encima del reposo
   exhausted: boolean;
   pushing: boolean;
   surface: string;
@@ -89,6 +90,27 @@ export class ProtoAudio {
   private lastPebble = 0;
   private movingTime = 0;
   private prevLoad = 1;
+  private lastSting = 0;
+  // La voz (respiración, jadeos, suspiros, quejidos) es un solo canal: una
+  // cosa por vez. Lo que suena ahora, para poder cortarlo, y cuándo termina.
+  private voice: { srcs: AudioScheduledSourceNode[]; gains: GainNode[]; end: number } | null = null;
+  private voiceEnd = 0;
+  // Lo que hace el pecho, para la cámara: tramos de inhalar, exhalar, jadeo
+  // (sigue la envolvente de la grabación) y contener (durante un quejido).
+  private chest: { t0: number; t1: number; kind: 'in' | 'out' | 'env' | 'hold'; depth: number; env?: Float32Array; rate?: number; from: number }[] = [];
+  private chestLift = 0.3;
+  private pantEnv = new Map<AudioBuffer, Float32Array>();
+  // Ambiente: capas de vida que dependen de la hora y la altura.
+  private windAlt: GainNode;
+  private cicadaBus: GainNode;
+  private cricketBus: GainNode;
+  private birdBus: GainNode;
+  private crickets: { gate: GainNode; period: number; next: number }[] = [];
+  private cricketSynth = true;
+  private cicadaSynth: GainNode;
+  private birds: AudioBuffer[] = [];
+  private nextBird = 0;
+  private birdLevel = 0;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -155,7 +177,8 @@ export class ProtoAudio {
     this.windGain = this.ctx.createGain();
     this.windGain.gain.value = 0.05;
     this.windSynthGain = this.ctx.createGain();
-    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.ambient);
+    this.windAlt = this.ctx.createGain();
+    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.windAlt).connect(this.ambient);
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.07;
     const lfoGain = this.ctx.createGain();
@@ -169,7 +192,19 @@ export class ProtoAudio {
     lfo2.connect(lfo2Gain).connect(wf.frequency);
     lfo2.start();
 
+    // Vida: chicharras de día, grillos de noche, pájaros (si hay grabaciones).
+    this.cicadaBus = this.ctx.createGain();
+    this.cricketBus = this.ctx.createGain();
+    this.birdBus = this.ctx.createGain();
+    for (const b of [this.cicadaBus, this.cricketBus, this.birdBus]) {
+      b.gain.value = 0;
+      b.connect(this.ambient);
+    }
+    this.cicadaSynth = this.makeCicadas();
+    this.makeCrickets();
+
     void this.loadSamples();
+    void this.loadAmbience();
   }
 
   private async loadBuffer(name: string): Promise<AudioBuffer> {
@@ -190,6 +225,7 @@ export class ProtoAudio {
       ]);
       this.samples = { wind, walk, run, pant, grunt };
       this.harvestClicks([...walk, ...run]);
+      for (const b of pant) this.pantEnv.set(b, this.envelope(b));
       this.startWind(wind);
     } catch (err) {
       console.warn('No se pudieron cargar los sonidos grabados; sigue el sintetizado.', err);
@@ -506,6 +542,201 @@ export class ProtoAudio {
     }
   }
 
+  // ── Manos ──────────────────────────────────────────────────────────────
+
+  /** Destino de un sonido de mano: un poco hacia su lado. */
+  private handOut(side: number): AudioNode {
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = side === 0 ? -0.45 : 0.45;
+    p.connect(this.master);
+    return p;
+  }
+
+  /** La palma se apoya en la piedra: palmada sorda de piel contra piedra,
+   *  y si la mano está sucia, la tierra que cruje entre la palma y la roca.
+   *  Con la mano lastimada, a veces un "tss" de dolor. */
+  handPlant(side: number, dirt: number, wound: number, hurry: number): void {
+    const now = this.ctx.currentTime;
+    const out = this.handOut(side);
+    const k = clamp(0.7 + 0.6 * hurry, 0.5, 1.4) * (0.8 + Math.random() * 0.4);
+    this.burst({ dur: 0.03 + Math.random() * 0.02, gain: 0.11 * k, type: 'bandpass', freq: 700 + Math.random() * 600, q: 0.8, attack: 0.002, dest: out });
+    this.thump(0.07 * k, 130 + Math.random() * 50, 0.06, 0, now, out);
+    const n = Math.round(1 + dirt * 6 * Math.random());
+    for (let i = 0; i < n; i++) this.grit(now + 0.004 + Math.random() * 0.05, 0.05 + 0.08 * dirt, out);
+    if (wound > 0.35 && now - this.lastSting > 4 && Math.random() < wound * 0.6) {
+      this.lastSting = now;
+      // Aire entre los dientes.
+      this.burst({ at: now + 0.06, dur: 0.3 + Math.random() * 0.15, gain: 0.045 + 0.04 * wound, type: 'bandpass', freq: 4800 + Math.random() * 1200, q: 1.2, attack: 0.04 });
+    }
+  }
+
+  /** La palma se despega: un roce corto de piel y, si está sucia, unos
+   *  granitos de tierra que caen. */
+  handLift(side: number, dirt: number): void {
+    const now = this.ctx.currentTime;
+    const out = this.handOut(side);
+    this.burst({ dur: 0.07 + Math.random() * 0.05, gain: 0.025 * (0.8 + Math.random() * 0.4), type: 'bandpass', freq: 1800 + Math.random() * 900, q: 0.7, attack: 0.02, dest: out });
+    const n = Math.round(dirt * 4 * Math.random());
+    for (let i = 0; i < n; i++) this.grit(now + 0.05 + Math.random() * 0.3, 0.03 + 0.04 * dirt, out);
+  }
+
+  /** Un granito de tierra o arena. */
+  private grit(at: number, gain: number, out: AudioNode): void {
+    const bank = Math.random() < 0.5 ? this.clicks.sand : this.clicks.small;
+    const src = this.ctx.createBufferSource();
+    src.buffer = bank[Math.floor(Math.random() * bank.length)];
+    src.playbackRate.value = 0.9 + Math.random() * 0.4;
+    const g = this.ctx.createGain();
+    g.gain.value = gain * (0.4 + Math.random() * 0.6);
+    src.connect(g).connect(out);
+    src.start(at);
+  }
+
+  // ── Ambiente ───────────────────────────────────────────────────────────
+
+  /** Grabaciones opcionales de ambiente en public/audio: amb_cicadas.ogg,
+   *  amb_crickets.ogg (bucles) y amb_birds_01.ogg, amb_birds_02.ogg, …
+   *  (cantos sueltos). Si no están, quedan los sintetizados (sin pájaros). */
+  private async loadAmbience(): Promise<void> {
+    const tryLoad = async (name: string) => {
+      try {
+        return await this.loadBuffer(name);
+      } catch {
+        return null;
+      }
+    };
+    const [cicadas, crickets] = await Promise.all([tryLoad('amb_cicadas'), tryLoad('amb_crickets')]);
+    if (cicadas) {
+      this.cicadaSynth.gain.setTargetAtTime(0, this.ctx.currentTime, 1);
+      this.ambLoop(cicadas, this.cicadaBus);
+    }
+    if (crickets) {
+      this.cricketSynth = false;
+      this.ambLoop(crickets, this.cricketBus);
+    }
+    for (let i = 1; i <= 12; i++) {
+      const b = await tryLoad(`amb_birds_${String(i).padStart(2, '0')}`);
+      if (!b) break;
+      this.birds.push(b);
+    }
+  }
+
+  /** Bucle de ambiente: dos copias desfasadas, abiertas en estéreo. */
+  private ambLoop(buffer: AudioBuffer, bus: GainNode): void {
+    for (const [rate, pan] of [[0.97, -0.5], [1.03, 0.5]] as const) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.playbackRate.value = rate;
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = pan;
+      src.connect(p).connect(bus);
+      src.start(0, Math.random() * buffer.duration);
+    }
+  }
+
+  /** Chicharras sintetizadas: ruido muy agudo en banda angosta, modulado a
+   *  ~70 Hz (el zumbido), con oleadas lentas. Dos, una a cada lado. */
+  private makeCicadas(): GainNode {
+    const out = this.ctx.createGain();
+    out.gain.value = 0.5;
+    out.connect(this.cicadaBus);
+    for (const [f, am, swell, pan] of [[5600, 68, 0.045, -0.6], [6300, 77, 0.06, 0.55]] as const) {
+      const src = this.loop(this.noise);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = 5;
+      const buzz = this.ctx.createGain();
+      buzz.gain.value = 0.5;
+      const o = this.ctx.createOscillator();
+      o.frequency.value = am;
+      const od = this.ctx.createGain();
+      od.gain.value = 0.5;
+      o.connect(od).connect(buzz.gain);
+      o.start();
+      const sw = this.ctx.createGain();
+      sw.gain.value = 0.6;
+      const l = this.ctx.createOscillator();
+      l.frequency.value = swell;
+      const ld = this.ctx.createGain();
+      ld.gain.value = 0.4;
+      l.connect(ld).connect(sw.gain);
+      l.start();
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = pan;
+      src.connect(bp).connect(buzz).connect(sw).connect(p).connect(out);
+    }
+    return out;
+  }
+
+  /** Grillos sintetizados: un tono agudo que se abre en pulsos (cri-cri-cri),
+   *  cada uno con su ritmo, tono y lado. */
+  private makeCrickets(): void {
+    for (const [f, period, pan] of [[4400, 0.62, -0.7], [4750, 0.81, 0.4], [4150, 0.7, 0.8]] as const) {
+      const o = this.ctx.createOscillator();
+      o.frequency.value = f;
+      const gate = this.ctx.createGain();
+      gate.gain.value = 0;
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = pan;
+      o.connect(gate).connect(p).connect(this.cricketBus);
+      o.start();
+      this.crickets.push({ gate, period, next: 0 });
+    }
+  }
+
+  /** Por cuadro: hora del día (0 amanecer, 0.42 mediodía, 0.72 atardecer,
+   *  ≥ 0.9 noche) y avance en la montaña (0 base, 1 cima). Más arriba, menos
+   *  vida y más viento. */
+  setWorld(tod: number, progress: number): void {
+    const now = this.ctx.currentTime;
+    const life = 1 - smoothstep(0.3, 0.75, progress);
+    const bell = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
+    const cicadas = life * smoothstep(0.12, 0.25, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
+    const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
+    this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
+    this.cicadaBus.gain.setTargetAtTime(cicadas * 0.05, now, 1);
+    this.cricketBus.gain.setTargetAtTime(crickets * 0.035, now, 1);
+    this.birdBus.gain.setTargetAtTime(0.5, now, 1);
+    this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);
+
+    // Grillos: programa los cri-cri con un poco de anticipación.
+    if (this.cricketSynth && crickets > 0.01) {
+      for (const c of this.crickets) {
+        if (c.next < now) c.next = now + Math.random() * c.period;
+        while (c.next < now + 0.2) {
+          const t0 = c.next;
+          for (let k = 0; k < 3; k++) {
+            const t = t0 + k * 0.045;
+            c.gate.gain.setValueAtTime(0, t);
+            c.gate.gain.linearRampToValueAtTime(1, t + 0.006);
+            c.gate.gain.setValueAtTime(1, t + 0.018);
+            c.gate.gain.linearRampToValueAtTime(0, t + 0.026);
+          }
+          c.next += c.period * (0.92 + Math.random() * 0.16);
+        }
+      }
+    }
+
+    // Pájaros: cantos sueltos, lejanos y de lados distintos.
+    if (this.birds.length && this.birdLevel > 0.03 && now >= this.nextBird) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.pick(this.birds);
+      src.playbackRate.value = 0.94 + Math.random() * 0.12;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3000 + Math.random() * 4000;
+      const g = this.ctx.createGain();
+      g.gain.value = this.birdLevel * (0.25 + Math.random() * 0.6);
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.random() * 1.6 - 0.8;
+      src.connect(lp).connect(g).connect(p).connect(this.birdBus);
+      src.start(now);
+      this.nextBird = now + src.buffer.duration + lerp(16, 4, this.birdLevel) * (0.6 + Math.random() * 0.8);
+    }
+  }
+
   /** Oído (cámara) y piedra en el mundo: dirección, aire y eco. */
   setSpace(ear: Vec3, forward: Vec3, rock: Vec3): void {
     const t = this.ctx.currentTime;
@@ -558,6 +789,100 @@ export class ProtoAudio {
     return b;
   }
 
+  /** Envolvente de una grabación en cuadros de 10 ms, normalizada (0..1). */
+  private envelope(b: AudioBuffer): Float32Array {
+    const d = b.getChannelData(0), hop = Math.floor(b.sampleRate * 0.01);
+    const env = new Float32Array(Math.ceil(d.length / hop));
+    let max = 0;
+    for (let i = 0; i < env.length; i++) {
+      let sum = 0;
+      for (let k = i * hop; k < Math.min(d.length, (i + 1) * hop); k++) sum += d[k] * d[k];
+      env[i] = Math.sqrt(sum / hop);
+      max = Math.max(max, env[i]);
+    }
+    for (let i = 0; i < env.length; i++) env[i] /= max || 1;
+    return env;
+  }
+
+  /** Agrega un tramo de lo que hace el pecho. */
+  private chestSeg(t0: number, t1: number, kind: 'in' | 'out' | 'env' | 'hold', depth: number, env?: Float32Array, rate?: number): void {
+    this.chest = this.chest.filter((c) => c.t1 > this.ctx.currentTime - 1 && c.t0 < t0);
+    this.chest.push({ t0, t1, kind, depth, env, rate, from: this.chestLift });
+  }
+
+  /** Cuánto está inflado el pecho ahora (0..1, ya con la profundidad): para
+   *  que la cámara suba al inhalar y baje al exhalar, al ritmo de lo que se
+   *  oye. */
+  breathLift(): number {
+    const now = this.ctx.currentTime;
+    let seg = null;
+    for (const c of this.chest) if (c.t0 <= now) seg = c;
+    let target = this.chestLift;
+    if (seg) {
+      const u = clamp((now - seg.t0) / Math.max(0.01, seg.t1 - seg.t0), 0, 1);
+      const e = 0.5 - 0.5 * Math.cos(Math.PI * u); // suave en los extremos
+      if (seg.kind === 'in') target = lerp(seg.from, seg.depth, e);
+      else if (seg.kind === 'out') target = lerp(seg.from, 0.05, e);
+      else if (seg.kind === 'hold') target = Math.max(seg.from, 0.75 * seg.depth);
+      else if (seg.env && now < seg.t1) {
+        // Jadeo: en cada resoplido el pecho baja; entre uno y otro, sube.
+        const i = Math.min(seg.env.length - 1, Math.floor(((now - seg.t0) * (seg.rate ?? 1)) / 0.01));
+        target = seg.depth * (0.75 - 0.7 * seg.env[i]);
+      } else if (seg.kind === 'env') target = 0.35 * seg.depth;
+    }
+    // Suavizado, para que el pecho no salte entre tramos.
+    this.chestLift += (target - this.chestLift) * 0.25;
+    return this.chestLift;
+  }
+
+  /** Registra lo que suena ahora en la voz. */
+  private setVoice(srcs: AudioScheduledSourceNode[], gains: GainNode[], end: number): void {
+    this.voice = { srcs, gains, end };
+    this.voiceEnd = Math.max(this.voiceEnd, end);
+  }
+
+  /** Corta lo que esté sonando en la voz con un fundido rápido. */
+  private cutVoice(at: number): void {
+    const v = this.voice;
+    if (v && v.end > at) {
+      for (const g of v.gains) {
+        const p = g.gain;
+        if ('cancelAndHoldAtTime' in p) p.cancelAndHoldAtTime(at);
+        else (p as AudioParam).cancelScheduledValues(at);
+        p.setTargetAtTime(0, at, 0.025);
+      }
+      for (const src of v.srcs) {
+        try {
+          src.stop(at + 0.15);
+        } catch {
+          /* ya estaba programado para parar antes */
+        }
+      }
+    }
+    this.voice = null;
+    this.voiceEnd = Math.min(this.voiceEnd, at + 0.05);
+    this.chest = this.chest.filter((c) => c.t0 <= at);
+  }
+
+  /** Una grabación por la voz. Devuelve cuánto dura (s). */
+  private voicePlay(buffer: AudioBuffer, gain: number, rate: number, lowpass: number, at = this.ctx.currentTime): number {
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = lowpass;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(f).connect(g).connect(this.master);
+    src.start(at);
+    const d = buffer.duration / rate;
+    this.setVoice([src], [g], at + d);
+    const env = this.pantEnv.get(buffer);
+    if (env) this.chestSeg(at, at + d, 'env', clamp(0.5 + gain * 0.6, 0.5, 1), env, rate);
+    return d;
+  }
+
   /** Quejido de esfuerzo. Respeta una pausa mínima para no repetirse y,
    *  salvo que sea urgente (atajar, golpe), una pausa general entre quejidos
    *  de 2.5–4 s. Cada uno sale distinto: con dos grabaciones, varía tono,
@@ -570,6 +895,8 @@ export class ProtoAudio {
     if (since < minGap) return false;
     if (!opts.urgent && since < 2.5 + Math.random() * 1.5) return false;
     const effort = clamp(opts.effort ?? 0.5, 0, 1);
+    // El quejido manda: corta la respiración que esté sonando.
+    this.cutVoice(now);
     const buf = this.pick(this.samples.grunt);
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -591,12 +918,17 @@ export class ProtoAudio {
     // Corto ("hm!") o entero: con poco esfuerzo, más seguido corto.
     const short = Math.random() < lerp(0.55, 0.2, effort);
     const dur = short ? full * (0.35 + Math.random() * 0.25) : full;
-    g.gain.setValueAtTime(vol, now);
-    if (short) g.gain.setTargetAtTime(0.0001, now + dur * 0.8, 0.05);
+    if (short) g.gain.setTargetAtTime(0.0001, now + 0.03 + dur * 0.8, 0.05);
+    const at = now + 0.03; // deja terminar el fundido de lo cortado
+    g.gain.setValueAtTime(vol, at);
     src.connect(color).connect(lp).connect(g).connect(this.master);
-    src.start(now, offset);
-    src.stop(now + dur + 0.3);
-    this.lastGrunt = now + dur;
+    src.start(at, offset);
+    src.stop(at + dur + 0.3);
+    this.setVoice([src], [g], at + dur);
+    // Pujando, el pecho se traba lleno; al final suelta.
+    this.chestSeg(at, at + dur, 'hold', 0.85 + 0.15 * effort);
+    this.chestSeg(at + dur, at + dur + 0.35, 'out', 1);
+    this.lastGrunt = at + dur;
     // El jadeo espera a que termine el quejido.
     this.nextBreath = Math.max(this.nextBreath, now + dur + 0.15);
     // Cada tanto, después del quejido suelta el aire.
@@ -610,7 +942,8 @@ export class ProtoAudio {
   private sigh(fatigue: number, soft = false): void {
     const now = this.ctx.currentTime;
     // Si recién soltó un quejido, espera a que termine.
-    const at = Math.max(now + 0.12, this.lastGrunt + 0.05 + (soft ? Math.random() * 0.2 : 0));
+    const at = Math.max(now + 0.12, this.voiceEnd + 0.05 + (soft ? Math.random() * 0.2 : 0));
+    const srcs: AudioScheduledSourceNode[] = [], gains: GainNode[] = [];
     // Suave (después de un quejido): más corto y más bajo.
     const dur = lerp(1.0, 1.5, fatigue) * (0.9 + Math.random() * 0.2) * (soft ? 0.6 : 1);
     const vol = lerp(0.35, 0.6, fatigue) * (0.85 + Math.random() * 0.3) * (soft ? 0.55 : 1);
@@ -629,20 +962,28 @@ export class ProtoAudio {
       src.connect(lp).connect(g).connect(this.master);
       src.start(at);
       src.stop(at + dur + 0.3);
+      srcs.push(src);
+      gains.push(g);
     }
     // Aire: dos formantes de "ah" que bajan, como una exhalación larga.
     for (const [f0, f1, k] of [[760, 560, 1], [1250, 950, 0.6]] as const) {
-      this.burst({ at, dur, gain: vol * 0.12 * k, type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, attack: 0.09 });
+      const b = this.burst({ at, dur, gain: vol * 0.12 * k, type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, attack: 0.09 });
+      srcs.push(b.src);
+      gains.push(b.g);
     }
+    this.setVoice(srcs, gains, at + dur);
+    // Toma aire rápido y lo suelta largo.
+    this.chestSeg(Math.max(now, at - 0.35), at, 'in', soft ? 0.8 : 1);
+    this.chestSeg(at, at + dur, 'out', 1);
     this.nextBreath = Math.max(this.nextBreath, at + dur + 0.4);
   }
 
   /** Jadeo fuerte suelto, de esfuerzo (no del ritmo de la respiración). */
   private hardPant(fatigue: number): void {
     const now = this.ctx.currentTime;
-    if (!this.samples || now < this.lastGrunt) return; // no pisar un quejido
+    if (!this.samples || now < this.voiceEnd) return; // la voz está ocupada
     const rate = lerp(0.9, 1.02, fatigue) * (0.94 + Math.random() * 0.12);
-    const d = this.play(this.pick(this.samples.pant), lerp(0.6, 0.85, fatigue) * (0.85 + Math.random() * 0.3), rate, { lowpass: 3500 + Math.random() * 4500 });
+    const d = this.voicePlay(this.pick(this.samples.pant), lerp(0.6, 0.85, fatigue) * (0.85 + Math.random() * 0.3), rate, 3500 + Math.random() * 4500);
     this.nextBreath = Math.max(this.nextBreath, now + d + 0.2);
   }
 
@@ -785,7 +1126,7 @@ export class ProtoAudio {
     attack?: number;
     freqEnd?: number;
     dest?: AudioNode;
-  }): void {
+  }): { src: AudioBufferSourceNode; g: GainNode } {
     const t = opts.at ?? this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
@@ -802,6 +1143,7 @@ export class ProtoAudio {
     src.connect(f).connect(g).connect(opts.dest ?? this.master);
     src.start(t, Math.random() * 2);
     src.stop(t + opts.dur + 0.05);
+    return { src, g };
   }
 
   /** Golpe grave: seno con caída de tono más un chasquido. */
@@ -862,31 +1204,28 @@ export class ProtoAudio {
   /** Agotado: una exhalación larga y pesada (las manos siguen en la piedra). */
   exhausted(): void {
     if (this.samples) {
-      const d = this.play(this.pick(this.samples.pant), 0.9, 0.88);
-      this.nextBreath = Math.max(this.nextBreath, this.ctx.currentTime + d + 0.1);
+      // Agotarse manda sobre cualquier respiración en curso.
+      const now = this.ctx.currentTime;
+      this.cutVoice(now);
+      const d = this.voicePlay(this.pick(this.samples.pant), 0.9, 0.88, 20000, now + 0.03);
+      this.nextBreath = Math.max(this.nextBreath, now + d + 0.1);
       return;
     }
     this.burst({ dur: 1.3, gain: 0.2, type: 'bandpass', freq: 650, q: 0.7, attack: 0.05, freqEnd: 420 });
   }
 
-  handsOff(): void {
-    this.burst({ dur: 0.25, gain: 0.05, type: 'bandpass', freq: 1500, q: 0.5, attack: 0.02 });
-  }
-
-  handsOn(): void {
-    this.thump(0.15, 80, 0.15, 0.3);
-  }
-
   /** Un latido: "lub" grave y "dub" más suave. Más fuerte con el cansancio
    *  y con el esfuerzo (empujando fuerte, y un rato después de soltar). Con
    *  esfuerzo suma un golpe sordo audible también en parlantes chicos. */
-  private heartbeat(fatigue: number, exhausted: boolean, effort: number): void {
+  private heartbeat(fatigue: number, exhausted: boolean, above: number): void {
     const tired = Math.max(0, (fatigue - 0.2) / 0.8) ** 1.4 * (exhausted ? 0.55 : 0.4);
-    const pushing = clamp((effort - 0.3) / 0.6, 0, 1) ** 1.2 * 0.42;
-    const g = Math.max(tired, pushing);
+    // Se oye según lo acelerado que está: al soltar, el pulso se va
+    // espaciando y recién cerca del reposo deja de oírse.
+    const racing = clamp((above - 12) / 45, 0, 1) ** 1.1 * 0.45;
+    const g = Math.max(tired, racing);
     if (g < 0.01) return;
     const t = this.ctx.currentTime;
-    const thud = 0.25 * clamp(effort, 0, 1);
+    const thud = 0.25 * clamp(racing * 2.2, 0, 1);
     this.thump(g, 52, 0.16, thud);
     this.thump(g * 0.6, 44, 0.14, thud * 0.6, t + 0.17);
   }
@@ -895,11 +1234,7 @@ export class ProtoAudio {
   update(f: AudioFrame, dt: number): void {
     const now = this.ctx.currentTime;
     // El corazón: un latido cada vez que la fase vuelve a empezar.
-    if (f.heartPhase < this.lastHeart) {
-      // Esfuerzo del momento: fuerza que hace ahora o lo que le queda de antes.
-      const effortNow = Math.max(f.pushing ? clamp(f.strain, 0, 1) * 0.8 + 0.2 * this.exertion : 0, this.exertion);
-      this.heartbeat(f.fatigue, f.exhausted, effortNow);
-    }
+    if (f.heartPhase < this.lastHeart) this.heartbeat(f.fatigue, f.exhausted, f.heartAbove);
     this.lastHeart = f.heartPhase;
     const att = 1 / (1 + f.rockDistance / 8);
     this.rockRoll(f, att, dt);
@@ -920,8 +1255,9 @@ export class ProtoAudio {
       // Esfuerzo acumulado: sube empujando, más rápido con más fuerza.
       this.exertion = Math.min(1, this.exertion + dt * (0.02 + 0.16 * clamp(f.strain, 0, 1)));
     } else {
-      // Soltó: el cuerpo se recupera de a poco (unos 7 s).
-      this.exertion *= Math.exp(-dt / 7);
+      // Soltó: el cuerpo se recupera de a poco; muy cansado, tarda mucho más
+      // (de unos 7 s descansado a unos 20 s agotado).
+      this.exertion *= Math.exp(-dt / lerp(7, 20, f.fatigue));
       // Deja de empujar después de un rato: suelta el aire.
       if (this.pushOff === 0 && this.pushTime > 1.2 && !f.exhausted) this.sigh(f.fatigue);
       this.pushOff += dt;
@@ -972,7 +1308,7 @@ export class ProtoAudio {
     }
 
     // Respiración: tranquila → audible → jadeo.
-    if (now >= this.nextBreath) {
+    if (now >= this.nextBreath && now >= this.voiceEnd) {
       // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
       // Al soltar después de un esfuerzo sigue jadeando y se va calmando.
       const recovering = f.pushing ? 0 : 0.95 * this.exertion;
@@ -984,16 +1320,21 @@ export class ProtoAudio {
       const heavy = Math.max(effort, 0.9 * f.leash);
       if (this.samples && heavy > 0.45) {
         const k = clamp((heavy - 0.45) / 0.55, 0, 1);
-        const rate = lerp(0.9, 1.05, Math.pow(f.fatigue, 0.8)) * lerp(1, 0.86, f.leash) * (0.94 + Math.random() * 0.12);
+        // Muy cansado: respiraciones más hondas y largas, no más cortas.
+        const rate = lerp(1.02, 0.86, Math.pow(Math.max(f.fatigue, recovering), 0.8)) * lerp(1, 0.86, f.leash) * (0.94 + Math.random() * 0.12);
         const dyn = 0.8 + Math.random() * 0.35;
-        const d = this.play(this.pick(this.samples.pant), lerp(0.25, 0.8, k) * (f.pushing ? 1.1 : 1) * dyn, rate, { lowpass: 3000 + Math.random() * 5000 });
+        const d = this.voicePlay(this.pick(this.samples.pant), lerp(0.25, 0.8, k) * (f.pushing ? 1.1 : 1) * dyn, rate, 3000 + Math.random() * 5000);
         this.nextBreath = now + d + lerp(0.7, 0.05, k) * (0.8 + Math.random() * 0.4);
         this.breathIn = true;
       } else if (this.breathIn) {
-        this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25 });
+        const b = this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25 });
+        this.setVoice([b.src], [b.g], now + period * 0.4);
+        this.chestSeg(now, now + period * 0.4, 'in', lerp(0.35, 1, effort));
         this.nextBreath = now + period * 0.42;
       } else {
-        this.burst({ dur: period * 0.5, gain: vol, type: 'bandpass', freq: 750, q: 0.8, attack: period * 0.08 });
+        const b = this.burst({ dur: period * 0.5, gain: vol, type: 'bandpass', freq: 750, q: 0.8, attack: period * 0.08 });
+        this.setVoice([b.src], [b.g], now + period * 0.5);
+        this.chestSeg(now, now + period * 0.5, 'out', 1);
         this.nextBreath = now + period * 0.58;
       }
       this.breathIn = !this.breathIn;

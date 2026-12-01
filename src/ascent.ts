@@ -76,8 +76,10 @@ export class Ascent {
       }
 
       // Si la piedra quedó donde no se puede llegar, aparece en el último
-      // rellano. Sin explicación: algo la devuelve.
-      this.stillT = s.rockSpeed < 0.15 ? this.stillT + dt : 0;
+      // rellano. Sin explicación: algo la devuelve. Nunca con las manos en
+      // ella: si el jugador la toca, la alcanza.
+      const holding = s.phase === 'contact' || s.phase === 'engaging';
+      this.stillT = s.rockSpeed < 0.15 && !holding ? this.stillT + dt : 0;
       const lost = r.y < -60 || !Number.isFinite(r.y);
       if (lost || (this.stillT > 2.5 && !T.reachable(r.x, r.z))) {
         const l = this.lastLanding >= 0 ? T.landings[this.lastLanding] : null;

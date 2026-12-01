@@ -28,6 +28,9 @@ import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockCon
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
 import { ShadowBody } from './player/shadowBody.ts';
+import { WeatherAudio } from './audio/weatherAudio.ts';
+import { resetWeather, updateWeather, weather } from './world/weather.ts';
+import { WeatherFx } from './world/weatherFx.ts';
 import { updateWear } from './player/wear.ts';
 import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
@@ -103,6 +106,10 @@ async function main(): Promise<void> {
   // El cuerpo no se ve, pero proyecta sombra.
   const shadowBody = new ShadowBody();
   world.scene.add(shadowBody.group);
+  // El clima: lluvia, nieve, nubes y el suelo mojado. Los brazos y el cuerpo
+  // de la sombra no se mojan (sus colores los maneja cada uno).
+  const weatherFx = new WeatherFx(world.scene, [hands.group, shadowBody.group]);
+  let weatherAudio: WeatherAudio | null = null;
 
   // Estado inicial: en la base, con las manos sobre la piedra.
   let s = createPlayerState();
@@ -114,7 +121,10 @@ async function main(): Promise<void> {
     s = createPlayerState();
     leash = createLeash();
     if (dev.noLeash) leash.enabled = false;
-    if (freshAscent) ascent = new Ascent();
+    if (freshAscent) {
+      ascent = new Ascent();
+      resetWeather();
+    }
     updateDerived(s, ph);
     placeAtRock(s, ph);
   };
@@ -234,6 +244,7 @@ async function main(): Promise<void> {
     paused = p;
     screens.showPause(p, () => input.requestLock());
     audio?.setPaused(p);
+    weatherAudio?.setPaused(p);
   };
   input.onLockChange = (locked) => {
     if (!started) return;
@@ -244,6 +255,8 @@ async function main(): Promise<void> {
     if (audio) return;
     audio = new ProtoAudio();
     void audio.resume();
+    weatherAudio = new WeatherAudio();
+    void weatherAudio.resume();
   };
   canvas.addEventListener('click', () => {
     if (!started) return;
@@ -292,6 +305,7 @@ async function main(): Promise<void> {
 
   let resetHold = 0;
   let faint = 0;
+  let lens = 0;
   const rockFeel = new RockFeel();
   const rockLift = { h: 0, rise: 0 };
   const handWas: [boolean, boolean] = [false, false];
@@ -356,6 +370,7 @@ async function main(): Promise<void> {
     }
     updateFatigue(s, dt);
     updateWear(s, events, dt);
+    updateWeather(s.pos.y, dt);
 
     // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
@@ -388,6 +403,10 @@ async function main(): Promise<void> {
       else if (e.type === 'exhausted') audio.exhausted();
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'knocked') audio.knocked();
+      else if (e.type === 'collapse') {
+        audio.knocked();
+        audio.exhausted();
+      }
     }
 
     const t = ph.rock.translation();
@@ -413,6 +432,7 @@ async function main(): Promise<void> {
         strain: s.phase === 'contact' ? s.strain : 0,
         fatigue: s.fatigue,
         heartPhase: s.heartPhase,
+        heartAbove: s.heartRate - P.heartRest,
         exhausted: s.exhausted,
         pushing: s.pushing,
         surface: s.surface,
@@ -482,6 +502,8 @@ async function main(): Promise<void> {
     world.rock.quaternion.set(rq.x, rq.y, rq.z, rq.w);
     world.rock.updateMatrixWorld();
 
+    // El pecho sigue a las respiraciones que se oyen.
+    s.breathLift = audio ? audio.breathLift() : -1;
     placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip);
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
@@ -496,6 +518,8 @@ async function main(): Promise<void> {
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
+    weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    weatherAudio?.update(weather());
     renderer.toneMappingExposure = world.exposure;
     post.desat = 0.9 * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.
@@ -511,6 +535,11 @@ async function main(): Promise<void> {
     const fdt = paused ? 0 : sdt;
     faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
     post.faint = faint;
+    // Gotas sobre la vista: aparecen con la lluvia (más mirando hacia arriba)
+    // y tardan en secarse cuando para.
+    const lensWant = weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
+    lens += (lensWant - lens) * (1 - Math.exp(-fdt * (lensWant > lens ? 0.8 : 0.12)));
+    post.lens = lens;
     post.white = leash.white;
     post.black = ascent.black;
     post.render(world.scene, camera);
@@ -531,6 +560,8 @@ async function main(): Promise<void> {
       elbows: () => hands.elbows,
       lookNow: () => hands.lookNow(),
       lookInfo: () => hands.lookInfo(),
+      weather: () => weather(),
+      params: P,
     };
 }
 

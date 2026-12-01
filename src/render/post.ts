@@ -28,9 +28,46 @@ uniform float white;
 uniform float black;
 uniform float useMask;
 uniform float faint;
+uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
+uniform float time;
+uniform float aspect;
 varying vec2 vUv;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Gotas de lluvia sobre la vista: cada celda de una grilla puede tener una
+// gota que aparece, se desliza hacia abajo y se seca. Devuelve cuánto se
+// corre lo que se ve detrás (la gota hace de lente) y, en z, cuánto brilla
+// (abajo, donde junta la luz del cielo; negativo: el borde, más oscuro).
+vec3 drops(vec2 uv, float cells, float seed, float density) {
+  vec2 g = vec2(uv.x * aspect, uv.y) * cells;
+  vec2 id = floor(g);
+  float h = hash(id + seed);
+  // Cuántas celdas tienen gota: más cuanto más llueve.
+  if (hash(id + seed + 13.1) > lens * density) return vec3(0.0);
+  float life = fract(time * (0.05 + 0.08 * h) + h * 7.0);
+  vec2 c = vec2(0.25 + 0.5 * hash(id + seed + 1.7), 0.85 - life * 0.7);
+  vec2 d = fract(g) - c;
+  d.y *= 0.8; // un poco alargadas hacia abajo
+  float r = (0.12 + 0.14 * hash(id + seed + 5.3)) * (1.0 - life * 0.6);
+  float k = smoothstep(r, r * 0.75, length(d));
+  float edge = smoothstep(r * 0.6, r * 0.95, length(d)) * k;
+  float glint = smoothstep(0.2, 0.9, d.y / r * -1.0) * k * (1.0 - edge);
+  float fade = 1.0 - smoothstep(0.75, 1.0, life);
+  return vec3(-d * k * (1.8 / cells) * fade, (k * 0.06 + glint * 0.22 - edge * 0.22) * fade);
+}
+
 void main() {
-  vec3 c = texture2D(tColor, vUv).rgb;
+  vec2 uv = vUv;
+  float rim = 0.0;
+  if (lens > 0.001) {
+    vec3 a = drops(vUv, 7.0, 0.0, 0.4);
+    vec3 b = drops(vUv, 14.0, 31.0, 0.18);
+    uv += a.xy + b.xy * 0.7;
+    rim = a.z + b.z * 0.7;
+  }
+  vec3 c = texture2D(tColor, uv).rgb;
+  c *= 1.0 + rim; // brillo abajo de la gota, borde un poco más oscuro
   float d = distance(vUv, vec2(0.5)) * 1.41;
   // Desmayo: desenfoque, más hacia los bordes.
   if (faint > 0.001) {
@@ -38,7 +75,7 @@ void main() {
     vec3 acc = c;
     for (int i = 0; i < 8; i++) {
       float a = float(i) * 0.785398;
-      acc += texture2D(tColor, vUv + vec2(cos(a), sin(a) * 1.4) * r).rgb;
+      acc += texture2D(tColor, uv + vec2(cos(a), sin(a) * 1.4) * r).rgb;
     }
     c = mix(c, acc / 9.0, clamp(faint * 1.3, 0.0, 1.0));
   }
@@ -70,6 +107,8 @@ export class Post {
   black = 0;
   /** 0..1: la vista se nubla (cansancio). */
   faint = 0;
+  /** 0..1: gotas de lluvia sobre la vista. */
+  lens = 0;
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -93,6 +132,9 @@ export class Post {
         black: { value: 0 },
         useMask: { value: 0 },
         faint: { value: 0 },
+        lens: { value: 0 },
+        time: { value: 0 },
+        aspect: { value: 1 },
       },
       depthTest: false,
       depthWrite: false,
@@ -145,6 +187,9 @@ export class Post {
     u.black.value = this.black;
     u.useMask.value = useMask ? 1 : 0;
     u.faint.value = this.faint;
+    u.lens.value = this.lens;
+    u.time.value = performance.now() / 1000;
+    u.aspect.value = r.domElement.width / Math.max(1, r.domElement.height);
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);
   }

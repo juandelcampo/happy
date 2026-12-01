@@ -28,6 +28,7 @@ export type SimEvent =
   | { type: 'exhausted' }
   | { type: 'catch'; strength: number }
   | { type: 'knocked' }
+  | { type: 'collapse' } // se le aflojaron las piernas
   | { type: 'step'; surface: string; pushing: boolean; running: number };
 
 type V3 = { x: number; y: number; z: number };
@@ -82,9 +83,13 @@ export interface PlayerState {
   exhausted: boolean;
   holdT: number; // segundos desde que se dejó de empujar en pendiente
   weak: number; // 0..1: flojera de este momento (cansado, la fuerza cae a ratos)
+  collapsed: boolean; // cayó de rodillas (agotado, insistiendo)
+  kneel: number; // 0..1: cuánto está de rodillas (suavizado)
+  insistT: number; // s insistiendo en empujar agotado
   bodyClock: number; // s, para las flojeras
   heartRate: number; // latidos por minuto (suavizado)
   heartPhase: number; // 0..1 dentro del latido actual
+  breathLift: number; // 0..1 cuánto está inflado el pecho (del audio); < 0 si no hay
   lastEscape: EscapeCause | null; // para el panel de depuración
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
@@ -133,9 +138,13 @@ export function createPlayerState(): PlayerState {
     exhausted: false,
     holdT: 0,
     weak: 0,
+    collapsed: false,
+    kneel: 0,
+    insistT: 0,
     bodyClock: 0,
     heartRate: 60,
     heartPhase: 0,
+    breathLift: -1,
     anchored: false,
     lastEscape: null,
     engageT: 0,

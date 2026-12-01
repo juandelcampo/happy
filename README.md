@@ -84,6 +84,7 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 ## Arquitectura
 
 - `src/world/course.ts`: perfil, alturas y superficies (sin dependencias).
+- `src/player/shadowBody.ts`: la sombra del personaje: un maniquí animado e invisible (lo prepara `node tools/character-model.mjs` desde `assets-src/character/`), con los brazos en los puntos de agarre y los pies sobre el terreno.
 - `src/world/rockShape.ts` y `src/world/rockModel.ts`: forma de la piedra. El casco de la física sale del modelo (`public/models/rock.glb`) y lo genera `node tools/rock-model.mjs`; la malla visible la carga `scene.ts`.
 - `src/physics.ts`: Rapier: heightfield, frenos y la piedra.
 - `src/player/push.ts`: empujar, sostener, soltar y perder la piedra.
@@ -118,6 +119,13 @@ Los brazos que se ven están en esos mismos puntos.
 - Brazos: ["Rigged Arms"](https://sketchfab.com/3d-models/rigged-arms-76f4c7ae0b3e4cf9a57613ab991fad06)
   de mrgyarmati, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Se usa el esqueleto original; la pose se calcula en `src/player/armRig.ts`.
+- Truenos: ["Thunder Clap OWB KY"](https://freesound.org/people/Dave%20Welsh/sounds/194364/)
+  de Dave Welsh (recortado: `public/audio/thunder_close.ogg`) y
+  ["Thunder Strike"](https://freesound.org/people/AyaDrevis/sounds/652690/) de AyaDrevis
+  (`public/audio/thunder_far.ogg`), licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Cuerpo de la sombra: ["Universal Animation Library"](https://quaternius.com/packs/universalanimationlibrary.html)
+  de [Quaternius](https://quaternius.com), licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+  Solo se usan cinco animaciones (`tools/character-model.mjs`); el cuerpo es invisible y solo proyecta sombra.
 - Árboles muertos: ["Dead-tree-004"](https://sketchfab.com/3d-models/dead-tree-004-fdeabba6b92b4cb4a16da16088071d26),
   ["Dead-tree-005"](https://sketchfab.com/3d-models/dead-tree-005-168fd43e945b4e5187df2b1d5ab913a3),
   ["Dead-tree-009"](https://sketchfab.com/3d-models/dead-tree-009-4b735a5eece24deb8e2ab129405a82a4) y

@@ -789,7 +789,11 @@ export function mountainTerrain(): TerrainDef {
     },
     reachable(x, z) {
       if (Math.abs(x) > EXT - 10 || Math.abs(z) > EXT - 10) return false;
-      const g = Math.hypot(mountainHeight(x + 1, z) - mountainHeight(x - 1, z), mountainHeight(x, z + 1) - mountainHeight(x, z - 1)) / 2;
+      // La ruta (y su borde) siempre: el desnivel y las paredes de la cornisa
+      // no la vuelven inalcanzable.
+      if (sample(MASK, x, z) > 40) return true;
+      // Afuera, la pendiente medida en 4 m (un escalón no es un barranco).
+      const g = Math.hypot(mountainHeight(x + 2, z) - mountainHeight(x - 2, z), mountainHeight(x, z + 2) - mountainHeight(x, z - 2)) / 4;
       return g < Math.tan((40 * Math.PI) / 180);
     },
   };

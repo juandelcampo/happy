@@ -1,18 +1,20 @@
 // La sombra del personaje. El cuerpo no se ve (solo los brazos, en primera
-// persona), pero proyecta sombra: un cuerpo articulado de proporciones
-// humanas, invisible, que sigue la pose.
+// persona), pero proyecta sombra: un maniquí con esqueleto y animaciones
+// capturadas (Universal Animation Library de Quaternius, CC0), invisible.
 //
-// - Rodillas y codos por cinemática inversa de dos huesos.
-// - Nada va directo a su lugar: manos, cadera y torso siguen a su objetivo
-//   con resortes amortiguados, así el movimiento tiene peso y arrastre.
-// - Caminando: un pie apoyado queda fijo en el suelo (sigue el terreno) y el
-//   otro se levanta y avanza; la cadera se balancea; los brazos van al revés
-//   que las piernas.
-// - Empujando: el cuerpo inclinado contra la piedra, los pies atrás
-//   clavándose paso a paso, los brazos a donde las manos están agarradas.
-// - La cabeza mira a donde mira el jugador; cansado, se encorva.
+// La animación pone el movimiento; el juego corrige encima lo que ella no
+// sabe:
+// - Qué animación y a qué velocidad: quieto, caminar, trotar, correr o
+//   empujar, mezcladas según el estado y la velocidad real.
+// - Empujando, los brazos van a donde la física tiene agarradas las manos
+//   (cinemática inversa, conservando el codo de la animación).
+// - Los pies pisan el terreno real: en pendiente la pierna se dobla en vez
+//   de flotar o meterse en el suelo.
+//
+// El modelo lo prepara tools/character-model.mjs.
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { heightAt } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
@@ -20,370 +22,243 @@ import type { PlayerState } from './state.ts';
 // sombras lo dibuja igual.
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
-function part(geo: THREE.BufferGeometry): THREE.Mesh {
-  const m = new THREE.Mesh(geo, ghost);
-  m.castShadow = true;
-  m.receiveShadow = false;
-  m.frustumCulled = false; // invisible igual; que siempre llegue al pase de sombras
-  return m;
-}
+/** Altura del personaje (m); el modelo mide 1,83. */
+const HEIGHT = 1.78;
+const SCALE = HEIGHT / 1.83;
+/** Velocidad (m/s) a la que cada animación avanza "de verdad" a escala 1. */
+const ANIM_SPEED = { walk: 1.1, jog: 2.6, sprint: 4.2, push: 0.28 };
+/** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
+const ANKLE = 0.1 * SCALE;
 
-/** Une geometrías en una sola, solo con posiciones. */
-function mergeAll(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const flat = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-  let n = 0;
-  for (const g of flat) n += g.getAttribute('position').count;
-  const pos = new Float32Array(n * 3);
-  let o = 0;
-  for (const g of flat) {
-    pos.set(g.getAttribute('position').array as Float32Array, o);
-    o += g.getAttribute('position').count * 3;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.computeVertexNormals();
-  return out;
-}
-
-/** Un hueso de `len` m (punta a punta) de su origen hacia +Y: radio r0 abajo, r1 arriba. */
-function bone(r0: number, r1: number, len: number): THREE.Mesh {
-  const mid = Math.max(0.001, len - r0 - r1);
-  const body = new THREE.CylinderGeometry(r1, r0, mid, 10, 1);
-  body.translate(0, r0 + mid / 2, 0);
-  const a = new THREE.SphereGeometry(r0, 10, 6);
-  a.translate(0, r0, 0);
-  const b = new THREE.SphereGeometry(r1, 10, 6);
-  b.translate(0, len - r1, 0);
-  return part(mergeAll([body, a, b]));
-}
-
-/** Un volumen: elipsoide de semiejes (x, y, z). */
-function blob(x: number, y: number, z: number): THREE.Mesh {
-  const g = new THREE.SphereGeometry(1, 14, 10);
-  g.scale(x, y, z);
-  return part(g);
-}
-
-const UP = new THREE.Vector3(0, 1, 0);
-const X = new THREE.Vector3(1, 0, 0);
-const Z = new THREE.Vector3(0, 0, 1);
-const _d = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _e = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _t = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _o = new THREE.Vector3();
+const _dn = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _qw = new THREE.Quaternion();
+const _qp = new THREE.Quaternion();
 
-/** Orienta un hueso (de su origen hacia +Y) para que vaya de `a` a `b`. */
-function lay(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3): void {
-  m.position.copy(a);
-  _d.subVectors(b, a);
-  if (_d.lengthSq() < 1e-8) return;
-  m.quaternion.setFromUnitVectors(UP, _d.normalize());
+/** Gira un hueso en espacio del mundo. */
+function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion): void {
+  bone.getWorldQuaternion(_qw);
+  bone.parent!.getWorldQuaternion(_qp).invert();
+  bone.quaternion.copy(_qp.multiply(_q.copy(delta).multiply(_qw)));
+  bone.updateMatrixWorld(true);
+}
+
+/** Gira el hueso para que la dirección `from` pase a ser `to` (mundo). */
+function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
+  if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
+  rotateWorld(bone, new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize()));
 }
 
 /**
- * Dos huesos de largo l1 y l2 desde `a` hacia `target`, con la articulación
- * del medio hacia `pole`. Deja la articulación en `mid` y la punta en `end`.
+ * Cinemática inversa de dos huesos (brazo o pierna): lleva la punta `end`
+ * hacia `target` conservando hacia dónde se dobla la articulación en la pose
+ * actual (la de la animación). `w` mezcla con la pose original.
  */
-function twoBone(a: THREE.Vector3, target: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, mid: THREE.Vector3, end: THREE.Vector3): void {
-  _u.subVectors(target, a);
-  const d = THREE.MathUtils.clamp(_u.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999);
+function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number): void {
+  if (w <= 0.001) return;
+  root.getWorldPosition(_a);
+  joint.getWorldPosition(_b);
+  end.getWorldPosition(_c);
+  const l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c);
+  // Hacia dónde se dobla ahora: la articulación respecto de la línea raíz–punta.
+  _u.subVectors(_c, _a).normalize();
+  const pole = new THREE.Vector3().subVectors(_b, _a);
+  pole.addScaledVector(_u, -pole.dot(_u));
+  if (pole.lengthSq() < 1e-8) pole.set(0, 0, 1);
+  // Objetivo, mezclado con la pose de la animación.
+  _t.lerpVectors(_c, target, w);
+  _u.subVectors(_t, _a);
+  const d = THREE.MathUtils.clamp(_u.length(), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
   _u.normalize();
-  _v.copy(pole).addScaledVector(_u, -pole.dot(_u));
-  if (_v.lengthSq() < 1e-8) _v.set(0, 1, 0).addScaledVector(_u, -_u.y);
-  _v.normalize();
+  pole.addScaledVector(_u, -pole.dot(_u)).normalize();
   const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
-  const sinA = Math.sqrt(1 - cosA * cosA);
-  mid.copy(a).addScaledVector(_u, l1 * cosA).addScaledVector(_v, l1 * sinA);
-  end.copy(a).addScaledVector(_u, d);
+  _e.copy(_a).addScaledVector(_u, l1 * cosA).addScaledVector(pole, l1 * Math.sqrt(1 - cosA * cosA));
+  aim(root, _b.clone().sub(_a), _e.clone().sub(_a));
+  joint.getWorldPosition(_b);
+  end.getWorldPosition(_c);
+  aim(joint, _c.clone().sub(_b), _v.copy(_a).addScaledVector(_u, d).sub(_b));
 }
 
-// Medidas (m), de una persona de ~1,78.
-const THIGH = 0.44;
-const SHIN = 0.43;
-const UPPER = 0.29;
-const FORE = 0.27;
-const SPINE = 0.5; // de la cadera a la base del cuello
-const HIP_W = 0.1; // media distancia entre caderas
-const SHOULDER_W = 0.19;
+type Clip = 'idle' | 'walk' | 'jog' | 'sprint' | 'push' | 'kneel';
+const CLIPS: Record<Clip, string> = {
+  idle: 'Idle_Loop',
+  walk: 'Walk_Loop',
+  jog: 'Jog_Fwd_Loop',
+  sprint: 'Sprint_Loop',
+  push: 'Push_Loop',
+  kneel: 'Crouch_Idle_Loop', // de rodillas contra la piedra, agotado
+};
 
-interface Foot {
-  at: THREE.Vector3; // dónde está (apoyado, queda quieto)
-  from: THREE.Vector3; // de dónde salió el paso
-  to: THREE.Vector3; // a dónde va
-  lift: number; // 0..1 durante el paso
-  planted: boolean;
-}
-
-/** Un resorte amortiguado en 3D: sigue a su objetivo con inercia. */
-class Spring {
-  readonly x = new THREE.Vector3();
-  private v = new THREE.Vector3();
-  private ready = false;
-  /** `hz`: qué tan rápido responde; `zeta` < 1 rebota un poco. */
-  step(target: THREE.Vector3, dt: number, hz: number, zeta: number): THREE.Vector3 {
-    if (!this.ready || dt <= 0) {
-      if (!this.ready) this.x.copy(target);
-      this.ready = true;
-      return this.x;
-    }
-    const w = 2 * Math.PI * hz;
-    const h = Math.min(dt, 1 / 30);
-    for (let t = 0; t < dt - 1e-6; t += h) {
-      const st = Math.min(h, dt - t);
-      // a = w² (objetivo − x) − 2 ζ w v
-      _a.subVectors(target, this.x).multiplyScalar(w * w).addScaledVector(this.v, -2 * zeta * w);
-      this.v.addScaledVector(_a, st);
-      this.x.addScaledVector(this.v, st);
-    }
-    return this.x;
-  }
-}
-const _a = new THREE.Vector3();
-
-/** Gira `v` alrededor de `axis` (unitario) `ang` rad. */
-function turn(v: THREE.Vector3, axis: THREE.Vector3, ang: number): THREE.Vector3 {
-  return v.applyAxisAngle(axis, ang);
+interface Rig {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Record<Clip, THREE.AnimationAction>;
+  bones: Record<string, THREE.Bone>;
 }
 
 export class ShadowBody {
   readonly group = new THREE.Group();
-  private pelvis = blob(0.17, 0.11, 0.11);
-  private belly = blob(0.15, 0.14, 0.11);
-  private chest = blob(0.19, 0.16, 0.12);
-  private neck = bone(0.055, 0.05, 0.12);
-  private head = blob(0.085, 0.115, 0.1);
-  private thighs = [bone(0.065, 0.085, THIGH), bone(0.065, 0.085, THIGH)];
-  private shins = [bone(0.045, 0.06, SHIN), bone(0.045, 0.06, SHIN)];
-  private feet = [blob(0.05, 0.04, 0.13), blob(0.05, 0.04, 0.13)];
-  private uppers = [bone(0.045, 0.055, UPPER), bone(0.045, 0.055, UPPER)];
-  private fores = [bone(0.035, 0.042, FORE), bone(0.035, 0.042, FORE)];
-  private palms = [blob(0.045, 0.02, 0.09), blob(0.045, 0.02, 0.09)];
-
-  private lean = 0;
-  private hunch = 0;
-  private clock = 0;
-  private hipSpring = new Spring();
-  private handSprings = [new Spring(), new Spring()];
-  private elbowSprings = [new Spring(), new Spring()];
-  private chestTwist = 0;
+  private rig: Rig | null = null;
+  private weights: Record<Clip, number> = { idle: 1, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
   private speed = 0; // m/s del cuerpo, suavizada
-  private lastPos: { x: number; y: number; z: number } | null = null;
-  private stepped = 0; // último medio paso dado (stepPhase / π)
-  private foot: Foot[] = [0, 1].map(() => ({
-    at: new THREE.Vector3(),
-    from: new THREE.Vector3(),
-    to: new THREE.Vector3(),
-    lift: 1,
-    planted: true,
-  }));
-  private placed = false;
+  private lastPos: { x: number; z: number } | null = null;
+  private hands = [new THREE.Vector3(), new THREE.Vector3()];
+  private handsReady = [false, false];
+  private grip = 0; // 0..1: cuánto mandan los puntos de agarre sobre los brazos
+  private ray = new THREE.Raycaster(undefined, undefined, 0, 0.4);
 
-  constructor() {
-    for (const m of [
-      this.pelvis, this.belly, this.chest, this.neck, this.head,
-      ...this.thighs, ...this.shins, ...this.feet, ...this.uppers, ...this.fores, ...this.palms,
-    ])
-      this.group.add(m);
+  /** `load`: cargar el modelo (las pruebas sin navegador se lo pasan con useModel). */
+  constructor(load = true) {
+    if (!load) return;
+    new GLTFLoader()
+      .loadAsync(`${import.meta.env.BASE_URL}models/character.glb`)
+      .then((gltf) => this.useModel(gltf))
+      .catch((e) => console.warn('No se pudo cargar el cuerpo de la sombra.', e));
+  }
+
+  /** Arma el cuerpo con el modelo ya cargado. */
+  useModel(gltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): void {
+    const root = gltf.scene;
+    root.scale.setScalar(SCALE);
+    const bones: Record<string, THREE.Bone> = {};
+    root.traverse((o) => {
+      if ((o as THREE.Bone).isBone) bones[o.name] = o as THREE.Bone;
+      const m = o as THREE.SkinnedMesh;
+      if (m.isMesh) {
+        m.material = ghost;
+        m.castShadow = true;
+        m.receiveShadow = false;
+        m.frustumCulled = false; // invisible igual; que siempre llegue al pase de sombras
+      }
+    });
+    const mixer = new THREE.AnimationMixer(root);
+    const actions = {} as Record<Clip, THREE.AnimationAction>;
+    for (const key of Object.keys(CLIPS) as Clip[]) {
+      const clip = gltf.animations.find((c) => c.name === CLIPS[key]);
+      if (!clip) throw new Error(`character.glb: falta ${CLIPS[key]}`);
+      const a = mixer.clipAction(clip);
+      a.play();
+      a.setEffectiveWeight(key === 'idle' ? 1 : 0);
+      actions[key] = a;
+    }
+    this.group.add(root);
+    this.rig = { root, mixer, actions, bones };
   }
 
   /**
-   * `cam`: la cámara (los ojos). `rock`: la piedra visible, para llevar los
-   * brazos a donde las manos están agarradas.
+   * `rock`: la piedra visible, para llevar los brazos a donde las manos
+   * están agarradas.
    */
-  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number): void {
-    this.clock += dt;
-    const t = this.clock;
+  update(s: PlayerState, _cam: THREE.Camera, rock: THREE.Object3D, dt: number): void {
+    const rig = this.rig;
+    if (!rig) return;
     const contact = s.phase === 'contact' || s.phase === 'engaging';
-    const walking = s.phase === 'walking';
     const yaw = contact ? s.bodyYaw : s.lookYaw;
-    const F = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); // adelante
-    const R = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)); // derecha
-    const k = 1 - Math.exp(-dt * 4);
-    const ph = s.stepPhase; // avanza π por paso
-    // ¿Se está moviendo? (caminando con velocidad, o empujando y avanzando)
+
+    // Velocidad real del cuerpo.
     if (this.lastPos && dt > 0) {
       const v = Math.hypot(s.pos.x - this.lastPos.x, s.pos.z - this.lastPos.z) / dt;
-      this.speed += (Math.min(v, 6) - this.speed) * (1 - Math.exp(-dt * 6));
+      this.speed += (Math.min(v, 6) - this.speed) * (1 - Math.exp(-dt * 5));
     }
-    this.lastPos = { ...s.pos };
-    const gait = walking ? THREE.MathUtils.clamp(this.speed / 0.8, 0, 1) : s.pushing ? THREE.MathUtils.clamp(this.speed / 0.1, 0, 1) : 0;
-    const run = s.running;
+    this.lastPos = { x: s.pos.x, z: s.pos.z };
 
-    // Postura: inclinado contra la piedra (más con la fuerza), erguido
-    // caminando, un poco más al correr; cansado, encorvado.
-    const wantLean = contact ? 0.5 + 0.25 * Math.min(1, s.strain) : 0.05 + 0.2 * run;
-    this.lean += (wantLean - this.lean) * k;
-    this.hunch += (Math.min(1, s.fatigue * 1.2) * 0.35 + (contact ? 0.1 : 0) - this.hunch) * k;
-
-    // Ojos: la cabeza va ahí. La base del cuello, abajo y atrás; la cabeza un
-    // poco adelantada (postura natural, más cansado).
-    const eye = cam.position;
-    const neckBase = new THREE.Vector3().copy(eye).addScaledVector(UP, -0.19).addScaledVector(F, -0.11 - 0.05 * this.hunch);
-    const spineDir = new THREE.Vector3().copy(UP).multiplyScalar(Math.cos(this.lean)).addScaledVector(F, Math.sin(this.lean));
-
-    // Cadera: debajo de la columna. Caminando sube y baja (más baja con los
-    // dos pies apoyados), va hacia el pie de apoyo y se adelanta al empujar en
-    // cada paso; quieto, el peso pasa de un pie al otro despacio.
-    const hipTarget = new THREE.Vector3().copy(neckBase).addScaledVector(spineDir, -SPINE);
-    const bob = gait * (0.02 + 0.03 * run) * (Math.abs(Math.sin(ph)) - 0.6);
-    const shift = gait ? Math.sin(ph) * 0.035 : Math.sin(t * 0.35) * 0.025;
-    const drive = contact && s.pushing ? Math.max(0, Math.sin(ph)) * 0.04 : 0;
-    hipTarget.addScaledVector(UP, bob - 0.02).addScaledVector(R, shift).addScaledVector(F, drive);
-    const hipC = this.hipSpring.step(hipTarget, dt, 2.2, 0.55).clone();
-
-    // Giros: la pelvis gira con la pierna que avanza; el pecho, al revés
-    // (caminando) o hacia la mano que empuja (empujando).
-    const pelvisYaw = gait * Math.sin(ph) * (0.09 + 0.08 * run);
-    let chestYaw = -pelvisYaw * 0.8;
-    if (contact) chestYaw = ((s.forceR - s.forceL) / Math.max(1, s.forceL + s.forceR + 2000)) * 0.25;
-    this.chestTwist += (chestYaw - this.chestTwist) * (1 - Math.exp(-dt * 6));
-    const pelvisRoll = gait * Math.sin(ph) * 0.05; // cae del lado que no apoya
-    const Rp = turn(R.clone(), UP, pelvisYaw);
-    const Rc = turn(R.clone(), UP, this.chestTwist);
-
-    // Tronco: pelvis, vientre y pecho, con la columna curvada. El pecho respira.
-    const chestC = new THREE.Vector3().copy(neckBase).addScaledVector(spineDir, -0.14).addScaledVector(F, 0.03 * this.hunch);
-    const bellyC = new THREE.Vector3().lerpVectors(hipC, chestC, 0.55).addScaledVector(F, -0.015);
-    const breathe = 1 + 0.03 * Math.sin(t * Math.PI * 2 * (0.25 + s.fatigue * 0.5));
-    const qLean = new THREE.Quaternion().setFromAxisAngle(X, -this.lean);
-    const pose = (yawOff: number, roll: number) =>
-      new THREE.Quaternion().setFromAxisAngle(UP, yaw + yawOff).multiply(qLean).multiply(new THREE.Quaternion().setFromAxisAngle(Z, roll));
-    this.pelvis.position.copy(hipC);
-    this.pelvis.quaternion.copy(pose(pelvisYaw, pelvisRoll));
-    this.belly.position.copy(bellyC);
-    this.belly.quaternion.copy(pose((pelvisYaw + this.chestTwist) / 2, pelvisRoll / 2));
-    this.chest.position.copy(chestC);
-    this.chest.quaternion.copy(pose(this.chestTwist, -pelvisRoll * 0.5));
-    this.chest.scale.set(breathe, 1, breathe);
-
-    // Cuello y cabeza: la cabeza mira a donde mira el jugador; cansada, cae.
-    const look = new THREE.Vector3(
-      -Math.sin(s.lookYaw) * Math.cos(s.pitch),
-      Math.sin(s.pitch) - 0.25 * this.hunch,
-      -Math.cos(s.lookYaw) * Math.cos(s.pitch),
-    ).normalize();
-    const headC = new THREE.Vector3().copy(eye).addScaledVector(look, -0.07).addScaledVector(UP, 0.02);
-    lay(this.neck, neckBase, headC);
-    this.head.position.copy(headC);
-    this.head.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), look.clone().negate(), UP));
-
-    // Pies: empujando, atrás de la cadera (el cuerpo inclinado los clava).
-    const back = contact ? 0.4 + 0.3 * this.lean : 0.03;
-    const stride = contact ? 0.32 : 0.6 + 0.45 * run;
-    if (!this.placed) {
-      for (let i = 0; i < 2; i++) this.home(this.foot[i].at, hipC, F, R, i, back, 0);
-      this.stepped = Math.floor(ph / Math.PI);
-      this.placed = true;
+    // Qué animación: con la piedra, la de empujar (también sosteniendo);
+    // caminando, según la velocidad; si no, quieto.
+    const want: Record<Clip, number> = { idle: 0, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
+    if (contact) {
+      want.push = 1 - s.kneel;
+      want.kneel = s.kneel;
     }
-    const half = Math.floor(ph / Math.PI);
-    if (half !== this.stepped) {
-      const i = ((half % 2) + 2) % 2;
-      const f = this.foot[i];
-      f.from.copy(f.at);
-      this.home(f.to, hipC, F, R, i, back, stride * 0.5);
-      f.lift = 0;
-      f.planted = false;
-      this.stepped = half;
+    else if (s.phase === 'walking' && this.speed > 0.15) {
+      if (this.speed < ANIM_SPEED.walk * 1.6) want.walk = 1;
+      else if (this.speed < (ANIM_SPEED.jog + ANIM_SPEED.sprint) / 2) want.jog = 1;
+      else want.sprint = 1;
+    } else want.idle = 1;
+    const k = 1 - Math.exp(-dt * 6);
+    for (const key of Object.keys(want) as Clip[]) {
+      this.weights[key] += (want[key] - this.weights[key]) * k;
+      rig.actions[key].setEffectiveWeight(this.weights[key]);
     }
-    const want = new THREE.Vector3();
+    // A qué velocidad: la del cuerpo. Empujando, la de la piedra; sosteniendo
+    // sin empujar, casi quieta (la pose de hacer fuerza).
+    const sp = Math.max(this.speed, 0.05);
+    rig.actions.walk.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.walk, 0.5, 1.8);
+    rig.actions.jog.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.jog, 0.6, 1.6);
+    rig.actions.sprint.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.sprint, 0.7, 1.5);
+    rig.actions.push.timeScale = s.pushing
+      ? THREE.MathUtils.clamp(Math.max(0, s.rockSpeedAlong) / ANIM_SPEED.push, 0.25, 1.6)
+      : 0.05;
+    rig.mixer.update(dt);
+
+    // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
+    rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
+    rig.root.rotation.set(0, yaw + Math.PI, 0);
+    rig.root.updateMatrixWorld(true);
+    const B = rig.bones;
+
+    // Pies sobre el terreno real: el cuerpo baja hasta donde pisa el pie más
+    // bajo y cada pierna se acomoda a su suelo, conservando lo que el pie
+    // está levantado en la animación.
+    const animLift = [B.foot_l, B.foot_r].map((f) => f.getWorldPosition(_c).y - rig.root.position.y - ANKLE);
+    const ground = [B.foot_l, B.foot_r].map((f) => {
+      f.getWorldPosition(_c);
+      return heightAt(_c.x, _c.z);
+    });
+    const drop = Math.min(0, Math.min(ground[0], ground[1]) - rig.root.position.y);
+    if (drop < 0) {
+      rig.root.position.y += drop;
+      rig.root.updateMatrixWorld(true);
+    }
+    const legs = [
+      [B.thigh_l, B.calf_l, B.foot_l],
+      [B.thigh_r, B.calf_r, B.foot_r],
+    ] as const;
+    legs.forEach(([thigh, calf, foot], i) => {
+      foot.getWorldPosition(_c);
+      const target = new THREE.Vector3(_c.x, ground[i] + ANKLE + Math.max(0, animLift[i]), _c.z);
+      reach(thigh, calf, foot, target, 1);
+    });
+
+    // Brazos: con la piedra, a donde la física tiene agarradas las manos (o
+    // viajando a su nuevo apoyo, un poco separadas).
+    this.grip += ((contact ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 8));
     for (let i = 0; i < 2; i++) {
-      const f = this.foot[i];
-      this.home(want, hipC, F, R, i, back, 0);
-      if (f.planted && f.at.distanceTo(want) > stride + 0.25 && this.foot[1 - i].planted) {
-        f.from.copy(f.at);
-        f.to.copy(want);
-        f.lift = 0;
-        f.planted = false;
-      }
-      if (!f.planted) {
-        f.lift = Math.min(1, f.lift + dt * (3 + 2.5 * run));
-        const e = f.lift * f.lift * (3 - 2 * f.lift);
-        f.at.lerpVectors(f.from, f.to, e);
-        f.at.y = heightAt(f.at.x, f.at.z) + Math.sin(Math.PI * f.lift) * (0.09 + 0.08 * run);
-        if (f.lift >= 1) f.planted = true;
-      } else {
-        f.at.y = heightAt(f.at.x, f.at.z);
-      }
-    }
-
-    // Piernas: rodilla hacia adelante (y un poco afuera); nunca trabada.
-    const mid = new THREE.Vector3(), end = new THREE.Vector3();
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1;
-      const hip = new THREE.Vector3().copy(hipC).addScaledVector(Rp, side * HIP_W).addScaledVector(UP, side * pelvisRoll * HIP_W);
-      const ankle = new THREE.Vector3().copy(this.foot[i].at).addScaledVector(UP, 0.075);
-      // Que llegue con la rodilla apenas doblada aunque el pie esté justo debajo.
-      const reach = Math.min(hip.distanceTo(ankle), (THIGH + SHIN) * 0.993);
-      const legDir = new THREE.Vector3().subVectors(ankle, hip).normalize();
-      ankle.copy(hip).addScaledVector(legDir, reach);
-      twoBone(hip, ankle, THIGH, SHIN, new THREE.Vector3().copy(F).addScaledVector(R, side * 0.2), mid, end);
-      lay(this.thighs[i], hip, mid);
-      lay(this.shins[i], mid, end);
-      // Pie: apoyado, plano; despegando, talón arriba; en el aire, punta baja.
-      const ft = this.feet[i];
-      const lift = this.foot[i].planted ? 0 : this.foot[i].lift;
-      const toe = lift < 0.3 ? 0.5 * (lift / 0.3) : -0.35 * Math.sin(Math.PI * lift);
-      ft.position.copy(this.foot[i].at).addScaledVector(F, 0.06).addScaledVector(UP, 0.035);
-      ft.quaternion.setFromAxisAngle(UP, yaw + side * 0.12).multiply(new THREE.Quaternion().setFromAxisAngle(X, toe));
-    }
-
-    // Brazos.
-    for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? -1 : 1;
-      // Hombros: con el pecho; caídos y relajados, hacia adelante si cansado.
-      const shoulder = new THREE.Vector3()
-        .copy(neckBase)
-        .addScaledVector(Rc, side * SHOULDER_W)
-        .addScaledVector(spineDir, -0.05)
-        .addScaledVector(F, 0.02 * this.hunch);
       const g = s.grips[i];
+      const side = i === 0 ? 'l' : 'r';
+      let have = false;
       const target = new THREE.Vector3();
-      let hz = 4, zeta = 0.6;
-      const elbowPole = new THREE.Vector3();
-      if (contact && (g.planted || Number.isFinite(g.from.x))) {
-        // Empujando: la mano donde está agarrada (o viajando a su nuevo apoyo).
-        if (g.planted) target.set(g.local.x, g.local.y, g.local.z).applyMatrix4(rock.matrixWorld);
-        else target.set(g.from.x, g.from.y, g.from.z).lerp(_v.set(g.home.x, g.home.y, g.home.z), g.move);
-        hz = g.planted ? 12 : 6;
-        zeta = 0.8;
-        // El hombro se adelanta hacia la mano que se estira.
-        const pull = Math.max(0, shoulder.distanceTo(target) - (UPPER + FORE) * 0.8);
-        shoulder.addScaledVector(_d.subVectors(target, shoulder).normalize(), Math.min(0.07, pull));
-        elbowPole.copy(R).multiplyScalar(side * 0.75).addScaledVector(UP, -0.6).addScaledVector(F, -0.15);
-      } else {
-        // Caminando: péndulo desde el hombro, al revés que la pierna del mismo
-        // lado; el codo algo doblado y el antebrazo llega un poco después.
-        // Corriendo, codos a 90°.
-        const swingAmp = gait * (0.28 + 0.35 * run);
-        const swing = -Math.sin(ph) * side * swingAmp;
-        const upper = new THREE.Vector3(0, -1, 0);
-        turn(upper, Rc, -swing); // adelante/atrás
-        turn(upper, F, -side * 0.1); // un poco separado del cuerpo
-        const elbowAt = new THREE.Vector3().copy(shoulder).addScaledVector(upper, UPPER);
-        const bend = 0.25 + 0.25 * Math.max(0, -swing) + 1.2 * run + 0.15 * this.hunch;
-        const fore = turn(upper.clone(), Rc, -bend);
-        target.copy(elbowAt).addScaledVector(fore, FORE);
-        hz = 2.4;
-        zeta = 0.45;
-        elbowPole.copy(F).multiplyScalar(-1).addScaledVector(R, side * 0.25);
+      if (contact && g.planted) {
+        target.set(g.local.x, g.local.y, g.local.z).applyMatrix4(rock.matrixWorld);
+        // El apoyo está sobre el casco de la física, que envuelve a la piedra:
+        // llevarlo a la superficie que se ve, más lo que mide la mano.
+        const n = _n.set(g.normal.x, g.normal.y, g.normal.z).transformDirection(rock.matrixWorld);
+        this.ray.set(_o.copy(target).addScaledVector(n, 0.15), _dn.copy(n).negate());
+        const hit = this.ray.intersectObject(rock, false)[0];
+        if (hit) target.copy(hit.point);
+        target.addScaledVector(n, 0.03);
+        have = true;
+      } else if (contact && Number.isFinite(g.from.x)) {
+        target.set(g.from.x, g.from.y, g.from.z).lerp(new THREE.Vector3(g.home.x, g.home.y, g.home.z), g.move);
+        target.y += Math.sin(Math.PI * g.move) * 0.06;
+        have = true;
       }
-      const hand = this.handSprings[i].step(target, dt, hz, zeta);
-      const pole = this.elbowSprings[i].step(elbowPole, dt, 3, 0.8);
-      twoBone(shoulder, hand, UPPER, FORE, pole, mid, end);
-      lay(this.uppers[i], shoulder, mid);
-      lay(this.fores[i], mid, end);
-      // Mano: sigue al antebrazo, la palma hacia el cuerpo (o hacia la piedra).
-      const palm = this.palms[i];
-      _d.subVectors(end, mid).normalize();
-      palm.position.copy(end).addScaledVector(_d, 0.06);
-      palm.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), _d, contact ? F : R.clone().multiplyScalar(-side)));
+      if (!have) {
+        this.handsReady[i] = false;
+        continue;
+      }
+      if (!this.handsReady[i]) B[`hand_${side}`].getWorldPosition(this.hands[i]);
+      this.handsReady[i] = true;
+      this.hands[i].lerp(target, 1 - Math.exp(-dt * 25));
+      reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], this.hands[i], this.grip);
     }
-  }
-
-  /** Dónde va el pie `i`: atrás de la cadera `back` m y adelante `ahead` m. */
-  private home(out: THREE.Vector3, hipC: THREE.Vector3, F: THREE.Vector3, R: THREE.Vector3, i: number, back: number, ahead: number): THREE.Vector3 {
-    const side = i === 0 ? -1 : 1;
-    out.copy(hipC).addScaledVector(R, side * (HIP_W + 0.02)).addScaledVector(F, ahead - back);
-    out.y = heightAt(out.x, out.z);
-    return out;
   }
 }

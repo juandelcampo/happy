@@ -40,9 +40,13 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   const dip = smoothstep(0.55 - 0.45 * s.fatigue, 1 - 0.4 * s.fatigue, wave * 0.5 + 0.5);
   s.weak = P.fatigueEnabled ? Math.pow(s.fatigue, 1.2) * dip : 0;
 
-  // Corazón: sube rápido con el esfuerzo, baja despacio.
-  const want = P.heartRest + (P.heartMax - P.heartRest) * Math.pow(s.fatigue, 1.3) + 20 * effort * (s.pushing ? 1 : 0);
-  s.heartRate += (want - s.heartRate) * (1 - Math.exp(-dt * (want > s.heartRate ? 0.8 : 0.25)));
+  // De rodillas: cae rápido, se levanta despacio.
+  s.kneel += ((s.collapsed ? 1 : 0) - s.kneel) * (1 - Math.exp(-dt * (s.collapsed ? 6 : 0.9)));
+
+  // Corazón: sube rápido con el esfuerzo y baja despacio (unos 10 s), así
+  // al soltar se oye cómo se va espaciando.
+  const want = P.heartRest + (P.heartMax - P.heartRest) * Math.pow(s.fatigue, 1.3) + 40 * effort * (s.pushing ? 1 : 0);
+  s.heartRate += (want - s.heartRate) * (1 - Math.exp(-dt * (want > s.heartRate ? 0.8 : 0.1)));
   s.heartPhase = (s.heartPhase + (dt * s.heartRate) / 60) % 1;
 }
 
@@ -85,9 +89,13 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * (push + walking);
   const lunge = Math.abs(stepS) * 0.03 * b * push;
 
-  // Respiración: más rápida y profunda con el cansancio.
+  // Respiración: el pecho sube al inhalar y baja al exhalar, al ritmo de lo
+  // que se oye (audio). Sin audio todavía, una onda más rápida y profunda
+  // con el cansancio.
   const breathRate = 0.25 + s.fatigue * 0.6;
-  const breath = Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.012);
+  const breath = s.breathLift >= 0
+    ? (s.breathLift - 0.3) * 0.03
+    : Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.012);
 
   // Temblor de la vista con cansancio alto.
   // Temblor de la vista: cansancio alto, la correa, o empujar con toda la fuerza.
@@ -110,7 +118,8 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const roll = -side * 0.025;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
-  const eyeTarget = s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight;
+  const eyeTarget =
+    (s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight) - s.kneel * P.kneelDrop;
   s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * 3));
 
   // Cada latido se siente en la vista cuando el cansancio es alto.

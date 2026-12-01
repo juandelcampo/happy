@@ -1,0 +1,107 @@
+// El clima, según la zona de la montaña (la altura) y una variación lenta en
+// el tiempo. Abajo despejado; en la ladera se nubla; en los escalones llueve,
+// cada vez más hasta la capa de nubes; adentro, llovizna; arriba despejado,
+// frío y con viento, y nieva cerca de la cima.
+//
+// La lluvia moja el suelo de a poco y se seca despacio: mojado, la piedra
+// agarra menos el suelo y los pies también (push.ts). Sin dependencias de
+// dibujo: la física y los jugadores simulados lo usan igual.
+
+import { P } from '../config.ts';
+import { clamp, smoothstep } from '../player/state.ts';
+import { terrain } from './terrain.ts';
+
+export interface WeatherState {
+  cloud: number; // 0..1: cielo cubierto
+  rain: number; // 0..1
+  snow: number; // 0..1: nieve que cae
+  wind: number; // 0..1
+  wet: number; // 0..1: suelo mojado (acumulado)
+  time: number; // s
+  flash: number; // 0..1: luz del relámpago en este momento
+  /** Truenos en camino: cuándo llegan (s de `time`) y a qué distancia cayeron (m). */
+  thunders: { at: number; distance: number }[];
+}
+
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, wet: 0, time: 0, flash: 0, thunders: [] };
+
+// Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
+let nextStrike = 40;
+let strikeAt = -1;
+let doubleFlash = false;
+let flashGain = 1; // más brillante cuanto más cerca
+
+/** Cae un rayo ahora, a `distance` m (al azar si no se dice). */
+export function strike(distance = 300 + Math.random() ** 1.6 * 2700): void {
+  strikeAt = W.time;
+  doubleFlash = Math.random() < 0.45;
+  flashGain = clamp(1.15 - distance / 3000, 0.35, 1);
+  // El trueno llega a la velocidad del sonido.
+  W.thunders.push({ at: W.time + distance / 343, distance });
+  W.thunders.sort((a, b) => a.at - b.at); // uno cercano puede llegar antes que uno lejano
+}
+
+export function weather(): WeatherState {
+  return W;
+}
+
+/** Vuelve al clima de la base (al reiniciar). */
+export function resetWeather(): void {
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, wet: 0, time: 0, flash: 0, thunders: [] });
+  nextStrike = 40;
+  strikeAt = -1;
+}
+
+/**
+ * Por cuadro. `h`: altura del jugador. Las alturas de referencia son las de
+ * la capa de nubes del terreno; en la rampa (sin nubes), siempre despejado.
+ */
+export function updateWeather(h: number, dt: number): void {
+  W.time += dt;
+  const t = W.time;
+  const c = terrain().clouds;
+  let cloud = 0, rain = 0, snow = 0, wind = 0.15;
+  if (c) {
+    const cb = c.bottom, ct = c.top;
+    // Variación lenta: la lluvia no es igual cada vez (0,6..1).
+    const vary = 0.8 + 0.2 * Math.sin(t / 53) * Math.sin(t / 31 + 1.3);
+    cloud = smoothstep(cb * 0.2, cb * 0.55, h) * (1 - smoothstep(ct - 5, ct + 15, h));
+    rain = smoothstep(cb * 0.55, cb * 0.85, h) * (1 - 0.6 * smoothstep(cb + 5, cb + 25, h)) * (1 - smoothstep(ct - 25, ct, h)) * vary;
+    snow = smoothstep(ct + 30, ct + 75, h) * (0.7 + 0.3 * Math.sin(t / 41));
+    wind = 0.15 + 0.3 * smoothstep(0, cb, h) + 0.5 * smoothstep(ct - 10, ct + 40, h);
+  }
+  // Forzado desde el panel (para probar): -1 = automático.
+  if (P.weatherForce >= 0) {
+    rain = P.weatherForce;
+    cloud = Math.max(cloud, P.weatherForce);
+  }
+  // El cielo cambia despacio: no de un paso al otro.
+  const k = 1 - Math.exp(-dt / 6);
+  W.cloud += (cloud - W.cloud) * k;
+  W.rain += (rain - W.rain) * k;
+  W.snow += (snow - W.snow) * k;
+  W.wind += (wind - W.wind) * k;
+  // Tormenta: con lluvia fuerte, un rayo cada uno o dos minutos.
+  if (W.rain > 0.6) {
+    nextStrike -= dt;
+    if (nextStrike <= 0) {
+      strike();
+      nextStrike = 60 + Math.random() * 70;
+    }
+  }
+  // El relámpago: un destello (a veces dos) que se apaga enseguida.
+  const since = W.time - strikeAt;
+  W.flash =
+    strikeAt < 0 || since > 1
+      ? 0
+      : flashGain *
+        (Math.exp(-since * 14) * (since < 0.06 ? since / 0.06 : 1) +
+          (doubleFlash && since > 0.18 ? 0.8 * Math.exp(-(since - 0.18) * 10) : 0));
+
+  // Truenos que nadie escuchó (sin audio todavía): se descartan.
+  while (W.thunders.length && W.thunders[0].at < W.time - 5) W.thunders.shift();
+
+  // El suelo se moja con la lluvia y se seca despacio cuando para.
+  const dWet = W.rain > 0.05 ? W.rain / P.wetSeconds : -1 / P.drySeconds;
+  W.wet = clamp(W.wet + dWet * dt, 0, 1);
+}

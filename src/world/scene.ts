@@ -36,16 +36,19 @@ export function buildWorld(): World3D {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e6, 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  // Las sombras cubren 80 × 80 m alrededor del jugador, corridas hacia donde
+  // mira: lo que tiene adelante ya tiene sombra antes de llegar (con una zona
+  // chica, las de la ladera aparecían recién al acercarse).
+  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
   const sc = sun.shadow.camera;
-  sc.left = -16;
-  sc.right = 16;
-  sc.top = 16;
-  sc.bottom = -16;
+  sc.left = -SHADOW_HALF;
+  sc.right = SHADOW_HALF;
+  sc.top = SHADOW_HALF;
+  sc.bottom = -SHADOW_HALF;
   sc.near = 1;
-  sc.far = 120;
+  sc.far = 2 * SHADOW_LIGHT_DIST;
   sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.04;
+  sun.shadow.normalBias = 0.05;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -145,7 +148,13 @@ export function buildWorld(): World3D {
       sky.apply(timeOfDay, sun, hemi, fog, cam);
       const st = sky.state;
       // Sol (o luna) y sombra alrededor del jugador
-      sun.target.position.set(cam.position.x, cam.position.y - 1.5, cam.position.z);
+      cam.getWorldDirection(v3);
+      const lh = Math.hypot(v3.x, v3.z) || 1;
+      sun.target.position.set(
+        cam.position.x + (v3.x / lh) * SHADOW_HALF * 0.4,
+        cam.position.y - 1.5,
+        cam.position.z + (v3.z / lh) * SHADOW_HALF * 0.4,
+      );
       // La luz nunca baja de ~20°: con el sol rasante las sombras miden 20
       // veces el objeto, cruzan el valle por el aire y caen sueltas en la
       // pared de enfrente (un árbol que parece flotar). Además se apagan a
@@ -153,7 +162,16 @@ export function buildWorld(): World3D {
       const h = Math.hypot(st.sunDir.x, st.sunDir.z) || 1;
       const elev = Math.max(st.sunDir.y, SHADOW_MIN_ELEV);
       const flat = Math.sqrt(1 - elev * elev);
-      sun.position.copy(sun.target.position).addScaledVector(v3.set((st.sunDir.x / h) * flat, elev, (st.sunDir.z / h) * flat), 60);
+      const L = v3.set((st.sunDir.x / h) * flat, elev, (st.sunDir.z / h) * flat);
+      // La zona se mueve en pasos del tamaño de un punto del mapa de sombras:
+      // si no, los bordes de las sombras tiemblan al caminar.
+      shadowAx.crossVectors(WORLD_UP, L).normalize();
+      shadowAy.crossVectors(L, shadowAx);
+      const texel = (2 * SHADOW_HALF) / SHADOW_MAP;
+      const tp = sun.target.position;
+      const px = tp.dot(shadowAx), py = tp.dot(shadowAy);
+      tp.addScaledVector(shadowAx, Math.round(px / texel) * texel - px).addScaledVector(shadowAy, Math.round(py / texel) * texel - py);
+      sun.position.copy(tp).addScaledVector(L, SHADOW_LIGHT_DIST);
       sun.castShadow = st.sunDir.y > 0.02;
       sun.shadow.intensity = smoothstep(0.02, 0.2, st.sunDir.y);
 
@@ -251,6 +269,13 @@ function buildObstacles(): THREE.Group {
 
 /** Altura mínima de la luz que proyecta sombras (seno; 0,34 ≈ 20°). */
 const SHADOW_MIN_ELEV = 0.34;
+/** Media zona de sombras (m), resolución del mapa y distancia de la luz. */
+const SHADOW_HALF = 40;
+const SHADOW_MAP = 2048;
+const SHADOW_LIGHT_DIST = 110;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const shadowAx = new THREE.Vector3();
+const shadowAy = new THREE.Vector3();
 
 interface TreeSlot {
   x: number;
