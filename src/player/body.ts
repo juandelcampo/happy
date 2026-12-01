@@ -2,6 +2,8 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
+import { heightAt } from '../world/terrain.ts';
+import { climbEye, slopeFrame } from './climb.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
 /**
@@ -22,10 +24,14 @@ export function updateFatigue(s: PlayerState, dt: number): void {
     const resting = s.onLanding || s.anchored || (s.rockSpeed < 0.02 && s.forceL + s.forceR < 1);
     rate = -1 / (resting ? P.recoverRestSeconds : P.recoverHoldSeconds);
   } else if (s.phase === 'walking') {
-    // Escalar cansa como empujar fuerte; correr, algo; caminar descansa.
+    // Escalar: tirar cansa como empujar fuerte, colgado de una mano también;
+    // colgado de las dos, casi nada. Correr, algo; caminar descansa.
     const climbing = s.climb[0].planted || s.climb[1].planted;
+    const a = P.aerobic;
     rate = climbing
-      ? (0.75 - P.aerobic) / (1 - P.aerobic) / P.fatigueSeconds
+      ? s.effort > a
+        ? (s.effort - a) / (1 - a) / P.fatigueSeconds
+        : -(a - s.effort) / a / P.recoverHoldSeconds
       : s.running > 0.5
         ? P.runFatigue * s.running
         : -1 / P.recoverRestSeconds;
@@ -51,7 +57,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
 
   // Corazón: sube rápido con el esfuerzo y baja despacio (unos 10 s), así
   // al soltar se oye cómo se va espaciando.
-  const want = P.heartRest + (P.heartMax - P.heartRest) * Math.pow(s.fatigue, 1.3) + 40 * effort * (s.pushing ? 1 : 0);
+  const want = P.heartRest + (P.heartMax - P.heartRest) * Math.pow(s.fatigue, 1.3) + 40 * (s.pushing ? effort : s.climbPull ? s.strain : 0);
   s.heartRate += (want - s.heartRate) * (1 - Math.exp(-dt * (want > s.heartRate ? 0.8 : 0.1)));
   s.heartPhase = (s.heartPhase + (dt * s.heartRate) / 60) % 1;
 }
@@ -82,7 +88,8 @@ const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
  * lleguen doblados (lo calcula hands.ts).
  */
 /** `dip`: cuánto baja la vista para mirarse las manos (rad; hands.ts). */
-export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0, dip = 0): void {
+/** `climbLean`: cuánto se estira el cuerpo ladera arriba escalando para que lleguen las manos (m; hands.ts). */
+export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0, dip = 0, climbLean = 0): void {
   s.shake = Math.max(0, s.shake - dt * 0.9);
   const b = P.bobAmount;
   const push = s.phase === 'contact' && s.pushing ? 1 : 0;
@@ -124,29 +131,74 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const roll = -side * 0.025;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
-  // Escalando, agachado contra la ladera; cayendo o tirado, a ras del suelo.
-  const climbing = s.climb[0].planted || s.climb[1].planted ? 1 : 0;
-  const down = Math.max(s.lying * 1.25, s.tumble * 1.1, climbing * 0.55);
+  // Cayendo o tirado, a ras del suelo (la posición rodando la pone `tumbleCam`).
+  const down = s.lying * 1.3;
   const eyeTarget =
     (s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight) - s.kneel * P.kneelDrop - down;
-  s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * (s.tumble > 0 ? 10 : 3)));
-
-  // Cada latido se siente en la vista cuando el cansancio es alto.
+  s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * (s.lying > 0.5 ? 8 : 2.2)));
 
   const fx = -Math.sin(s.lookYaw);
   const fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw);
   const rz = -Math.sin(s.lookYaw);
   const inLean = s.phase === 'contact' || s.phase === 'engaging' ? lean : 0;
+  const ct = smoothstep(0, 1, s.climbT);
   const fwd = lunge + inLean;
+  const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
-    s.pos.x + fx * fwd + rx * (bobSide + shift),
-    s.pos.y + s.eye + bobY + breath - strainDip,
-    s.pos.z + fz * fwd + rz * (bobSide + shift),
+    s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
+    s.pos.y + s.eye + bobY * walkBob + breath - strainDip,
+    s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
-  // Rodando: la vista da vueltas (cada vez menos al frenar) y se tuerce.
-  const spin = s.tumble > 0 ? s.tumbleSpin : 0;
-  const tumbleRoll = s.tumble > 0 ? Math.sin(s.tumbleSpin * 0.7) * 0.9 : s.lying * 0.35;
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5 + spin, s.lookYaw + tremX + shX, roll + shX * 0.5 + tumbleRoll, 'YXZ');
+
+  let climbRoll = 0;
+  if (ct > 0.001) {
+    // Escalando: los ojos pegados a la ladera, el cuerpo contra ella. Cada
+    // envión mete la cabeza hacia la pared y la sube; el cuerpo carga hacia
+    // la mano que sostiene mientras la otra va a su agarre.
+    const f = slopeFrame(s.climbN, s.lookYaw);
+    const surge = s.climbPull ? 0.5 - 0.5 * Math.cos(2 * Math.PI * s.climbHeave) : 0;
+    climbEye(s, _eye, climbLean);
+    const [hl, hr] = s.climb;
+    const loneL = hl.planted && !hr.planted ? 1 : 0;
+    const loneR = hr.planted && !hl.planted ? 1 : 0;
+    s.climbSway += (loneR - loneL - s.climbSway) * (1 - Math.exp(-dt * 4));
+    const sway = s.climbSway * 0.07;
+    const into = -0.05 * surge * (s.exhausted ? 0.3 : 1);
+    // Respirar contra la ladera: el pecho empuja hacia afuera.
+    const br = breath * 1.4;
+    _eye.x += f.n.x * (into + br) + f.r.x * sway;
+    _eye.y += f.n.y * (into + br) + 0.015 * surge;
+    _eye.z += f.n.z * (into + br) + f.r.z * sway;
+    cam.position.lerp(_eye, ct);
+    climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
+  }
+
+  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5 + climbRoll, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
+
+  // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al
+  // levantarse vuelve de a poco a la mirada normal (sin saltos).
+  const tw = s.tumble > 0 ? 1 : smoothstep(0, 0.85, s.lying);
+  if (tw > 0.001) {
+    _tq.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w);
+    // Sacudida de los golpes encima de la vista del cuerpo.
+    _sq.setFromEuler(tmpEuler.set(shY, shX, shX * 0.5, 'YXZ'));
+    _tq.multiply(_sq);
+    cam.quaternion.slerp(_tq, tw);
+    // El centro del cuerpo, a ras del suelo, más lo que salta; los ojos,
+    // un poco corridos del centro, giran con él.
+    const ground = heightAt(s.pos.x, s.pos.z);
+    _eye.set(0, 0.14, 0).applyQuaternion(_tq);
+    _eye.x += s.pos.x;
+    _eye.y += ground + 0.34 + s.hop;
+    _eye.z += s.pos.z;
+    _eye.y = Math.max(_eye.y, heightAt(_eye.x, _eye.z) + 0.2);
+    if (s.tumble > 0) cam.position.copy(_eye);
+    else cam.position.lerp(_eye, tw);
+  }
 }
+
+const _eye = new THREE.Vector3();
+const _tq = new THREE.Quaternion();
+const _sq = new THREE.Quaternion();

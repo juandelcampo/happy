@@ -9,10 +9,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ROCK_MODEL } from './rockModel.ts';
 import { buildRockGeometry } from './rockShape.ts';
 import { buildRuins } from './ruins.ts';
+import { CloudSea } from './cloudSea.ts';
 import { Sign } from './sign.ts';
 import { Sky } from './sky.ts';
 import { heightAt, smoothstep, terrain } from './terrain.ts';
-import { TerrainMesh } from './terrainMesh.ts';
+import { meshHeightAt, TerrainMesh } from './terrainMesh.ts';
 
 export interface World3D {
   scene: THREE.Scene;
@@ -110,7 +111,9 @@ export function buildWorld(): World3D {
       if (d2 > R * R) continue;
       e.set(p.x * 7.1, p.z * 3.3, p.x * p.z);
       q.setFromEuler(e);
-      m4.compose(v3.set(p.x, p.y, p.z), q, s3.set(p.r, p.r * 0.8, p.r * 1.1));
+      // Sobre la malla que se ve (no sobre el terreno fino: en las crestas flotaba).
+      const y = meshHeightAt(p.x, p.z) + (p.y - heightAt(p.x, p.z));
+      m4.compose(v3.set(p.x, y, p.z), q, s3.set(p.r, p.r * 0.8, p.r * 1.1));
       const g = 0.45 + ((((p.x * 13.7 + p.z * 7.3) % 1) + 1) % 1) * 0.25;
       col.setRGB(g, g * 0.88, g * 0.74);
       // Cerca: una de las tres formas detalladas (según dónde está).
@@ -132,17 +135,9 @@ export function buildWorld(): World3D {
     pebbleCenter = { x, z };
   };
 
-  // Mar de nubes: un plano blanco que se ve desde arriba.
-  let cloudSea: THREE.Mesh | null = null;
-  let cloudMat: THREE.MeshBasicMaterial | null = null;
-  if (T.clouds) {
-    cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: cloudTexture(), transparent: true, opacity: 0.97, fog: false, depthWrite: false });
-    cloudSea = new THREE.Mesh(new THREE.CircleGeometry(2600, 64), cloudMat);
-    cloudSea.rotation.x = -Math.PI / 2;
-    cloudSea.position.y = T.clouds.top - 6;
-    cloudSea.renderOrder = -5;
-    scene.add(cloudSea);
-  }
+  // Mar de nubes: capas finas que se ven desde arriba.
+  const cloudSea = T.clouds ? new CloudSea(T.clouds.top) : null;
+  if (cloudSea) scene.add(cloudSea.group);
 
   // El cartel
   let sign: Sign | null = null;
@@ -191,7 +186,7 @@ export function buildWorld(): World3D {
       // si no, los bordes de las sombras tiemblan al caminar.
       shadowAx.crossVectors(WORLD_UP, L).normalize();
       shadowAy.crossVectors(L, shadowAx);
-      const texel = (2 * SHADOW_HALF) / SHADOW_MAP;
+      const texel = (2 * SHADOW_HALF) / sun.shadow.mapSize.x;
       const tp = sun.target.position;
       const px = tp.dot(shadowAx), py = tp.dot(shadowAy);
       tp.addScaledVector(shadowAx, Math.round(px / texel) * texel - px).addScaledVector(shadowAy, Math.round(py / texel) * texel - py);
@@ -204,16 +199,19 @@ export function buildWorld(): World3D {
       fogCol.copy(fog.color);
       if (T.clouds) {
         const y = cam.position.y;
-        const k = smoothstep(T.clouds.bottom - 8, T.clouds.bottom + 6, y) * (1 - smoothstep(T.clouds.top - 6, T.clouds.top + 2, y));
+        // Al salir por arriba se abre de a poco (en ~18 m de subida), no de golpe.
+        const k = smoothstep(T.clouds.bottom - 8, T.clouds.bottom + 6, y) * (1 - smoothstep(T.clouds.top - 10, T.clouds.top + 8, y));
         world.inCloud = k;
         // Adentro de la nube se ve el color del cielo (al atardecer, rojo).
         cloudTint.setRGB(0.5, 0.48, 0.46).lerp(fog.color, 0.7);
         fogCol.lerp(cloudTint, k * 0.85);
-        near = near + (2 - near) * k;
-        far = far + (32 - far) * k;
-        if (cloudSea && cloudMat) {
-          cloudSea.visible = y > T.clouds.top - 3;
-          cloudMat.color.copy(sky.horizonColor()).multiplyScalar(0.55).addScalar(0.18 * (1 - st.night) + 0.05);
+        // Interpolación exponencial: la vista crece pareja (de 32 a 64, a 128...)
+        // en vez de abrirse casi entera en el último tramo.
+        near = 2 * Math.pow(near / 2, 1 - k);
+        far = 32 * Math.pow(far / 32, 1 - k);
+        if (cloudSea) {
+          cloudTint.copy(sky.horizonColor()).multiplyScalar(0.55).addScalar(0.18 * (1 - st.night) + 0.05);
+          cloudSea.update(cam, cloudTint, dt);
         }
       }
       fog.color.copy(fogCol);
@@ -466,7 +464,7 @@ function buildOutcrops(): THREE.Group {
 /** Laja de piedra (bilgehan.korkmaz, CC BY): geometría con radio ~1 por eje y
  * su material. Se carga una vez y la usan las lajas y las rocas de la ruta. */
 let slabPromise: Promise<{ geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }> | null = null;
-function slabModel() {
+export function slabModel() {
   slabPromise ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/slab.glb`).then((gltf) => {
     gltf.scene.updateMatrixWorld(true);
     let src: THREE.Mesh | null = null;
@@ -509,35 +507,6 @@ function loadSlab(meshes: THREE.InstancedMesh[]): void {
       }
     })
     .catch((e) => console.warn('No se pudo cargar la laja; queda la provisoria.', e));
-}
-
-/** Textura de nubes vistas desde arriba: manchas suaves. */
-function cloudTexture(): THREE.Texture {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e9ecec';
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 220; i++) {
-    const x = Math.random() * size, y = Math.random() * size, r = 10 + Math.random() * 40;
-    const v = Math.random() < 0.5 ? 255 : 200;
-    for (const ox of [-size, 0, size])
-      for (const oy of [-size, 0, size]) {
-        const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-        g.addColorStop(0, `rgba(${v},${v},${v},0.35)`);
-        g.addColorStop(1, `rgba(${v},${v},${v},0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(30, 30);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 /**

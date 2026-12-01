@@ -145,6 +145,25 @@ export class TerrainMesh {
   }
 }
 
+/**
+ * Altura de la malla dibujada de cerca (un vértice por metro, la diagonal de
+ * cada cuadro de (x+1, z) a (x, z+1)). En las crestas el terreno tiene más
+ * detalle que la malla y queda por encima: lo que se apoya en el suelo se
+ * apoya acá, si no flota.
+ */
+export function meshHeightAt(x: number, z: number): number {
+  const T = terrain();
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const hb = T.heightAt(ix + 1, iz), hc = T.heightAt(ix, iz + 1);
+  if (fx + fz <= 1) {
+    const ha = T.heightAt(ix, iz);
+    return ha + (hb - ha) * fx + (hc - ha) * fz;
+  }
+  const hd = T.heightAt(ix + 1, iz + 1);
+  return hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
+}
+
 /** Metros que abarca una repetición de la textura del suelo. */
 const UV_METERS = 3.5;
 /** Color (lineal) de la nieve antes de la textura. */
@@ -177,20 +196,24 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     normalMap: tex('rocky_trail_02_nor.jpg', false),
     normalScale: new THREE.Vector2(0.9, 0.9),
   });
+  // Mojado (0..1), lo pone WeatherFx: el suelo se oscurece como la arena.
+  const wet = { value: 0 };
+  mat.userData.wet = wet;
   const snowMap = tex('snow_02_diff.jpg', true);
   const snowNormal = tex('snow_02_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.snowMap = { value: snowMap };
     sh.uniforms.snowNormal = { value: snowNormal };
+    sh.uniforms.wet = wet;
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;\nvarying float vUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nvarying float vSnow;',
+        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nvarying float vSnow;\nvarying float vUp;\nfloat wetK = 0.0;\nfloat puddle = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -199,11 +222,27 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         vec3 tFar = texture2D(map, vMapUv * 0.213 + vec2(0.37, 0.71)).rgb;
         vec3 tRock = tNear * mix(0.7, 1.3, clamp(dot(tFar, vec3(0.3, 0.6, 0.1)) / 0.34, 0.0, 1.0)) * rockGain;
         vec3 tSnow = texture2D(snowMap, vMapUv * 0.7).rgb * snowGain;
-        diffuseColor.rgb *= mix(tRock, tSnow, vSnow);`,
+        diffuseColor.rgb *= mix(tRock, tSnow, vSnow);
+        // Mojado: primero se oscurecen las manchas (la lectura grande de la
+        // textura) y lo plano; empapado, todo. En lo más plano y hundido
+        // quedan charcos que brillan. La nieve no cambia.
+        float patchW = dot(tFar, vec3(0.3, 0.6, 0.1)) / 0.34;
+        float flatW = smoothstep(0.75, 0.97, vUp);
+        wetK = clamp(wet * 1.6 - (1.0 - patchW) * 0.5 - (1.0 - flatW) * 0.25, 0.0, 1.0) * (1.0 - vSnow);
+        wetK = max(wetK, wet * 0.55 * (1.0 - vSnow));
+        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 sat = mix(vec3(lum), diffuseColor.rgb, 1.25);
+        diffuseColor.rgb = mix(diffuseColor.rgb, sat * 0.5, wetK);
+        puddle = smoothstep(0.55, 0.85, wet) * smoothstep(0.985, 0.998, vUp) * smoothstep(0.85, 0.6, dot(tNear, vec3(0.3, 0.6, 0.1)) / 0.34 * patchW) * (1.0 - vSnow);
+        diffuseColor.rgb *= 1.0 - 0.35 * puddle;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);',
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;',
+        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), puddle * 0.85);',
       );
   };
   return mat;

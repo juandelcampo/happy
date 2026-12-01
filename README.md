@@ -19,11 +19,25 @@ pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 **Controles:** mantener W empuja con las dos manos · clic izquierdo o
 derecho la gira sobre su eje (para elegir con qué cara rueda) ·
 sin la piedra, en lo muy empinado se resbala (y se cae rodando si va
-rápido); clic izquierdo y derecho alternados escalan, una mano a la vez ·
+rápido) · escalar: cada clic (izquierdo o derecho) lleva esa mano a donde
+se mira, hasta donde llega el brazo (mirando arriba agarra arriba, mirando
+abajo, abajo); W tira del cuerpo hacia las manos, S lo baja hasta quedar
+colgado, A/D de costado; con una sola mano cuesta más y no se suelta la
+única que sostiene ·
 el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
 sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
 ataja · Esc pausa.
+
+**Título:** la escena en vivo con una cámara lenta alrededor de la piedra;
+empezar · opciones · créditos (↑ ↓ y Enter, o el mouse). Música:
+"I Got A Plan To Rule The World" de MC Cullah, que se apaga al empezar.
+
+**Opciones** (desde el título y la pausa, en pestañas; Q/E cambian; idioma español/inglés, por defecto el del navegador ([src/i18n.ts](src/i18n.ts)); se guardan en el navegador,
+[src/settings.ts](src/settings.ts)): volumen general, de efectos y de música ·
+resolución, 30/60 cuadros, sombras, campo de visión, brillo, gotas y vista
+nublada, pantalla completa · sensibilidad del mouse, invertir vertical y la
+lista de teclas.
 
 **Ocultos:** F2 abre el panel de depuración (parámetros en vivo, saltar
 a cada tramo, guardar ajustes en el navegador) · Shift + Retroceso
@@ -98,7 +112,8 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `src/physics.ts`: Rapier: heightfield, frenos y la piedra.
 - `src/player/push.ts`: empujar, sostener, soltar y perder la piedra.
 - `src/player/body.ts`: cansancio y cámara.
-- `src/player/walk.ts`: caminar sin la piedra.
+- `src/player/walk.ts`: caminar sin la piedra, resbalar y caer rodando (el cuerpo rueda como un tronco, rebota y queda tirado de espaldas).
+- `src/player/climb.ts`: escalar con las manos (agarres, tirar, bajar, cansancio) y dónde van los ojos pegados a la ladera.
 - `src/player/leash.ts`: la correa (no alejarse de la piedra).
 - `src/finale.ts`: la cinemática del final: la caída de la cima al comienzo,
   calculada de antemano (saltos balísticos, rodadas, golpes contra peñascos
@@ -161,6 +176,14 @@ pesen menos; la geometría es la original.
 - Quejidos de esfuerzo (`public/audio/grunt1.ogg`, `grunt2.ogg`): recortes de
   ["Grunting effort pushing something"](https://freesound.org/people/DeqstersLab/sounds/680135/)
   de [DeqstersLab](https://freesound.org/people/DeqstersLab/), en Freesound, CC0.
+- Ambiente, todo en Freesound con licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
+  lluvia (`rain.ogg`): ["rain_session_41sec_2007"](https://freesound.org/people/vibe_crc/sounds/50062/) de vibe_crc;
+  grillos (`crickets_ok.ogg`): ["crickets country field night nice chirping +distant road"](https://freesound.org/people/kyles/sounds/453858/) de kyles,
+  y de fondo (`crickets.ogg`) ["Crickets at night"](https://freesound.org/people/stondi/sounds/330652/) de stondi;
+  chicharras (`cicadas.ogg`): ["bugs buzzing loud"](https://freesound.org/people/longshot/sounds/104642/) de longshot;
+  mosca (`fly.ogg`): ["fly near microphone"](https://freesound.org/people/mudflea2/sounds/703589/) de mudflea2;
+  lobos (`wolf1.ogg`, `wolf2.ogg`, `wolf3.ogg`): recortes de
+  ["Cooper Creek 20160313_014852 solitary wolf howl very clear"](https://freesound.org/people/betchkal/sounds/500646/) de betchkal.
 - Piedra: ["Realistic boulder"](https://sketchfab.com/3d-models/realistic-boulder-620936a382274ab5bc108e1a64e17adc)
   de Luke.G, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Escalada a ~1,6 m y con los ejes algo emparejados para que ruede (`tools/rock-model.mjs`).

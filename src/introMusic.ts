@@ -1,0 +1,69 @@
+// La música del título: "I Got A Plan To Rule The World" de MC Cullah, en
+// bucle mientras se está en el título y las opciones. Al empezar se apaga
+// despacio, mientras aparece la montaña.
+//
+// El navegador no deja sonar nada antes de que se toque la página: se
+// intenta ya y, si no deja, arranca con el primer clic o tecla.
+
+const SONG = `${import.meta.env.BASE_URL}audio/intro_song_IGotAPlanToRuleTheWorld_cullah.ogg`;
+/** Lo fuerte que suena con el volumen al máximo (es más fuerte que los créditos). */
+const LEVEL = 0.6;
+
+export class IntroMusic {
+  private music = new Audio(SONG);
+  private volume = 1;
+  private fade = 1;
+  private done = false;
+  private unlock = () => this.play();
+
+  constructor() {
+    this.music.loop = true;
+    this.music.preload = 'auto';
+    this.apply();
+  }
+
+  start(): void {
+    this.play();
+    window.addEventListener('pointerdown', this.unlock);
+    window.addEventListener('keydown', this.unlock);
+  }
+
+  private play(): void {
+    if (this.done || !this.music.paused) return;
+    this.music.play().then(
+      () => {
+        window.removeEventListener('pointerdown', this.unlock);
+        window.removeEventListener('keydown', this.unlock);
+      },
+      () => {},
+    );
+  }
+
+  /** Volumen del jugador (opciones), 0..1. */
+  setVolume(v: number): void {
+    this.volume = v;
+    this.apply();
+  }
+
+  /** Se apaga en `seconds` y no vuelve. */
+  fadeOut(seconds: number): void {
+    if (this.done) return;
+    this.done = true;
+    window.removeEventListener('pointerdown', this.unlock);
+    window.removeEventListener('keydown', this.unlock);
+    const t0 = performance.now();
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / 1000 / seconds);
+      // Más rápido al principio, con cola larga (como un fader).
+      this.fade = Math.max(0, (1 - k) ** 2);
+      this.apply();
+      if (k < 1) requestAnimationFrame(step);
+      else this.music.pause();
+    };
+    requestAnimationFrame(step);
+  }
+
+  private apply(): void {
+    this.music.volume = Math.min(1, LEVEL * this.volume * this.fade);
+  }
+}

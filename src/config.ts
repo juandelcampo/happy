@@ -102,10 +102,17 @@ export const P = {
   slideFriction: 0.55, // roce al resbalar (mojado, menos)
   tumbleSpeed: 5.5, // m/s resbalando a partir de los que se cae rodando
   tumbleDeg: 48, // o cayendo por algo así de empinado
-  climbStep: 0.45, // m que sube cada vez que se levanta escalando
-  climbReach: 0.75, // m más arriba donde clava la mano
-  climbFatigue: 0.012, // cansancio por cada vez que se levanta
-  getUpSeconds: 2, // s para levantarse después de caer
+  // Escalar: clic = esa mano va a donde se mira (dentro de lo que alcanza el
+  // brazo); W tira del cuerpo hacia las manos, S lo baja, A/D de costado.
+  climbSpeed: 0.45, // m/s a lo largo de la ladera tirando con las dos manos (en promedio: va a envíones)
+  climbDownSpeed: 0.5, // m/s bajando (cuesta menos)
+  climbReachLow: 0.5, // m: lo más abajo que agarra una mano (a lo largo de la ladera, desde los pies)
+  climbReachHigh: 1.55, // m: lo más arriba (brazo estirado sobre la cabeza; colgado, el cuerpo se estira hasta acá)
+  climbHandSpeed: 1.6, // m/s de la mano yendo a su agarre
+  climbEye: 1.2, // m de los pies a los ojos, a lo largo de la ladera
+  climbEyeOff: 0.42, // m de los ojos a la ladera
+  tumbleRadius: 0.55, // m: radio con el que rueda el cuerpo (más grande: gira más despacio)
+  getUpSeconds: 2.4, // s para levantarse después de caer
 
   walkSpeed: 1.4,
   runSpeed: 3.5,

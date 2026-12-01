@@ -3,20 +3,20 @@
 // - Hasta P.walkMaxDeg se camina (subiendo, más lento). Más empinado hacia
 //   donde va, no se queda trabado: sigue la ladera de costado.
 // - Desde P.slideDeg, sin agarre, se resbala ladera abajo (mojado, más).
-// - Resbalando muy rápido, o por algo muy empinado, cae rodando: la vista
-//   gira y se golpea con el terreno y las rocas. Al frenar queda tirado y se
-//   levanta despacio.
-// - Escalar: en lo muy empinado los clics son las manos. Cada clic clava una
-//   mano más arriba (alternando); con la otra ya agarrada, se levanta un
-//   tramo. Con una mano agarrada no resbala. Cansa; agotado no puede subir,
-//   pero se sostiene.
+// - Resbalando muy rápido, o por algo muy empinado, cae rodando: el cuerpo
+//   rueda ladera abajo (la vista gira con él), rebota, se golpea con el
+//   terreno y las rocas. Al frenar queda tirado de espaldas y se levanta
+//   despacio.
+// - Escalar: en lo muy empinado se sube y se baja con las manos (climb.ts).
 
+import * as THREE from 'three';
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
 import { groundSlope, heightAt, surfaceAt, terrain } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { BLOCKERS } from '../world/inscriptions.ts';
 import { advanceSteps } from './body.ts';
+import { holding as climbHolding, releaseClimb, updateClimb } from './climb.ts';
 import { type Intent, type PlayerState, type SimEvent, clamp } from './state.ts';
 
 const DEG = Math.PI / 180;
@@ -30,100 +30,55 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.prevHandL = !!intent.handL;
   s.prevHandR = !!intent.handR;
 
-  // Tirado en el suelo (después de caer): se levanta despacio.
-  if (s.lying > 0 && s.tumble <= 0) {
-    s.lying = Math.max(0, s.lying - dt / P.getUpSeconds);
-    s.running = 0;
-    if (s.lying > 0.3) return;
-  }
-
   // Cayendo y rodando.
   if (s.tumble > 0) {
     tumble(s, ph, g, dt, events);
     return;
   }
 
-  const holding = s.climb[0].planted || s.climb[1].planted;
-  const steep = g.deg > P.walkMaxDeg;
-
-  // Escalar: en lo empinado, cada clic clava una mano más arriba.
-  if (steep && !s.exhausted) {
-    for (const [i, click] of [[0, clickL], [1, clickR]] as const) {
-      if (!click || s.climbLast === i) continue; // hay que alternar
-      const side = i === 0 ? -1 : 1;
-      const rx = g.downZ, rz = -g.downX; // de costado
-      const ax = s.pos.x - g.downX * P.climbReach + rx * side * 0.25;
-      const az = s.pos.z - g.downZ * P.climbReach + rz * side * 0.25;
-      const h = s.climb[i];
-      h.from = { ...h.at };
-      if (!h.planted) h.from = { x: s.pos.x + rx * side * 0.25, y: s.pos.y + 0.9, z: s.pos.z + rz * side * 0.25 };
-      h.at = { x: ax, y: heightAt(ax, az), z: az };
-      h.planted = true;
-      h.move = 0;
-      s.climbLast = i;
-      events.push({ type: 'climbGrip' });
-      // Con la otra ya agarrada: se levanta un tramo, y esa otra queda atrás.
-      const other = s.climb[1 - i];
-      if (other.planted) {
-        const tx = s.pos.x - g.downX * P.climbStep, tz = s.pos.z - g.downZ * P.climbStep;
-        s.pull = { x: tx, y: heightAt(tx, tz), z: tz, t: 0 };
-        s.fatigue = Math.min(1, s.fatigue + P.climbFatigue * (P.fatigueEnabled ? 1 : 0));
-      }
-    }
-  }
-  for (const h of s.climb) h.move = Math.min(1, h.move + dt / 0.25);
-  // Ya en terreno caminable, las manos se sueltan. Agotado no: no puede
-  // clavar otra mano, pero las que tiene lo sostienen hasta recuperarse.
-  if (g.deg < P.walkMaxDeg - 4) {
-    for (const h of s.climb) h.planted = false;
-    s.climbLast = -1;
+  // Tirado en el suelo (después de caer): se acomoda de espaldas y se levanta despacio.
+  if (s.lying > 0) {
+    settle(s, dt);
+    s.lying = Math.max(0, s.lying - dt / P.getUpSeconds);
+    s.running = 0;
+    if (s.lying > 0.3) return;
   }
 
-  // Levantándose escalando: el cuerpo sube hacia el nuevo agarre.
-  if (s.pull.t < 1) {
-    const k = Math.min(1, s.pull.t + dt / 0.45);
-    const e = 1 - Math.exp(-dt * 8);
-    s.pos.x += (s.pull.x - s.pos.x) * e;
-    s.pos.z += (s.pull.z - s.pos.z) * e;
-    s.pos.y = heightAt(s.pos.x, s.pos.z);
-    s.pull.t = k;
-    advanceSteps(s, 0.1 * dt, events);
-  }
+  const sv0 = Math.hypot(s.slide.x, s.slide.z);
+  const hanging = updateClimb(s, intent, [clickL, clickR], g.deg, sv0, dt, events, (nx, nz) => collide(s, ph, nx, nz));
 
   // Resbalar: sin agarre en lo muy empinado, la gravedad gana al roce.
   const wet = weather().wet;
   const mu = P.slideFriction * (1 - 0.4 * wet);
   const th = g.deg * DEG;
-  if (!holding && g.deg > P.slideDeg) {
+  if (!hanging && g.deg > P.slideDeg) {
     const a = G * (Math.sin(th) - mu * Math.cos(th));
     s.slide.x += g.downX * Math.max(0.6, a) * dt;
     s.slide.z += g.downZ * Math.max(0.6, a) * dt;
   } else {
     // Frena: roce con el suelo (o agarrado).
-    const f = Math.exp(-dt * (holding ? 20 : 4));
+    const f = Math.exp(-dt * (hanging ? 20 : 4));
     s.slide.x *= f;
     s.slide.z *= f;
   }
   const sv = Math.hypot(s.slide.x, s.slide.z);
   if (sv > 0.05) {
-    const nx = s.pos.x + s.slide.x * dt, nz = s.pos.z + s.slide.z * dt;
+    const [nx, nz] = collide(s, ph, s.pos.x + s.slide.x * dt, s.pos.z + s.slide.z * dt);
     s.pos.x = nx;
     s.pos.z = nz;
     s.pos.y = heightAt(nx, nz);
     s.running = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
     if (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2)) {
-      s.tumble = 1;
-      s.lying = 1;
-      s.shake = Math.max(s.shake, 0.8);
-      for (const h of s.climb) h.planted = false;
-      events.push({ type: 'hit', strength: 0.6 });
+      startTumble(s, events);
       return;
     }
     if (sv > 0.6) return; // resbalando: no se controla
   }
+  if (hanging) return; // colgado de las manos: se avanza con ellas
 
   // Caminar.
+  const steep = g.deg > P.walkMaxDeg;
   const fx = -Math.sin(s.lookYaw), fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw), rz = -Math.sin(s.lookYaw);
   let wx = fx * intent.fwd + rx * intent.strafe;
@@ -131,7 +86,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const len = Math.hypot(wx, wz);
   const wantsRun = intent.run && len > 1e-3 && intent.fwd >= 0 && !s.exhausted && s.fatigue < 0.95 && s.leash < 0.3 && !steep;
   s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
-  if (len < 1e-3 || holding) return; // escalando, se avanza con las manos
+  if (len < 1e-3 || climbHolding(s)) return;
   wx /= len;
   wz /= len;
 
@@ -165,52 +120,141 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   advanceSteps(s, moved, events);
 }
 
-/** Cayendo y rodando por la ladera: golpes, giros, y al final queda tirado. */
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _v = new THREE.Vector3();
+
+/** Pierde pie: arranca a rodar desde donde estaba mirando (la vista no salta). */
+export function startTumble(s: PlayerState, events: SimEvent[]): void {
+  s.tumble = 1;
+  s.lying = 1;
+  s.shake = Math.max(s.shake, 0.7);
+  releaseClimb(s);
+  s.climbT = 0; // la vista ya es la del cuerpo que rueda
+  _q.setFromEuler(_e.set(s.pitch, s.lookYaw, 0, 'YXZ'));
+  s.tq = { x: _q.x, y: _q.y, z: _q.z, w: _q.w };
+  s.tw = { x: 0, y: 0, z: 0 };
+  s.hop = 0;
+  s.hopV = 1.2; // el primer golpe lo despega del suelo
+  events.push({ type: 'hit', strength: 0.6 });
+}
+
+/**
+ * Cayendo y rodando por la ladera. El cuerpo es como un tronco: rueda
+ * alrededor del eje de costado a la caída (la vista da vueltas cabeza abajo
+ * y vuelve), sin rodar del todo (resbala algo, gira menos de lo que avanza).
+ * Cada golpe lo desvía, lo tuerce y lo despega del suelo: pega saltitos.
+ * Al frenar queda tirado.
+ */
 function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; downZ: number }, dt: number, events: SimEvent[]): void {
   const th = g.deg * DEG;
+  const air = s.hop > 0.02;
   const mu = P.slideFriction * 0.8 * (1 - 0.3 * weather().wet);
-  const a = G * (Math.sin(th) - mu * Math.cos(th));
+  const a = air ? 0 : G * (Math.sin(th) - mu * Math.cos(th));
   s.slide.x += g.downX * a * dt;
   s.slide.z += g.downZ * a * dt;
+  // Roce extra en el suelo: sin esto en lo plano nunca frena.
+  if (!air) {
+    const f = Math.exp(-dt * (g.deg < P.slideDeg ? 1.2 : 0.15));
+    s.slide.x *= f;
+    s.slide.z *= f;
+  }
   const sv = Math.hypot(s.slide.x, s.slide.z);
+
   // Golpes contra el terreno: más seguidos cuanto más rápido.
-  if (Math.random() < dt * sv * 0.7) {
+  if (!air && Math.random() < dt * sv * 0.6) {
     const strength = clamp(sv / 8, 0.2, 1);
-    s.shake = Math.max(s.shake, 0.4 + 0.5 * strength);
+    s.shake = Math.max(s.shake, 0.35 + 0.45 * strength);
     s.fatigue = Math.min(1, s.fatigue + 0.01 * strength * (P.fatigueEnabled ? 1 : 0));
     events.push({ type: 'hit', strength });
-    // Cada golpe le saca velocidad y lo desvía un poco.
-    const k = 0.8;
-    const turn = (Math.random() - 0.5) * 0.8;
+    // Cada golpe le saca velocidad, lo desvía, lo tuerce y lo hace saltar.
+    const turn = (Math.random() - 0.5) * 0.7;
     const c = Math.cos(turn), sn = Math.sin(turn);
     const vx = s.slide.x * c - s.slide.z * sn, vz = s.slide.x * sn + s.slide.z * c;
-    s.slide.x = vx * k;
-    s.slide.z = vz * k;
+    s.slide.x = vx * 0.82;
+    s.slide.z = vz * 0.82;
+    const kick = 2.5 * strength;
+    s.tw.x += (Math.random() - 0.5) * kick;
+    s.tw.y += (Math.random() - 0.5) * kick * 1.4;
+    s.tw.z += (Math.random() - 0.5) * kick;
+    s.hopV = Math.max(s.hopV, 0.6 + 1.6 * strength * Math.random());
   }
-  s.tumbleSpin += sv * dt * 1.6;
+
+  // Giro: en el suelo tiende a rodar como un tronco (eje: de costado a la
+  // caída); en el aire conserva el que traía.
+  const R = P.tumbleRadius;
+  let wx = s.slide.z / R, wz = -s.slide.x / R;
+  const wl = Math.hypot(wx, wz);
+  const wMax = 6.5;
+  if (wl > wMax) {
+    wx *= wMax / wl;
+    wz *= wMax / wl;
+  }
+  if (!air) {
+    const k = 1 - Math.exp(-dt * 2.5);
+    s.tw.x += (wx - s.tw.x) * k;
+    s.tw.y += (0 - s.tw.y) * k;
+    s.tw.z += (wz - s.tw.z) * k;
+  }
+  const w = Math.hypot(s.tw.x, s.tw.y, s.tw.z);
+  if (w > 1e-5) {
+    _v.set(s.tw.x / w, s.tw.y / w, s.tw.z / w);
+    _q2.setFromAxisAngle(_v, w * dt);
+    _q.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w).premultiply(_q2).normalize();
+    s.tq = { x: _q.x, y: _q.y, z: _q.z, w: _q.w };
+  }
+
+  // Saltitos.
+  s.hopV -= G * dt;
+  s.hop += s.hopV * dt;
+  if (s.hop <= 0) {
+    if (s.hopV < -2.2) {
+      const strength = clamp(-s.hopV / 6, 0.2, 1);
+      s.shake = Math.max(s.shake, 0.4 + 0.5 * strength);
+      events.push({ type: 'hit', strength });
+    }
+    s.hop = 0;
+    s.hopV = s.hopV < -1.5 ? -s.hopV * 0.25 : 0;
+  }
+
   let nx = s.pos.x + s.slide.x * dt;
   let nz = s.pos.z + s.slide.z * dt;
   const [cx, cz] = collide(s, ph, nx, nz);
   if (Math.hypot(cx - nx, cz - nz) > 1e-3) {
-    // Se dio contra una roca o un árbol: rebota y frena.
+    // Se dio contra una roca o un árbol: rebota, frena y se tuerce.
     s.slide.x *= -0.3;
     s.slide.z *= -0.3;
+    s.tw.y += (Math.random() - 0.5) * 4;
     s.shake = 1;
     events.push({ type: 'hit', strength: 1 });
   }
-  nx = cx;
-  nz = cz;
-  s.pos.x = nx;
-  s.pos.z = nz;
-  s.pos.y = heightAt(nx, nz);
-  // Frenó en algo más plano: queda tirado.
-  if (sv < 1 && g.deg < P.slideDeg) {
+  s.pos.x = cx;
+  s.pos.z = cz;
+  s.pos.y = heightAt(cx, cz);
+  // Frenó en algo más plano y está en el suelo: queda tirado. La vista
+  // queda donde estaba y de ahí se acomoda (settle).
+  if (sv < 0.8 && g.deg < P.slideDeg && !air && s.hopV <= 0) {
     s.tumble = 0;
     s.slide.x = s.slide.z = 0;
+    s.tw = { x: 0, y: 0, z: 0 };
     s.lying = 1;
+    // Al levantarse mira hacia donde quedó mirando (de costado al suelo, la caída).
+    _q.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w);
+    _v.set(0, 0, -1).applyQuaternion(_q);
+    if (Math.hypot(_v.x, _v.z) > 0.2) s.lookYaw = Math.atan2(-_v.x, -_v.z);
+    else s.lookYaw = Math.atan2(g.downX, g.downZ) + Math.PI;
+    s.pitch = 0.15;
   }
 }
 
+/** Tirado: el cuerpo se acomoda de espaldas, mirando el cielo, algo de costado. */
+function settle(s: PlayerState, dt: number): void {
+  _q.setFromEuler(_e.set(1.2, s.lookYaw, 0.3, 'YXZ'));
+  _q2.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w).slerp(_q, 1 - Math.exp(-dt * 2.2));
+  s.tq = { x: _q2.x, y: _q2.y, z: _q2.z, w: _q2.w };
+  s.hop = 0;
+}
 /** No atravesar la piedra ni los frenos. */
 function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, number] {
   const t = ph.rock.translation();

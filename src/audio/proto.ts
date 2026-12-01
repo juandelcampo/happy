@@ -3,6 +3,7 @@
 // grabaciones cargan (o si fallan), suena la versión sintetizada.
 
 import { clamp, lerp, smoothstep } from '../player/state.ts';
+import { levelTo, seamless } from './loops.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -75,6 +76,7 @@ export class ProtoAudio {
   private ambient: BiquadFilterNode;
   private paused = false;
   private silence = 0;
+  private volume = 1;
   /** Sin corazón, respiración ni quejidos (la cinemática del final). */
   quietBody = false;
   private leashK = 0;
@@ -118,6 +120,14 @@ export class ProtoAudio {
   private birds: AudioBuffer[] = [];
   private nextBird = 0;
   private birdLevel = 0;
+  // Sucesos sueltos: una mosca de mañana, lobos lejanos de noche.
+  private fly: { buf: AudioBuffer; trim: number } | null = null;
+  private nextFly = 0;
+  private wolves: AudioBuffer[] = [];
+  private wolfTrim = 0;
+  private nextWolf = 0;
+  /** Eco de montaña para lo que suena lejos (los lobos). */
+  private farEcho: ConvolverNode;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -172,6 +182,8 @@ export class ProtoAudio {
     const echo = this.ctx.createConvolver();
     echo.buffer = this.makeMountainEcho();
     this.rockAir.connect(this.rockWet).connect(echo).connect(this.master);
+    this.farEcho = this.ctx.createConvolver();
+    this.farEcho.buffer = echo.buffer;
 
     // Partículas: banco de chasquidos de milisegundos (ver particle()).
     this.clicks = this.makeClickBank();
@@ -208,6 +220,7 @@ export class ProtoAudio {
       b.gain.value = 0;
       b.connect(this.ambient);
     }
+    this.farEcho.connect(this.ambient);
     this.cicadaSynth = this.makeCicadas();
     this.makeCrickets();
 
@@ -633,9 +646,12 @@ export class ProtoAudio {
 
   // ── Ambiente ───────────────────────────────────────────────────────────
 
-  /** Grabaciones opcionales de ambiente en public/audio: amb_cicadas.ogg,
-   *  amb_crickets.ogg (bucles) y amb_birds_01.ogg, amb_birds_02.ogg, …
-   *  (cantos sueltos). Si no están, quedan los sintetizados (sin pájaros). */
+  /** Grabaciones de ambiente en public/audio: cicadas.ogg; crickets_ok.ogg
+   *  (los grillos de adelante) sobre crickets.ogg (un fondo más lejano);
+   *  fly.ogg (una mosca que pasa); wolf1..3.ogg (aullidos); y, si están,
+   *  amb_birds_01.ogg, amb_birds_02.ogg, … (cantos sueltos). Lo que no
+   *  cargue queda sintetizado (o en silencio, la mosca y los lobos).
+   *  Los niveles (dBFS medios con el bus en 1) se fijan acá. */
   private async loadAmbience(): Promise<void> {
     const tryLoad = async (name: string) => {
       try {
@@ -644,15 +660,23 @@ export class ProtoAudio {
         return null;
       }
     };
-    const [cicadas, crickets] = await Promise.all([tryLoad('amb_cicadas'), tryLoad('amb_crickets')]);
+    const [cicadas, crickets, cricketsFar, fly, ...wolves] = await Promise.all(
+      ['cicadas', 'crickets_ok', 'crickets', 'fly', 'wolf1', 'wolf2', 'wolf3'].map(tryLoad),
+    );
     if (cicadas) {
       this.cicadaSynth.gain.setTargetAtTime(0, this.ctx.currentTime, 1);
-      this.ambLoop(cicadas, this.cicadaBus);
+      this.ambLoop(seamless(this.ctx, cicadas), this.cicadaBus, levelTo(cicadas, -41));
     }
-    if (crickets) {
+    if (crickets || cricketsFar) {
       this.cricketSynth = false;
-      this.ambLoop(crickets, this.cricketBus);
+      if (crickets) this.ambLoop(seamless(this.ctx, crickets), this.cricketBus, levelTo(crickets, -40));
+      // El fondo, más bajo y sin brillo: profundidad, y tapa la repetición
+      // del bucle corto de adelante.
+      if (cricketsFar) this.ambLoop(seamless(this.ctx, cricketsFar), this.cricketBus, levelTo(cricketsFar, crickets ? -49 : -41), crickets ? 3500 : 0);
     }
+    if (fly) this.fly = { buf: fly, trim: levelTo(fly, -40) };
+    this.wolves = wolves.filter((b): b is AudioBuffer => !!b);
+    if (this.wolves.length) this.wolfTrim = levelTo(this.wolves[0], -39);
     for (let i = 1; i <= 12; i++) {
       const b = await tryLoad(`amb_birds_${String(i).padStart(2, '0')}`);
       if (!b) break;
@@ -660,8 +684,20 @@ export class ProtoAudio {
     }
   }
 
-  /** Bucle de ambiente: dos copias desfasadas, abiertas en estéreo. */
-  private ambLoop(buffer: AudioBuffer, bus: GainNode): void {
+  /** Bucle de ambiente: dos copias desfasadas, abiertas en estéreo (cada
+   *  una a −3 dB, así el par queda en `trim`). */
+  private ambLoop(buffer: AudioBuffer, bus: GainNode, trim: number, lowpass = 0): void {
+    const g = this.ctx.createGain();
+    g.gain.value = trim * Math.SQRT1_2;
+    let into: AudioNode = g;
+    if (lowpass) {
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = lowpass;
+      lp.connect(g);
+      into = lp;
+    }
+    g.connect(bus);
     for (const [rate, pan] of [[0.97, -0.5], [1.03, 0.5]] as const) {
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
@@ -669,7 +705,7 @@ export class ProtoAudio {
       src.playbackRate.value = rate;
       const p = this.ctx.createStereoPanner();
       p.pan.value = pan;
-      src.connect(p).connect(bus);
+      src.connect(p).connect(into);
       src.start(0, Math.random() * buffer.duration);
     }
   }
@@ -678,7 +714,7 @@ export class ProtoAudio {
    *  ~70 Hz (el zumbido), con oleadas lentas. Dos, una a cada lado. */
   private makeCicadas(): GainNode {
     const out = this.ctx.createGain();
-    out.gain.value = 0.5;
+    out.gain.value = 0.5 * 0.05;
     out.connect(this.cicadaBus);
     for (const [f, am, swell, pan] of [[5600, 68, 0.045, -0.6], [6300, 77, 0.06, 0.55]] as const) {
       const src = this.loop(this.noise);
@@ -712,6 +748,9 @@ export class ProtoAudio {
   /** Grillos sintetizados: un tono agudo que se abre en pulsos (cri-cri-cri),
    *  cada uno con su ritmo, tono y lado. */
   private makeCrickets(): void {
+    const out = this.ctx.createGain();
+    out.gain.value = 0.035;
+    out.connect(this.cricketBus);
     for (const [f, period, pan] of [[4400, 0.62, -0.7], [4750, 0.81, 0.4], [4150, 0.7, 0.8]] as const) {
       const o = this.ctx.createOscillator();
       o.frequency.value = f;
@@ -719,24 +758,25 @@ export class ProtoAudio {
       gate.gain.value = 0;
       const p = this.ctx.createStereoPanner();
       p.pan.value = pan;
-      o.connect(gate).connect(p).connect(this.cricketBus);
+      o.connect(gate).connect(p).connect(out);
       o.start();
       this.crickets.push({ gate, period, next: 0 });
     }
   }
 
   /** Por cuadro: hora del día (0 amanecer, 0.42 mediodía, 0.72 atardecer,
-   *  ≥ 0.9 noche) y avance en la montaña (0 base, 1 cima). Más arriba, menos
-   *  vida y más viento. */
-  setWorld(tod: number, progress: number): void {
+   *  ≥ 0.9 noche), avance en la montaña (0 base, 1 cima) y lluvia (0..1).
+   *  Más arriba, menos vida y más viento. */
+  setWorld(tod: number, progress: number, rain = 0): void {
     const now = this.ctx.currentTime;
     const life = 1 - smoothstep(0.3, 0.75, progress);
     const bell = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
     const cicadas = life * smoothstep(0.12, 0.25, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
     const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
     this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
-    this.cicadaBus.gain.setTargetAtTime(cicadas * 0.05, now, 1);
-    this.cricketBus.gain.setTargetAtTime(crickets * 0.035, now, 1);
+    const dry = 1 - smoothstep(0.1, 0.5, rain);
+    this.cicadaBus.gain.setTargetAtTime(cicadas * dry, now, 1);
+    this.cricketBus.gain.setTargetAtTime(crickets, now, 1);
     this.birdBus.gain.setTargetAtTime(0.5, now, 1);
     this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);
 
@@ -774,6 +814,78 @@ export class ProtoAudio {
       src.start(now);
       this.nextBird = now + src.buffer.duration + lerp(16, 4, this.birdLevel) * (0.6 + Math.random() * 0.8);
     }
+
+    // Mosca: por momentos, de mañana, en el segundo y tercer tramo (la hora
+    // los ubica: 0.18 termina el primero, 0.62 el tercero), si no llueve.
+    const flyLevel = smoothstep(0.17, 0.22, tod) * (1 - smoothstep(0.5, 0.6, tod)) * dry;
+    if (!this.fly || flyLevel < 0.05) this.nextFly = 0;
+    else if (this.nextFly === 0) this.nextFly = now + 8 + Math.random() * 15;
+    else if (now >= this.nextFly) {
+      const dur = this.flyBy(flyLevel);
+      this.nextFly = now + dur + 25 + Math.random() * 60;
+    }
+
+    // Lobos: de noche, lejos, desde el valle. A veces contesta otro.
+    const wolfLevel = smoothstep(0.76, 0.86, tod);
+    if (!this.wolves.length || wolfLevel < 0.05) this.nextWolf = 0;
+    else if (this.nextWolf === 0) this.nextWolf = now + 6 + Math.random() * 14;
+    else if (now >= this.nextWolf) {
+      const pan = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.5);
+      let end = this.howl(wolfLevel, pan, 0, 0.7 + Math.random() * 0.3);
+      if (Math.random() < 0.4) end = Math.max(end, this.howl(wolfLevel, -pan * 0.8, 3 + Math.random() * 5, 0.45 + Math.random() * 0.2));
+      this.nextWolf = now + end + 40 + Math.random() * 70;
+    }
+  }
+
+  /** Una mosca que da vueltas cerca de la cabeza: un tramo de la grabación,
+   *  de un lado al otro. Devuelve cuánto dura (s). */
+  private flyBy(level: number): number {
+    const { buf, trim } = this.fly!;
+    const t = this.ctx.currentTime;
+    const rate = 0.94 + Math.random() * 0.14;
+    const from = Math.random() * buf.duration * 0.35;
+    const dur = Math.min((buf.duration - from) / rate, 4 + Math.random() * 6);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    const peak = level * trim * (0.6 + Math.random() * 0.5);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.4);
+    g.gain.setValueAtTime(peak, t + dur - 0.8);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    const p = this.ctx.createStereoPanner();
+    const side = Math.random() < 0.5 ? -1 : 1;
+    p.pan.setValueAtTime(0.8 * side, t);
+    p.pan.linearRampToValueAtTime(-0.6 * side, t + dur * 0.55);
+    p.pan.linearRampToValueAtTime(0.3 * side * (Math.random() * 2 - 1), t + dur);
+    src.connect(g).connect(p).connect(this.ambient);
+    src.start(t, from);
+    src.stop(t + dur + 0.05);
+    return dur;
+  }
+
+  /** Un aullido lejano, opaco y con eco de montaña, `delay` s desde ahora.
+   *  Devuelve en cuánto termina (s). */
+  private howl(level: number, pan: number, delay: number, loud: number): number {
+    const t = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pick(this.wolves);
+    src.playbackRate.value = 0.93 + Math.random() * 0.1;
+    // Lejos el aire se come los agudos: más bajo, más opaco.
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400 + 1800 * loud;
+    const g = this.ctx.createGain();
+    g.gain.value = level * this.wolfTrim * loud;
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = clamp(pan, -1, 1);
+    src.connect(lp).connect(g).connect(p).connect(this.ambient);
+    const wet = this.ctx.createGain();
+    wet.gain.value = 0.9;
+    g.connect(wet).connect(this.farEcho);
+    src.start(t);
+    return delay + src.buffer.duration / src.playbackRate.value;
   }
 
   /** Oído (cámara) y piedra en el mundo: dirección, aire y eco. */
@@ -1057,11 +1169,17 @@ export class ProtoAudio {
 
   async resume(): Promise<void> {
     await this.ctx.resume();
-    this.master.gain.setTargetAtTime(0.9, this.ctx.currentTime, 1.5);
+    this.applyMaster(1.5);
+  }
+
+  /** Volumen del jugador (opciones), 0..1. */
+  setVolume(v: number): void {
+    this.volume = v;
+    this.applyMaster(0.05);
   }
 
   private applyMaster(tau: number): void {
-    const g = this.paused ? 0 : 0.9 * (1 - 0.95 * this.silence);
+    const g = this.paused ? 0 : 0.9 * this.volume * (1 - 0.95 * this.silence);
     this.master.gain.setTargetAtTime(g, this.ctx.currentTime, tau);
   }
 

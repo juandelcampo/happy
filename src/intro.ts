@@ -1,39 +1,148 @@
-// Título, pausa y pista de control. En el hito 1 sin la cita (hito 6).
+// Título, pausa, opciones, créditos y pista de control. En el hito 1 sin la
+// cita (hito 6).
+//
+// Primero una pre-pantalla (boot): todo se carga y se dibuja en segundo plano,
+// detrás del negro, con una línea de progreso. Cuando está, "clic para
+// continuar": ese gesto deja sonar la música. Recién ahí se abre el título,
+// sobre la escena en vivo (titleScene.ts), ya completa.
+
+import { LINES } from './credits.ts';
+import { L, bind } from './i18n.ts';
+import { Options } from './options.ts';
+import { Menu, focusQuiet, link } from './ui.ts';
+import { uiUnlock } from './uiSound.ts';
+
+const CONTROLS = L(
+  'mantener W empuja · clic izquierdo o derecho la gira sobre su eje · el mouse dirige · S suelta',
+  'hold W to push · left or right click turns it on its axis · the mouse steers · S lets go',
+);
 
 export class Screens {
+  readonly options: Options;
+  private credits: CreditsPanel;
   private title: HTMLDivElement;
+  private titleMenu: Menu;
+  private boot: HTMLDivElement;
+  private bootBar: HTMLDivElement;
+  private bootNote: HTMLElement;
   private pause: HTMLDivElement;
+  private pauseMenu: Menu;
+  private onResume: (() => void) | null = null;
   private fade: HTMLDivElement;
   private hint: HTMLDivElement;
   private hintShown = false;
   private hintDone = false;
+  private isReady = false;
+  private startResolve: (() => void) | null = null;
 
   constructor(root: HTMLElement) {
-    this.title = el(root, 'screen title', `<h1>Happy</h1><p class="faint start hidden">clic para empezar</p>`);
-    this.pause = el(root, 'screen pause hidden', `<p class="faint">clic para continuar</p>`);
+    const overlay = () => this.options.isOpen || this.credits.isOpen;
+
+    this.title = el(root, 'screen title menu-screen', '');
+    el(this.title, 'shade', '');
+    el(this.title, 'brand', `<h1>Happy</h1>`);
+    this.titleMenu = new Menu(this.title, 'main-menu hidden', () => this.isReady && !!this.startResolve && !overlay());
+    this.titleMenu.add(L('empezar', 'start'), () => this.start());
+    this.titleMenu.add(L('opciones', 'options'), () => this.openOver(this.title, (cb) => this.options.open(cb)));
+    this.titleMenu.add(L('créditos', 'credits'), () => this.openOver(this.title, (cb) => this.credits.open(cb)));
+    const tf = el(this.title, 'foot', `<span></span><span>v${__VERSION__}</span>`);
+    bind(tf.firstElementChild as HTMLElement, L('↑ ↓ elegir · Enter aceptar', '↑ ↓ select · Enter confirm'));
+
+    this.pause = el(root, 'screen pause menu-screen hidden', '');
+    el(this.pause, 'shade', '');
+    bind(el(this.pause, 'pause-title', ''), L('pausa', 'paused'));
+    this.pauseMenu = new Menu(this.pause, 'main-menu', () => !!this.onResume && !overlay());
+    this.pauseMenu.add(L('continuar', 'resume'), () => this.onResume?.());
+    this.pauseMenu.add(L('opciones', 'options'), () => this.openOver(this.pause, (cb) => this.options.open(cb)));
+    bind(el(el(this.pause, 'foot', ''), '', ''), CONTROLS);
+
+    this.options = new Options(root);
+    this.credits = new CreditsPanel(root);
     this.fade = el(root, 'fade', '');
-    this.hint = el(root, 'hint hidden', 'mantener W empuja · clic izquierdo o derecho la gira sobre su eje · el mouse dirige · S suelta');
+
+    this.boot = el(root, 'boot', '');
+    const card = el(this.boot, 'boot-card', '');
+    bind(el(card, 'boot-by', ''), L('un juego de Juan Pablo Cascini', 'a game by Juan Pablo Cascini'));
+    this.bootNote = bind(el(card, 'boot-note', ''), L('se juega mejor con auriculares', 'best played with headphones'));
+    this.bootBar = el(el(this.boot, 'boot-track', ''), 'boot-bar', '');
+    this.hint = bind(el(root, 'hint hidden', ''), CONTROLS);
+
   }
 
-  /** La montaña ya está lista: invitar a empezar. */
-  ready(): void {
-    this.title.querySelector('.start')?.classList.remove('hidden');
+  /** Abre un panel (opciones, créditos) encima de un menú; al volver, el menú reaparece. */
+  private openOver(under: HTMLElement, open: (onClose: () => void) => void): void {
+    under.classList.add('behind');
+    open(() => {
+      under.classList.remove('behind');
+      (under === this.title ? this.titleMenu : this.pauseMenu).focusFirst();
+    });
   }
 
-  /** Espera el primer clic (necesario para el audio y el puntero). */
-  waitForStart(): Promise<void> {
+  private start(): void {
+    const go = this.startResolve;
+    if (!go) return;
+    this.startResolve = null;
+    go();
+  }
+
+  /** Cuánto se cargó (0..1). */
+  bootProgress(k: number): void {
+    this.bootBar.style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
+  }
+
+  /** Todo cargado: "clic para continuar" (o cualquier tecla). Resuelve con ese gesto. */
+  bootReady(): Promise<void> {
+    this.bootProgress(1);
+    this.boot.classList.add('done');
+    const go = el(this.boot, 'boot-go', '');
+    bind(go, L('clic para continuar', 'click to continue'));
     return new Promise((resolve) => {
-      const go = () => {
-        this.title.removeEventListener('click', go);
-        this.title.classList.add('hidden');
+      const done = (e: Event) => {
+        if (e instanceof KeyboardEvent && (e.repeat || e.code.startsWith('F'))) return;
+        window.removeEventListener('pointerdown', done);
+        window.removeEventListener('keydown', done);
+        uiUnlock();
+        this.boot.classList.add('hidden');
+        setTimeout(() => this.boot.remove(), 1500);
         resolve();
       };
-      this.title.addEventListener('click', go);
+      // Un momento, para que no se saltee con un clic que venía de antes.
+      setTimeout(() => {
+        window.addEventListener('pointerdown', done);
+        window.addEventListener('keydown', done);
+      }, 300);
     });
+  }
+
+  /** Se abre la imagen y aparece el menú. */
+  ready(): void {
+    this.isReady = true;
+    this.title.classList.add('open');
+    this.fade.style.transition = 'opacity 3.5s ease';
+    requestAnimationFrame(() => (this.fade.style.opacity = '0'));
+    setTimeout(() => {
+      this.titleMenu.el.classList.remove('hidden');
+      this.titleMenu.focusFirst();
+    }, 900);
+  }
+
+  /** Espera "empezar" (ese clic hace falta para el audio y el puntero). */
+  waitForStart(): Promise<void> {
+    return new Promise((resolve) => (this.startResolve = resolve));
+  }
+
+  /** Del título al juego: se va el menú, negro, y vuelve la imagen en primera persona. */
+  leaveTitle(): Promise<void> {
+    this.title.classList.add('leaving');
+    this.title.classList.add('hidden');
+    this.fade.style.transition = 'opacity 1.4s ease';
+    this.fade.style.opacity = '1';
+    return new Promise((r) => setTimeout(r, 1600));
   }
 
   /** Sin presentación (desarrollo): ni título, ni fundido, ni pista. */
   skip(): void {
+    this.boot.remove();
     this.title.classList.add('hidden');
     this.fade.style.transition = 'none';
     this.fade.style.opacity = '0';
@@ -45,9 +154,14 @@ export class Screens {
     requestAnimationFrame(() => (this.fade.style.opacity = '0'));
   }
 
-  showPause(show: boolean, onClick?: () => void): void {
+  showPause(show: boolean, onResume?: () => void): void {
+    const was = !this.pause.classList.contains('hidden');
     this.pause.classList.toggle('hidden', !show);
-    this.pause.onclick = show && onClick ? onClick : null;
+    this.onResume = show && onResume ? onResume : null;
+    if (!show) {
+      this.options.close();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    } else if (!was) this.pauseMenu.focusFirst();
   }
 
   showHint(): void {
@@ -65,7 +179,55 @@ export class Screens {
   }
 
   showTouchWarning(): void {
-    this.title.innerHTML = `<h1>Happy</h1><p class="faint">necesita teclado y mouse</p>`;
+    bind(this.bootNote, L('necesita teclado y mouse', 'needs a keyboard and mouse'));
+    this.boot.querySelector('.boot-track')?.remove();
+  }
+}
+
+/** Los créditos como lista, desde el título (los que suben al final son otros). */
+class CreditsPanel {
+  private root: HTMLDivElement;
+  private back: HTMLButtonElement;
+  private onClose: (() => void) | null = null;
+
+  constructor(parent: HTMLElement) {
+    this.root = el(parent, 'screen options credits-panel hidden', '');
+    this.root.addEventListener('click', (e) => e.stopPropagation());
+    const box = el(this.root, 'options-panel', '<h2 class="panel-title"></h2>');
+    bind(box.firstElementChild as HTMLElement, L('Créditos', 'Credits'));
+    const list = el(box, 'credit-list', '');
+    for (const [role, name, note] of LINES) {
+      if (!role) continue; // el título del juego
+      const row = el(list, 'credit-row', '');
+      bind(el(row, 'role', ''), role);
+      const n = el(row, 'name', '');
+      bind(el(n, '', ''), name);
+      if (note) bind(el(n, 'note', ''), note);
+    }
+    const foot = el(box, 'options-foot', '');
+    this.back = link(L('volver', 'back'), () => this.close());
+    foot.append(document.createElement('span'), this.back);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.isOpen) this.close();
+    });
+  }
+
+  get isOpen(): boolean {
+    return !this.root.classList.contains('hidden');
+  }
+
+  open(onClose: () => void): void {
+    this.onClose = onClose;
+    this.root.classList.remove('hidden');
+    focusQuiet(this.back);
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    this.root.classList.add('hidden');
+    const cb = this.onClose;
+    this.onClose = null;
+    cb?.();
   }
 }
 

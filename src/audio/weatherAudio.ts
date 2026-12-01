@@ -1,8 +1,10 @@
-// El sonido del clima: lluvia y viento, hechos con ruido filtrado, y los
-// truenos (grabaciones de public/audio/). Tiene su propio contexto de audio
+// El sonido del clima: la lluvia (grabada, rain.ogg; mientras carga, ruido
+// filtrado), el viento (ruido filtrado) y los truenos (grabaciones de
+// public/audio/). Tiene su propio contexto de audio
 // (se crea con el primer clic, como el resto).
 
 import type { WeatherState } from '../world/weather.ts';
+import { levelTo, seamless } from './loops.ts';
 
 function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
   const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
@@ -29,6 +31,8 @@ export class WeatherAudio {
   private noise: AudioBuffer;
   private thunderNear: AudioBuffer | null = null;
   private thunderFar: AudioBuffer | null = null;
+  /** La lluvia grabada, ya cargada (con lluvia plena suena a ~−20 dBFS). */
+  private rainRec: GainNode | null = null;
 
   constructor() {
     const ctx = this.ctx;
@@ -40,7 +44,7 @@ export class WeatherAudio {
       const s = ctx.createBufferSource();
       s.buffer = buf;
       s.loop = true;
-      s.start();
+      s.start(0, Math.random() * buf.duration);
       return s;
     };
     const buf = noiseBuffer(ctx, 4);
@@ -51,6 +55,27 @@ export class WeatherAudio {
         .then((a) => ctx.decodeAudioData(a));
     load('thunder_close.ogg').then((b) => (this.thunderNear = b)).catch(() => {});
     load('thunder_far.ogg').then((b) => (this.thunderFar = b)).catch(() => {});
+    load('rain.ogg')
+      .then((b) => {
+        // Dos copias desfasadas, a velocidades apenas distintas y abiertas
+        // en estéreo: el bucle de 40 s no se reconoce.
+        const rec = ctx.createGain();
+        rec.gain.value = 0;
+        rec.connect(out);
+        const trim = ctx.createGain();
+        trim.gain.value = levelTo(b, -20) * Math.SQRT1_2;
+        trim.connect(rec);
+        const buf = seamless(ctx, b, 2);
+        for (const [rate, pan] of [[0.985, -0.45], [1.015, 0.45]] as const) {
+          const p = ctx.createStereoPanner();
+          p.pan.value = pan;
+          const s = loop(buf);
+          s.playbackRate.value = rate;
+          s.connect(p).connect(trim);
+        }
+        this.rainRec = rec;
+      })
+      .catch(() => {});
 
     // Lluvia: un rumor grave (gotas en la tierra) y un siseo agudo.
     const rumble = ctx.createBiquadFilter();
@@ -78,6 +103,11 @@ export class WeatherAudio {
 
   resume(): Promise<void> {
     return this.ctx.resume();
+  }
+
+  /** Volumen del jugador (opciones), 0..1. */
+  setVolume(v: number): void {
+    this.out.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, 0.05);
   }
 
   setPaused(p: boolean): void {
@@ -127,8 +157,10 @@ export class WeatherAudio {
     const now = this.ctx.currentTime;
     // Los truenos que llegan ahora.
     while (w.thunders.length && w.thunders[0].at <= w.time) this.thunder(w.thunders.shift()!.distance);
-    this.rainGain.gain.setTargetAtTime(0.35 * w.rain, now, 0.5);
-    this.rainHiss.gain.setTargetAtTime(0.12 * w.rain, now, 0.5);
+    const synth = this.rainRec ? 0 : 1;
+    this.rainRec?.gain.setTargetAtTime(w.rain, now, 0.5);
+    this.rainGain.gain.setTargetAtTime(0.35 * w.rain * synth, now, 0.5);
+    this.rainHiss.gain.setTargetAtTime(0.12 * w.rain * synth, now, 0.5);
     // Ráfagas: el viento sube y baja, y cambia de tono.
     const gust = 0.6 + 0.4 * Math.sin(w.time * 0.37) * Math.sin(w.time * 0.13 + 1);
     this.windGain.gain.setTargetAtTime(0.22 * w.wind * gust, now, 0.8);

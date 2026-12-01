@@ -1,22 +1,22 @@
 // Inscripciones a lo largo de la subida: lo que dejaron otros que subieron
-// antes, cada uno en su idioma. Grabadas (proyectadas sobre la superficie de
-// la piedra) y gastadas: de cerca se leen, de lejos casi no se ven. Mirando
-// una de cerca, abajo aparece su traducción.
+// antes. Todas como la primera: grabadas en griego (proyectadas sobre la
+// superficie) en una roca del modelo de laja, y gastadas: de cerca se leen,
+// de lejos casi no se ven. Mirando una de cerca, abajo aparece lo que dice.
 //
-// - Al comienzo, en la roca grande junto a la partida: en griego.
-// - Sobre las nubes, en una piedra parada: un grafiti rúnico real de Maeshowe
-//   (Orcadas, ~1153). Texto en futhark joven, aproximado: verificar con
-//   M. P. Barnes, «The Runic Inscriptions of Maeshowe» (1994).
-// - En los rellanos: frases sueltas (PHRASES), cada una con su letra.
+// - Al comienzo, en la roca grande junto a la partida.
+// - En los rellanos: frases sueltas (PHRASES), cada roca puesta de otra
+//   manera (parada, enterrada, dada vuelta, volcada, inclinada...).
+// - Sobre las nubes: la firma de uno que llegó alto.
 // - Junto al cartel: un grafiti de hoy, en aerosol. PROVISORIO: el texto está
 //   por decidir.
 
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Physics } from '../physics.ts';
 import { heightAt, terrain } from './terrain.ts';
+import { slabModel } from './scene.ts';
+import { L, t, type Text } from '../i18n.ts';
 
 /** Piedras paradas agregadas acá: al caminar no se atraviesan (walk.ts). */
 export const BLOCKERS: { x: number; z: number; r: number }[] = [];
@@ -24,7 +24,7 @@ export const BLOCKERS: { x: number; z: number; r: number }[] = [];
 interface Inscription {
   at: THREE.Vector3; // centro de lo grabado (mundo)
   normal: THREE.Vector3; // hacia dónde mira
-  subtitle: string;
+  subtitle: Text | string;
 }
 
 // ---------------------------------------------------------------------------
@@ -62,158 +62,129 @@ function carvedTexture(draw: (ctx: CanvasRenderingContext2D, color: string, dx: 
 }
 
 /**
- * Lo que se lee abajo al mirarla: la frase del meme, en inglés (así se
- * reconoce el chiste). PENDIENTE: decidir la versión en castellano.
+ * La del comienzo. Lo que se lee abajo al mirarla: la frase del meme, en
+ * inglés (así se reconoce el chiste). PENDIENTE: decidir la versión en
+ * castellano.
  */
 const GREEK_SUBTITLE = 'Ah shit, here we go again. Worst place in the world. Rolling heights, boulder country.';
 
 const GREEK = ['ΕΣ ΚΟΡΑΚΑΣ · ΑΥΘΙΣ ΑΥ ΠΑΛΙΝ', 'ΚΑΚΙΣΤΟΣ ΤΩΝ ΤΟΠΩΝ', 'ΚΥΛΙΝΔΟΜΕΝΑ ΥΨΗ · ΧΩΡΑ ΛΑΩΝ'];
 
-function greekTexture(): THREE.CanvasTexture {
+/** Mayúsculas griegas talladas a mano; la letra se achica hasta que entra. */
+function greekTexture(lines: string[], wear: number): THREE.CanvasTexture {
   return carvedTexture((ctx, color, dx, dy) => {
     ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.font = '600 70px "Times New Roman", "DejaVu Serif", Georgia, serif';
-    GREEK.forEach((line, i) => {
-      // Letras un poco desparejas, como talladas a mano.
-      ctx.save();
-      ctx.translate(512 + dx, 150 + i * 120 + dy);
-      ctx.rotate((i - 1) * 0.012);
-      ctx.fillText(line, 0, 0);
-      ctx.restore();
-    });
-  }, 0.38);
-}
-
-// Runas del futhark joven (rama larga), trazo por trazo: muchas computadoras
-// no tienen una fuente rúnica. Coordenadas en una celda de 1 de alto; x
-// alrededor del palo (0).
-const RUNES: Record<string, [number, number, number, number][]> = {
-  f: [[0, 0, 0, 1], [0, 0.75, 0.45, 1], [0, 0.5, 0.45, 0.75]],
-  u: [[0, 0, 0, 1], [0, 1, 0.45, 0.7], [0.45, 0.7, 0.45, 0]],
-  þ: [[0, 0, 0, 1], [0, 0.75, 0.4, 0.55], [0.4, 0.55, 0, 0.35]],
-  r: [[0, 0, 0, 1], [0, 1, 0.4, 0.82], [0.4, 0.82, 0, 0.6], [0, 0.6, 0.4, 0]],
-  k: [[0, 0, 0, 1], [0, 0.75, 0.4, 1]],
-  h: [[0, 0, 0, 1], [-0.32, 0.72, 0.32, 0.32], [0.32, 0.72, -0.32, 0.32]],
-  n: [[0, 0, 0, 1], [-0.3, 0.68, 0.3, 0.38]],
-  i: [[0, 0, 0, 1]],
-  a: [[0, 0, 0, 1], [-0.3, 0.38, 0.3, 0.68]],
-  s: [[0, 1, -0.25, 0.62], [-0.25, 0.62, 0.25, 0.38], [0.25, 0.38, 0, 0]],
-  t: [[0, 0, 0, 1], [0, 1, -0.35, 0.72], [0, 1, 0.35, 0.72]],
-  b: [[0, 0, 0, 1], [0, 1, 0.4, 0.78], [0.4, 0.78, 0, 0.52], [0, 0.52, 0.4, 0.26], [0.4, 0.26, 0, 0]],
-  l: [[0, 0, 0, 1], [0, 1, 0.4, 0.7]],
-  m: [[0, 0, 0, 1], [0, 0.6, -0.35, 1], [0, 0.6, 0.35, 1]],
-};
-/** «Þórfiðr Kolbeinsson reist rúnar þessar hátt» (aproximado, ver arriba). */
-const RUNE_TEXT = ['þurfiþr kulbainsun', 'raist runar þisar hat'];
-
-function runeTexture(): THREE.CanvasTexture {
-  return carvedTexture((ctx, color, dx, dy) => {
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 11;
-    const H = 130, W = 62;
-    RUNE_TEXT.forEach((line, row) => {
-      let x = 512 - (line.length * W) / 2 + dx;
-      const base = 220 + row * 190 + dy;
-      for (const ch of line) {
-        if (ch === ' ') {
-          // Separador: dos puntos tallados.
-          ctx.beginPath();
-          ctx.arc(x + W / 2, base - H * 0.65, 6, 0, Math.PI * 2);
-          ctx.arc(x + W / 2, base - H * 0.35, 6, 0, Math.PI * 2);
-          ctx.fillStyle = color;
-          ctx.fill();
-          x += W;
-          continue;
-        }
-        const segs = RUNES[ch] ?? RUNES.i;
-        const cx = x + W / 2;
-        ctx.beginPath();
-        for (const [x1, y1, x2, y2] of segs) {
-          ctx.moveTo(cx + x1 * H, base - y1 * H);
-          ctx.lineTo(cx + x2 * H, base - y2 * H);
-        }
-        ctx.stroke();
-        x += W;
-      }
-    });
-  }, 0.4);
-}
-
-/**
- * Frases sueltas en los rellanos, de los que pasaron antes. `at`: índice de la
- * ruta (el medio de un rellano, que es plano y donde uno se para). `sub`: lo
- * que se lee abajo; las que ya están en castellano no llevan.
- */
-type Hand = 'serif' | 'caps' | 'scratch';
-const PHRASES: { at: number; text: string; sub?: string; hand: Hand; wear: number; w: number; h: number; seed: number }[] = [
-  { at: 84, text: 'Abandona toda esperanza, tú que empujas', hand: 'serif', wear: 0.42, w: 1.5, h: 1.8, seed: 11 },
-  { at: 176, text: "It's a long way to the top if you wanna rock and roll.", sub: 'Es un largo camino a la cima si querés rock and roll.', hand: 'scratch', wear: 0.3, w: 1.45, h: 1.5, seed: 13 },
-  { at: 266, text: 'I would prefer not to push.', sub: 'Preferiría no empujar.', hand: 'caps', wear: 0.35, w: 1.3, h: 1.7, seed: 17 },
-  { at: 345, text: 'What does it feel being on your own', sub: '¿Qué se siente estar solo?', hand: 'scratch', wear: 0.38, w: 1.4, h: 1.6, seed: 19 },
-  { at: 418, text: 'El sudor le corría de los miembros y el polvo se levantaba sobre su cabeza.', hand: 'serif', wear: 0.45, w: 1.7, h: 2.0, seed: 23 },
-  { at: 487, text: 'Rocks are space, and space is illusion.', sub: 'Las piedras son espacio, y el espacio es ilusión.', hand: 'caps', wear: 0.4, w: 1.4, h: 1.6, seed: 29 },
-  { at: 550, text: 'You are not going somewhere. You are doing something.', sub: 'No vas a ningún lado. Estás haciendo algo.', hand: 'scratch', wear: 0.33, w: 1.5, h: 1.75, seed: 31 },
-];
-
-/** Corta `text` en renglones que entren en `max` px con la fuente actual. */
-function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
-  const lines: string[] = [];
-  let cur = '';
-  for (const word of text.split(' ')) {
-    const next = cur ? cur + ' ' + word : word;
-    if (cur && ctx.measureText(next).width > max) {
-      lines.push(cur);
-      cur = word;
-    } else cur = next;
-  }
-  if (cur) lines.push(cur);
-  return lines;
-}
-
-/**
- * Una frase grabada a mano: `serif` tallada con cuidado, `caps` en mayúsculas
- * de palo, `scratch` raspada apurado con otra piedra. La letra se achica
- * hasta que la frase entra.
- */
-function phraseTexture(text: string, hand: Hand, wear: number): THREE.CanvasTexture {
-  const shown = hand === 'caps' ? text.toUpperCase() : text;
-  const family =
-    hand === 'serif'
-      ? '"Times New Roman", "DejaVu Serif", Georgia, serif'
-      : hand === 'caps'
-        ? '"Arial Narrow", "DejaVu Sans Condensed", Arial, sans-serif'
-        : '"Comic Neue", "Segoe Print", "DejaVu Sans", sans-serif';
-  const weight = hand === 'scratch' ? '400' : '600';
-  return carvedTexture((ctx, color, dx, dy) => {
-    let size = 84, lines: string[] = [];
-    for (; size > 34; size -= 4) {
-      ctx.font = `${hand === 'serif' ? 'italic ' : ''}${weight} ${size}px ${family}`;
-      lines = wrap(ctx, shown, 900);
-      if (lines.length * size * 1.25 <= 440) break;
-    }
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const lh = size * 1.25, top = 256 - ((lines.length - 1) * lh) / 2;
+    let size = 84;
+    for (; size > 40; size -= 2) {
+      ctx.font = `600 ${size}px "Times New Roman", "DejaVu Serif", Georgia, serif`;
+      if (Math.max(...lines.map((l) => ctx.measureText(l).width)) <= 940 && lines.length * size * 1.65 <= 470) break;
+    }
+    const lh = size * 1.65, top = 256 - ((lines.length - 1) * lh) / 2, mid = (lines.length - 1) / 2;
     lines.forEach((line, i) => {
+      // Letras un poco desparejas, como talladas a mano.
       ctx.save();
-      // Renglones que se tuercen: nadie talla derecho de pie en una ladera.
-      const tilt = hand === 'scratch' ? (i % 2 ? 0.025 : -0.02) : (i - (lines.length - 1) / 2) * 0.008;
-      ctx.translate(512 + dx + (hand === 'scratch' ? (i % 2) * 14 - 7 : 0), top + i * lh + dy);
-      ctx.rotate(tilt);
-      if (hand === 'scratch') {
-        // Raspado: el trazo hueco, repasado dos veces un poco corrido.
-        ctx.lineWidth = Math.max(2, size * 0.06);
-        ctx.strokeText(line, 0, 0);
-        ctx.strokeText(line, 1.5, -1);
-      } else ctx.fillText(line, 0, 0);
+      ctx.translate(512 + dx, top + i * lh + dy);
+      ctx.rotate((i - mid) * 0.012);
+      ctx.fillText(line, 0, 0);
       ctx.restore();
     });
   }, wear);
 }
+
+/**
+ * Cómo quedó puesta cada roca:
+ * - `upright`: parada, como una estela.
+ * - `leaning`: parada pero echada para atrás.
+ * - `inverted`: dada vuelta (la tallaron y alguien la dio vuelta): el texto
+ *   queda cabeza abajo.
+ * - `fallen`: volcada de costado: el texto corre de arriba abajo.
+ * - `buried`: enterrada acostada, se lee la cara de arriba.
+ * - `sunk`: parada pero hundida: el último renglón queda bajo tierra.
+ */
+type Pose = 'upright' | 'leaning' | 'inverted' | 'fallen' | 'buried' | 'sunk';
+
+/**
+ * Frases sueltas en los rellanos, de los que pasaron antes. `at`: índice de la
+ * ruta (el medio de un rellano, que es plano y donde uno se para). `greek`: lo
+ * grabado. `sub`: lo que dice (abajo, al mirarla). `size`: tamaño de la roca.
+ */
+const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: number; wear: number; seed: number }[] = [
+  {
+    at: 84,
+    greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'],
+    sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'),
+    pose: 'upright',
+    size: 1,
+    wear: 0.42,
+    seed: 11,
+  },
+  {
+    at: 176,
+    greek: ['ΜΑΚΡΑ Η ΟΔΟΣ ΠΡΟΣ ΤΗΝ ΚΟΡΥΦΗΝ', 'ΕΙ ΒΟΥΛΕΙ ΚΥΛΙΕΙΝ ΤΟΝ ΛΙΘΟΝ'],
+    sub: L('Es un largo camino a la cima si querés rock and roll.', "It's a long way to the top if you wanna rock and roll."),
+    pose: 'buried',
+    size: 1.1,
+    wear: 0.3,
+    seed: 13,
+  },
+  {
+    at: 266,
+    greek: ['ΒΟΥΛΟΙΜΗΝ ΑΝ', 'ΜΗ ΩΘΕΙΝ'],
+    sub: L('Preferiría no empujar.', 'I would prefer not to push.'),
+    pose: 'inverted',
+    size: 0.95,
+    wear: 0.35,
+    seed: 17,
+  },
+  {
+    at: 345,
+    greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'],
+    sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'),
+    pose: 'fallen',
+    size: 1,
+    wear: 0.38,
+    seed: 19,
+  },
+  {
+    // Odisea XI, 599-600: Sísifo, en el original.
+    at: 418,
+    greek: ['ΚΑΤΑ Δ’ ΙΔΡΩΣ ΕΡΡΕΕΝ ΕΚ ΜΕΛΕΩΝ', 'ΚΟΝΙΗ Δ’ ΕΚ ΚΡΑΤΟΣ ΟΡΩΡΕΙ'],
+    sub: L(
+      'El sudor le corría de los miembros y el polvo se levantaba sobre su cabeza.',
+      'The sweat poured from his limbs, and the dust rose above his head.',
+    ),
+    pose: 'leaning',
+    size: 1.2,
+    wear: 0.45,
+    seed: 23,
+  },
+  {
+    at: 487,
+    greek: ['ΟΙ ΛΙΘΟΙ ΧΩΡΑ ΕΙΣΙΝ', 'Η ΔΕ ΧΩΡΑ ΑΠΑΤΗ'],
+    sub: L('Las piedras son espacio, y el espacio es ilusión.', 'Rocks are space, and space is illusion.'),
+    pose: 'sunk',
+    size: 1.1,
+    wear: 0.4,
+    seed: 29,
+  },
+  {
+    at: 550,
+    greek: ['ΟΥ ΠΟΙ ΒΑΔΙΖΕΙΣ', 'ΑΛΛΑ ΤΙ ΠΡΑΤΤΕΙΣ'],
+    sub: L('No vas a ningún lado. Estás haciendo algo.', 'You are not going somewhere. You are doing something.'),
+    pose: 'buried',
+    size: 1,
+    wear: 0.33,
+    seed: 31,
+  },
+];
+
+/** Sobre las nubes: la firma de uno que llegó alto. */
+const SUMMIT = {
+  greek: ['ΘΟΡΦΙΝΝΟΣ Ο ΚΟΛΒΕΙΝΟΥ', 'ΕΓΛΥΨΕ ΤΑΥΤΑ ΕΝ ΥΨΕΙ'],
+  sub: L('Thorfinn Kolbeinsson talló esto en lo alto.', 'Thorfinn Kolbeinsson carved this up high.'),
+};
 
 /** PROVISORIO: grafiti en aerosol, texto por decidir. */
 const GRAFFITI_TEXT = ['ACÁ VA', 'EL GRAFITI'];
@@ -248,48 +219,23 @@ function graffitiTexture(): THREE.CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-// Piedras y grabado
+// Rocas y grabado
 
-/** Una piedra parada, áspera, con una cara más plana hacia `facing`. */
-function standingStone(w: number, h: number, d: number, seed: number): THREE.BufferGeometry {
-  const g = mergeVertices(new THREE.BoxGeometry(w, h, d, 6, 8, 3));
-  const p = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    // Esquinas bien redondeadas, bultos grandes y relieve fino (menos en la
-    // cara del frente, donde está lo grabado).
-    const front = v.z > d * 0.45 ? 0.35 : 1;
-    const t = v.y / h + 0.5; // 0 abajo, 1 arriba
-    v.x *= 1 - 0.3 * t * t; // se afina hacia arriba
-    v.z *= 1 - 0.25 * t * t;
-    const ax = Math.abs(v.x) / (w / 2), az = Math.abs(v.z) / (d / 2), ay = Math.abs(v.y) / (h / 2);
-    const corner = Math.max(0, ax + az + ay - 1.9) * 0.25; // esquinas comidas
-    const lump =
-      Math.sin(v.x * 3.1 + seed) * Math.sin(v.y * 2.3 + seed * 2) * 0.12 +
-      Math.sin(v.y * 6.7 + v.z * 5.3 + seed) * 0.05 +
-      Math.sin(v.y * 13 + v.x * 9) * 0.015;
-    v.addScaledVector(v.clone().normalize(), (lump - corner) * front);
-    // Un poco inclinada: no la puso nadie a escuadra.
-    p.setXYZ(i, v.x + v.y * 0.06 * Math.sin(seed), v.y + h / 2, v.z + v.y * 0.05 * Math.cos(seed));
-  }
-  g.computeVertexNormals();
-  return g;
-}
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
-const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc2b096, roughness: 0.95 });
+/** Mientras carga el modelo de la laja (o si falla). */
+const fallbackGeo = new THREE.IcosahedronGeometry(1, 2);
+const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xa08c70, roughness: 0.95, flatShading: true });
 
 /**
- * Proyecta una textura sobre la superficie de `mesh`, centrada en `at`,
- * mirando hacia `normal`, de `w` × `h` m.
+ * Proyecta una textura sobre la superficie de `mesh`, centrada en `at`, con
+ * la orientación `rot` (x: a lo ancho del texto, y: hacia arriba del texto,
+ * z: saliendo de la piedra), de `w` × `h` m.
  */
-function engrave(mesh: THREE.Mesh, at: THREE.Vector3, normal: THREE.Vector3, w: number, h: number, map: THREE.Texture, paint = false): THREE.Mesh {
+function engrave(mesh: THREE.Mesh, at: THREE.Vector3, rot: THREE.Euler, w: number, h: number, map: THREE.Texture, paint = false): THREE.Mesh {
   mesh.updateMatrixWorld(true);
-  const helper = new THREE.Object3D();
-  helper.position.copy(at);
-  helper.lookAt(at.clone().add(normal));
   // Poca profundidad: que no se meta en la cara de atrás ni en los bordes.
-  const geo = new DecalGeometry(mesh, at, helper.rotation, new THREE.Vector3(w, h, 0.35));
+  const geo = new DecalGeometry(mesh, at, rot, new THREE.Vector3(w, h, 0.35));
   const mat = new THREE.MeshStandardMaterial({
     map,
     transparent: true,
@@ -312,11 +258,31 @@ function surfacePoint(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3):
   return { at: hit.point, normal: hit.face.normal.clone().transformDirection(mesh.matrixWorld) };
 }
 
+/** Una cara grabada de una roca. Se vuelve a grabar si la roca cambia de forma. */
+interface Face {
+  mesh: THREE.Mesh;
+  /** La geometría con la que se grabó (null: todavía no). */
+  geometry: THREE.BufferGeometry | null;
+  from: THREE.Vector3;
+  center: THREE.Vector3;
+  /** Horizontal, de quien lee hacia la roca: el arriba del texto en una cara que mira al cielo. */
+  away: THREE.Vector3;
+  /** Giro del texto sobre la cara (rad). */
+  roll: number;
+  maxW: number;
+  map: THREE.Texture;
+  paint: boolean;
+  decal: THREE.Mesh | null;
+  entry: Inscription | null;
+}
+
 export class Inscriptions {
   readonly group = new THREE.Group();
   private list: Inscription[] = [];
+  private faces: Face[] = [];
   private el: HTMLDivElement;
   private shown = -1;
+  private stones: { pos: THREE.Vector3; quat: THREE.Quaternion; half: THREE.Vector3 }[] = [];
 
   /**
    * `scene`: para encontrar la roca del comienzo. `route`: puntos de la ruta
@@ -359,44 +325,63 @@ export class Inscriptions {
       });
       if (rockMesh) {
         // La roca cambia de forma cuando carga su modelo (scene.ts): se
-        // graba ahora y se vuelve a grabar si cambia (ver update).
-        this.startRock = {
+        // graba en update y se vuelve a grabar si cambia.
+        const toStart = new THREE.Vector3(start.x - center.x, 0, start.z - center.z).normalize();
+        this.faces.push({
           mesh: rockMesh,
-          geometry: (rockMesh as THREE.Mesh).geometry,
-          from: center.clone().add(new THREE.Vector3(start.x - center.x, 0.2, start.z - center.z).normalize().multiplyScalar(o.size * 3)),
+          geometry: null,
+          from: center.clone().addScaledVector(toStart, o.size * 3).add(new THREE.Vector3(0, o.size * 0.6, 0)),
           center,
-          map: greekTexture(),
+          away: toStart.clone().negate(),
+          roll: 0,
+          maxW: 2.4,
+          map: greekTexture(GREEK, 0.38),
+          paint: false,
           decal: null,
-          entry: { at: new THREE.Vector3(), normal: new THREE.Vector3(), subtitle: GREEK_SUBTITLE },
-        };
-        this.list.push(this.startRock.entry);
-        this.engraveStart();
+          entry: this.entry(GREEK_SUBTITLE),
+        });
       }
     }
 
     // 2. En los rellanos de la subida: frases sueltas.
     for (const p of PHRASES)
-      if (p.at < route.length - 10) this.placeStone(route, p.at, p.w, p.h, 0.5, p.seed, phraseTexture(p.text, p.hand, p.wear), false, p.sub);
+      if (p.at < route.length - 10) this.placeRock(route, p.at, p.pose, p.size, p.seed, greekTexture(p.greek, p.wear), false, p.sub);
 
-    // 3. Sobre las nubes: una piedra parada al costado del último tramo.
-    const runeIdx = Math.floor(route.length * 0.9);
-    this.placeStone(route, runeIdx, 1.25, 1.9, 0.55, 3, runeTexture(), false, 'Tholfir Kolbeinsson talló estas runas en lo alto.');
+    // 3. Sobre las nubes: una roca parada al costado del último tramo.
+    this.placeRock(route, Math.floor(route.length * 0.9), 'upright', 1.15, 3, greekTexture(SUMMIT.greek, 0.4), false, SUMMIT.sub);
 
     // 4. Junto al cartel: grafiti de hoy (PROVISORIO, texto por decidir).
-    this.placeStone(route, route.length - 6, 1.6, 1.3, 0.8, 7, graffitiTexture(), true, '(grafiti por decidir)');
+    this.placeRock(route, route.length - 6, 'leaning', 1.1, 7, graffitiTexture(), true, L('(grafiti por decidir)', '(graffiti to be decided)'));
+
+    // Todas las rocas son la laja (la misma que las de la ruta).
+    slabModel()
+      .then(({ geometry, material }) => {
+        for (const f of this.faces)
+          if (f.mesh.parent === this.group) {
+            f.mesh.geometry = geometry;
+            f.mesh.material = material;
+          }
+      })
+      .catch((e) => console.warn('No se pudo cargar la laja de las inscripciones.', e));
   }
 
-  /** Una piedra parada al costado de la ruta, del lado de la montaña, mirando a la ruta. */
-  private placeStone(
+  /** Una entrada para el subtítulo; vale cuando se graba (hasta entonces, lejos). */
+  private entry(subtitle: Text | string): Inscription {
+    const e = { at: new THREE.Vector3(1e9, 1e9, 1e9), normal: new THREE.Vector3(0, 1, 0), subtitle };
+    this.list.push(e);
+    return e;
+  }
+
+  /** Una roca al costado de la ruta, del lado de la montaña, con la cara grabada hacia la ruta. */
+  private placeRock(
     route: { x: number; z: number }[],
     i: number,
-    w: number,
-    h: number,
-    d: number,
+    pose: Pose,
+    size: number,
     seed: number,
     map: THREE.Texture,
     paint: boolean,
-    subtitle?: string,
+    subtitle: Text | string,
   ): void {
     const a = route[Math.max(0, i - 2)], b = route[Math.min(route.length - 1, i + 2)], p = route[i];
     const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz) || 1;
@@ -408,71 +393,125 @@ export class Inscriptions {
     }
     const off = 4.2;
     const x = p.x + nx * off, z = p.z + nz * off;
-    const y = Math.min(heightAt(x - 0.4, z), heightAt(x + 0.4, z), heightAt(x, z - 0.4), heightAt(x, z + 0.4)) - 0.15;
-    const mesh = new THREE.Mesh(standingStone(w, h, d, seed), stoneMat);
+    const ground = Math.min(heightAt(x - 0.5, z), heightAt(x + 0.5, z), heightAt(x, z - 0.5), heightAt(x, z + 0.5));
+    const jit = (k: number) => Math.sin(seed * k) * 0.5; // -0,5..0,5, fijo por roca
+
+    // Semiejes del modelo (≈1 por eje), giro sobre sus ejes (ya mirando a la
+    // ruta), cuánto asoma, qué cara se graba y cómo queda el texto.
+    let half: [number, number, number], tilt: [number, number], y: number, face: 'y' | 'z', roll: number, aimUp: number;
+    switch (pose) {
+      case 'upright':
+      case 'inverted':
+        half = [0.8 * size, 1.0 * size, 0.38 * size];
+        tilt = [jit(3.1) * 0.12, pose === 'inverted' ? Math.PI + jit(5.3) * 0.1 : jit(5.3) * 0.1];
+        y = ground + half[1] - 0.3;
+        face = 'z';
+        roll = pose === 'inverted' ? Math.PI + jit(7.7) * 0.15 : jit(7.7) * 0.06;
+        aimUp = half[1] * 0.15;
+        break;
+      case 'leaning':
+        half = [0.85 * size, 1.05 * size, 0.38 * size];
+        tilt = [-0.32 + jit(3.1) * 0.08, jit(5.3) * 0.15];
+        y = ground + half[1] * 0.9 - 0.35;
+        face = 'z';
+        roll = jit(7.7) * 0.1;
+        aimUp = half[1] * 0.1;
+        break;
+      case 'fallen':
+        // Era una estela; se cayó de costado y quedó apoyada contra la ladera.
+        half = [1.0 * size, 0.85 * size, 0.38 * size];
+        tilt = [-0.55, Math.PI / 2 + jit(5.3) * 0.12];
+        y = ground + 0.45 * size;
+        face = 'z';
+        roll = Math.PI / 2 + jit(7.7) * 0.1;
+        aimUp = 0;
+        break;
+      case 'buried':
+        half = [0.95 * size, 0.45 * size, 0.75 * size];
+        tilt = [0.32 + jit(3.1) * 0.1, jit(5.3) * 0.12];
+        y = ground + 0.05;
+        face = 'y';
+        roll = jit(7.7) * 0.35;
+        aimUp = 0;
+        break;
+      case 'sunk':
+        half = [0.85 * size, 1.0 * size, 0.38 * size];
+        tilt = [-0.12, jit(5.3) * 0.3];
+        y = ground + half[1] * 0.45;
+        face = 'z';
+        roll = jit(7.7) * 0.25;
+        aimUp = -0.1;
+        break;
+    }
+
+    const mesh = new THREE.Mesh(fallbackGeo, fallbackMat);
     mesh.position.set(x, y, z);
-    mesh.rotation.y = Math.atan2(-nx, -nz); // su frente (+z) mira hacia la ruta
+    mesh.scale.set(...half);
+    // Su frente (+z) mira hacia la ruta; los giros, sobre sus propios ejes.
+    mesh.rotation.set(tilt[0], Math.atan2(-nx, -nz), tilt[1], 'YXZ');
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.group.add(mesh);
     mesh.updateMatrixWorld(true);
-    const facing = new THREE.Vector3(-nx, 0, -nz);
-    const center = new THREE.Vector3(x, y + h * 0.58, z);
-    const sp = surfacePoint(mesh, center.clone().addScaledVector(facing, 2), center);
-    if (!sp) return;
-    this.group.add(engrave(mesh, sp.at, sp.normal, w * 0.92, w * 0.46, map, paint));
-    if (subtitle) this.list.push({ at: sp.at, normal: sp.normal, subtitle });
-    this.stones.push({ x, y, z, w, h, d, yaw: mesh.rotation.y });
-    BLOCKERS.push({ x, z, r: Math.max(w, d) / 2 + 0.35 });
+
+    const faceDir = (face === 'z' ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0)).applyQuaternion(mesh.quaternion);
+    const center = mesh.position.clone().addScaledVector(WORLD_UP, aimUp);
+    this.faces.push({
+      mesh,
+      geometry: null,
+      from: center.clone().addScaledVector(faceDir, 3),
+      center,
+      away: new THREE.Vector3(nx, 0, nz),
+      roll,
+      maxW: 1.7 * size,
+      map,
+      paint,
+      decal: null,
+      entry: this.entry(subtitle),
+    });
+    this.stones.push({ pos: mesh.position.clone(), quat: mesh.quaternion.clone(), half: new THREE.Vector3(...half).multiplyScalar(0.8) });
+    BLOCKERS.push({ x, z, r: Math.max(half[0], half[2], face === 'z' && pose !== 'fallen' ? 0 : half[1]) * 0.8 + 0.35 });
   }
 
-  private stones: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number }[] = [];
-
-  /** Las piedras paradas también frenan a la piedra (y no se atraviesan). */
+  /** Las rocas también frenan a la piedra (y no se atraviesan). */
   addColliders(ph: Physics): void {
     for (const st of this.stones) {
-      const desc = RAPIER.ColliderDesc.cuboid(st.w / 2, st.h / 2, st.d / 2)
-        .setTranslation(st.x, st.y + st.h / 2, st.z)
-        .setRotation({ x: 0, y: Math.sin(st.yaw / 2), z: 0, w: Math.cos(st.yaw / 2) })
+      const desc = RAPIER.ColliderDesc.cuboid(st.half.x, st.half.y, st.half.z)
+        .setTranslation(st.pos.x, st.pos.y, st.pos.z)
+        .setRotation({ x: st.quat.x, y: st.quat.y, z: st.quat.z, w: st.quat.w })
         .setFriction(0.8);
       ph.world.createCollider(desc);
     }
   }
 
-  private startRock: {
-    mesh: THREE.Mesh;
-    geometry: THREE.BufferGeometry;
-    from: THREE.Vector3;
-    center: THREE.Vector3;
-    map: THREE.Texture;
-    decal: THREE.Mesh | null;
-    entry: Inscription;
-  } | null = null;
-
   /**
-   * Graba el griego en la cara de la roca que mira a la partida, del tamaño
-   * de esa cara: se mide hasta dónde sigue plana hacia los costados y arriba.
+   * Graba la cara de la roca que mira a quien lee, del tamaño de esa cara: se
+   * mide hasta dónde sigue plana hacia los costados y arriba.
    */
-  private engraveStart(): void {
-    const r = this.startRock!;
-    if (r.decal) {
-      this.group.remove(r.decal);
-      r.decal.geometry.dispose();
-      r.decal = null;
+  private engraveFace(f: Face): void {
+    if (f.decal) {
+      this.group.remove(f.decal);
+      f.decal.geometry.dispose();
+      (f.decal.material as THREE.Material).dispose();
+      f.decal = null;
     }
-    r.geometry = r.mesh.geometry;
-    const sp = surfacePoint(r.mesh, r.from, r.center);
+    f.geometry = f.mesh.geometry;
+    const sp = surfacePoint(f.mesh, f.from, f.center);
     if (!sp) return;
     const n = sp.normal;
-    const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), n).normalize();
-    const up = new THREE.Vector3().crossVectors(n, side).normalize();
+    // Arriba del texto: hacia el cielo; en una cara que mira al cielo, lejos de quien lee.
+    const want = Math.abs(n.y) < 0.75 ? WORLD_UP : f.away;
+    const up = want.clone().addScaledVector(n, -want.dot(n)).normalize();
+    const side = new THREE.Vector3().crossVectors(up, n).normalize();
+    side.applyAxisAngle(n, f.roll);
+    up.applyAxisAngle(n, f.roll);
     // Hasta dónde sigue la cara: rayos paralelos a la normal, corriéndose.
     const reach = (dir: THREE.Vector3) => {
       let d = 0;
       for (let k = 1; k <= 30; k++) {
         const t = k * 0.04;
         const o = sp.at.clone().addScaledVector(dir, t).addScaledVector(n, 0.5);
-        const hit = new THREE.Raycaster(o, n.clone().negate(), 0, 0.8).intersectObject(r.mesh, false)[0];
+        const hit = new THREE.Raycaster(o, n.clone().negate(), 0, 0.8).intersectObject(f.mesh, false)[0];
         // La laja es rugosa: se acepta más relieve cuanto más lejos del centro.
         if (!hit || Math.abs(hit.distance - 0.5) > 0.15 + 0.25 * t) break;
         d = t;
@@ -482,17 +521,20 @@ export class Inscriptions {
     const wl = reach(side.clone().negate()), wr = reach(side), hd = reach(up.clone().negate()), hu = reach(up);
     // Centrado en la cara, con un margen; el texto es el doble de ancho que de alto.
     const at = sp.at.clone().addScaledVector(side, (wr - wl) / 2).addScaledVector(up, (hu - hd) / 2);
-    const w = Math.max(0.5, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2));
-    r.decal = engrave(r.mesh, at, n, w, w / 2, r.map);
-    this.group.add(r.decal);
-    r.entry.at.copy(at);
-    r.entry.normal.copy(n);
+    const w = Math.min(f.maxW, Math.max(0.5, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2)));
+    const rot = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, n));
+    f.decal = engrave(f.mesh, at, rot, w, w / 2, f.map, f.paint);
+    this.group.add(f.decal);
+    if (f.entry) {
+      f.entry.at.copy(at);
+      f.entry.normal.copy(n);
+    }
   }
 
-  /** Por cuadro: si se mira una de cerca, su traducción abajo. */
+  /** Por cuadro: si se mira una de cerca, lo que dice abajo. */
   update(cam: THREE.Camera): void {
-    // La roca del comienzo cambió de forma (cargó su modelo): regrabar.
-    if (this.startRock && this.startRock.mesh.geometry !== this.startRock.geometry) this.engraveStart();
+    // Rocas sin grabar o que cambiaron de forma (cargó su modelo): grabar.
+    for (const f of this.faces) if (f.mesh.geometry !== f.geometry) this.engraveFace(f);
     const dir = cam.getWorldDirection(new THREE.Vector3());
     let best = -1;
     this.list.forEach((ins, i) => {
@@ -504,7 +546,7 @@ export class Inscriptions {
     });
     if (best !== this.shown) {
       this.shown = best;
-      if (best >= 0) this.el.textContent = this.list[best].subtitle;
+      if (best >= 0) this.el.textContent = t(this.list[best].subtitle);
       this.el.style.opacity = best >= 0 ? '0.85' : '0';
     }
   }

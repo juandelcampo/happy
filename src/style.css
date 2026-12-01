@@ -5,6 +5,16 @@ body {
   overflow: hidden;
   background: #000;
   color: #e8e2d4;
+  font-family: 'Jost', system-ui, sans-serif;
+  font-weight: 300;
+}
+
+/* Garamond solo para los títulos (HAPPY, PAUSA, OPCIONES, CRÉDITOS). */
+.brand h1,
+.pause-title,
+.panel-title,
+.screen h1,
+.credit.title .name {
   font-family: 'EB Garamond', Georgia, serif;
 }
 
@@ -52,7 +62,500 @@ canvas {
   font-size: 14px;
   opacity: 0.35;
   margin: 0;
-  font-style: italic;
+}
+
+/* Menús: el título, la pausa, las opciones y los créditos. */
+.menu-screen {
+  cursor: default;
+  display: block;
+}
+
+.screen.title {
+  background: transparent;
+}
+
+.screen.behind {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+/* Oscurece el lado del menú para que se lea sobre la escena. */
+.shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.45) 32%, rgba(0, 0, 0, 0) 62%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0) 30%);
+  opacity: 0;
+  transition: opacity 3s ease;
+  pointer-events: none;
+}
+
+.title.open .shade,
+.pause .shade {
+  opacity: 1;
+}
+
+.brand {
+  position: absolute;
+  left: max(16px, 8vw);
+  top: 26vh;
+}
+
+.brand h1 {
+  margin: 0;
+  font-weight: 400;
+  font-size: clamp(52px, 9vw, 128px);
+  line-height: 1;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4f1ea;
+  text-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+}
+
+.title.open .brand h1 {
+  animation: brand-in 5s cubic-bezier(0.2, 0.6, 0.2, 1) 0.4s both;
+}
+
+@keyframes brand-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.45em;
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.2em;
+    filter: blur(0);
+  }
+}
+
+.brand::after {
+  content: '';
+  display: block;
+  height: 1px;
+  margin-top: 22px;
+  width: 0;
+  background: linear-gradient(90deg, rgba(244, 241, 234, 0.6), rgba(244, 241, 234, 0));
+  transition: width 2.5s ease 0.6s;
+}
+
+.title.open .brand::after {
+  width: min(420px, 70vw);
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.main-menu {
+  position: absolute;
+  left: max(16px, 8vw);
+  bottom: 18vh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  transition: opacity 1s ease;
+}
+
+.main-menu .link {
+  position: relative;
+  font-size: 15px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  padding: 6px 0 6px 0;
+  opacity: 0.5;
+  transition:
+    opacity 0.3s ease,
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: item-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 110ms);
+}
+
+.main-menu.hidden .link {
+  animation: none;
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+.main-menu .link::before {
+  content: '';
+  position: absolute;
+  left: -34px;
+  top: 50%;
+  width: 22px;
+  height: 1px;
+  background: #f4f1ea;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.main-menu .link:focus,
+.main-menu .link:hover {
+  opacity: 1;
+  transform: translateX(14px);
+  outline: none;
+  text-decoration: none;
+}
+
+.main-menu .link:focus::before,
+.main-menu .link:hover::before {
+  transform: scaleX(1);
+}
+
+.foot {
+  position: absolute;
+  left: max(16px, 8vw);
+  right: max(16px, 8vw);
+  bottom: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.title .foot {
+  opacity: 0;
+  transition: opacity 2s ease 1.5s;
+}
+
+.title.open .foot {
+  opacity: 0.4;
+}
+
+.screen.pause {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.pause-title {
+  position: absolute;
+  left: max(16px, 8vw);
+  top: 30vh;
+  font-size: clamp(36px, 5vw, 60px);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4f1ea;
+}
+
+/* La pista del juego no se superpone con la de la pausa. */
+.screen.pause:not(.hidden) ~ .hint {
+  opacity: 0 !important;
+}
+
+.link {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 4px 10px;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 0.25s ease;
+}
+
+.link:hover,
+.link:focus-visible,
+.link.on {
+  opacity: 1;
+}
+
+.link:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 226, 212, 0.4);
+  text-underline-offset: 5px;
+}
+
+.screen.options {
+  display: flex;
+  background: rgba(0, 0, 0, 0.62);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: default;
+  z-index: 12;
+  transition: opacity 0.35s ease;
+  overflow-y: auto;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.options-panel {
+  width: min(560px, 100%);
+  margin: auto 0;
+  padding: 48px 0;
+}
+
+.panel-title {
+  margin: 0 0 22px;
+  font-weight: 400;
+  font-size: 34px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f4f1ea;
+}
+
+.tabs {
+  display: flex;
+  gap: 26px;
+  border-bottom: 1px solid rgba(232, 226, 212, 0.15);
+  margin-bottom: 18px;
+}
+
+.tabs .link.tab {
+  position: relative;
+  padding: 8px 0 10px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tabs .link.tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: #f4f1ea;
+  transform: scaleX(0);
+  transition: transform 0.3s ease;
+}
+
+.tabs .link.tab.on::after {
+  transform: scaleX(1);
+}
+
+.tab-pages {
+  min-height: 330px;
+}
+
+.tab-page.off {
+  display: none;
+}
+
+.opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 42px;
+  font-size: 14px;
+  border-bottom: 1px solid rgba(232, 226, 212, 0.06);
+}
+
+.opt-row:hover {
+  background: linear-gradient(90deg, rgba(232, 226, 212, 0.05), rgba(232, 226, 212, 0));
+}
+
+.opt-label {
+  opacity: 0.8;
+}
+
+.opt-ctl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.opt-ctl .link {
+  font-size: 13px;
+  padding: 2px 8px;
+}
+
+.opt-value {
+  width: 48px;
+  text-align: right;
+  font-size: 13px;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.opt-ctl input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 170px;
+  height: 18px;
+  margin: 0 6px 0 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.opt-ctl input[type='range']:focus {
+  outline: none;
+}
+
+.opt-ctl input[type='range']::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(to right, rgba(232, 226, 212, 0.85) var(--fill, 50%), rgba(232, 226, 212, 0.2) var(--fill, 50%));
+}
+
+.opt-ctl input[type='range']::-moz-range-track {
+  height: 1px;
+  background: rgba(232, 226, 212, 0.2);
+}
+
+.opt-ctl input[type='range']::-moz-range-progress {
+  height: 1px;
+  background: rgba(232, 226, 212, 0.85);
+}
+
+.opt-ctl input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 9px;
+  height: 9px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #e8e2d4;
+  border: 0;
+  transition: transform 0.2s ease;
+}
+
+.opt-ctl input[type='range']:focus::-webkit-slider-thumb {
+  transform: scale(1.5);
+}
+
+.opt-ctl input[type='range']::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e8e2d4;
+  border: 0;
+}
+
+.opt-keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 22px;
+  margin: 18px 0 0;
+  font-size: 14px;
+}
+
+.opt-keys dt {
+  opacity: 0.85;
+  letter-spacing: 0.06em;
+}
+
+.opt-keys dd {
+  margin: 0;
+  opacity: 0.5;
+}
+
+.options-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 30px;
+}
+
+.credit-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 14px 24px;
+  font-size: 15px;
+}
+
+.credit-row {
+  display: contents;
+}
+
+.credit-row .role {
+  opacity: 0.5;
+}
+
+.credit-row .note {
+  font-size: 12px;
+  opacity: 0.45;
+  margin-top: 2px;
+}
+
+/* Pre-pantalla: carga todo detrás del negro. */
+.boot {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 16px;
+  transition: opacity 1.2s ease;
+  user-select: none;
+}
+
+.boot-by {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  animation: boot-in 2s ease both;
+}
+
+.boot-note {
+  margin-top: 16px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  opacity: 0.4;
+  animation: boot-in 2s ease 0.8s both;
+}
+
+@keyframes boot-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.boot-track {
+  position: absolute;
+  left: 50%;
+  bottom: 16vh;
+  width: min(320px, 60vw);
+  height: 1px;
+  transform: translateX(-50%);
+  background: rgba(232, 226, 212, 0.12);
+  transition: opacity 1s ease;
+}
+
+.boot-bar {
+  height: 100%;
+  background: rgba(232, 226, 212, 0.75);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.4s ease;
+}
+
+.boot.done .boot-track {
+  opacity: 0;
+}
+
+.boot-go {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(16vh - 8px);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  animation:
+    boot-in 1.2s ease 0.6s both,
+    breathe 2.6s ease-in-out 1.8s infinite;
 }
 
 .hidden {
@@ -131,7 +634,6 @@ canvas {
 
 .credit .role {
   font-size: 13px;
-  font-style: italic;
   letter-spacing: 0.06em;
   opacity: 0.6;
 }

@@ -93,6 +93,12 @@ uniform vec3 cloudDark;
 uniform vec3 cloudLit;
 uniform float clouds;
 uniform float time;
+uniform float night;
+uniform float aurora;
+uniform float moon;
+uniform sampler2D moonMap;
+uniform vec3 moonRight;
+uniform vec3 moonUp;
 varying vec3 vDir;
 
 float h3(vec3 p) {
@@ -114,6 +120,60 @@ float fbm3(vec3 p) {
   return s / 0.94;
 }
 
+// Plano de la galaxia (normal) y su centro, que cae sobre ese plano.
+const vec3 GAL_N = vec3(0.42, 0.52, -0.74);
+const vec3 GAL_C = vec3(0.88, 0.37, 0.30);
+const float MOON_R = 0.024; // radio aparente (rad): ~5 veces la real, como se la recuerda
+
+vec3 milkyWay(vec3 d) {
+  float b = dot(d, GAL_N); // seno de la latitud galáctica
+  float band = exp(-b * b / 0.022);
+  if (band < 0.01) return vec3(0.0);
+  float cen = max(0.0, dot(d, GAL_C));
+  float bulge = pow(cen, 6.0) * exp(-b * b / 0.05);
+  // Nubes de estrellas grumosas, cortadas por polvo oscuro sobre el ecuador.
+  float clump = fbm3(d * 9.0 + 2.0) * 0.6 + fbm3(d * 26.0) * 0.4;
+  float dust = smoothstep(0.42, 0.68, fbm3(d * 7.0 + vec3(4.0, 1.0, 7.0))) * exp(-b * b / 0.004);
+  float lum = (band * (0.25 + 0.75 * smoothstep(0.3, 0.75, clump)) + bulge * 1.4) * (1.0 - 0.8 * dust);
+  vec3 col = mix(vec3(0.62, 0.66, 0.82), vec3(1.0, 0.86, 0.68), smoothstep(0.0, 1.0, bulge * 2.0));
+  return col * lum;
+}
+
+// Aurora: cortinas sobre el lado +Z (la luna sale del otro), unos planos a
+// distintas alturas con un pliegue que ondula despacio y rayos verticales.
+vec3 auroraAt(vec3 d) {
+  if (d.y < 0.015) return vec3(0.0);
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 12; i++) {
+    float fi = float(i) / 12.0;
+    vec2 p = d.xz / d.y * (0.9 + fi * 1.1);
+    float fold = sin(p.x * 0.45 + time * 0.03) * 0.9 + (n3(vec3(p.x * 0.35, fi, time * 0.015)) - 0.5) * 2.6;
+    float dist = p.y - 2.6 - fold;
+    float sheet = exp(-dist * dist * 1.6);
+    float rays = 0.35 + 0.65 * n3(vec3(p.x * 7.0 + fold * 3.0, fi * 2.0, time * 0.08));
+    vec3 col = mix(vec3(0.12, 0.95, 0.42), vec3(0.55, 0.12, 0.6), smoothstep(0.35, 1.0, fi));
+    acc += col * sheet * rays * (1.0 - fi * 0.7);
+  }
+  return acc / 12.0 * smoothstep(0.015, 0.25, d.y);
+}
+
+// La luna: una esfera con el mapa de LRO (NASA), gibosa, con luz cenicienta.
+vec4 moonDisc(vec3 d) {
+  vec3 md = sunDir;
+  if (dot(d, md) < 0.99) return vec4(0.0);
+  vec2 q = vec2(dot(d, moonRight), dot(d, moonUp)) / MOON_R;
+  float r2 = dot(q, q);
+  if (r2 > 1.0) return vec4(0.0);
+  vec3 n = vec3(q, sqrt(1.0 - r2));
+  vec2 uv = vec2(0.5 + atan(n.x, n.z) / 6.2831853, 0.5 + asin(n.y) / 3.1415927);
+  vec3 alb = texture2D(moonMap, uv).rgb;
+  vec3 L = normalize(vec3(-0.55, 0.2, 0.8));
+  float lit = smoothstep(-0.05, 0.25, dot(n, L));
+  vec3 col = alb * (lit * 1.25 + 0.035) * vec3(1.0, 0.98, 0.92);
+  float edge = 1.0 - smoothstep(0.92, 1.0, r2);
+  return vec4(col, edge);
+}
+
 void main() {
   vec3 d = normalize(vDir);
   float e = d.y;
@@ -133,6 +193,10 @@ void main() {
     c = mix(c, cloudLit, smoothstep(0.58, 0.85, lit) * w * glow * 0.85);
   }
 
+  // Noche: Vía Láctea y aurora, apagadas donde el cielo se funde con la niebla.
+  if (night > 0.01) c += milkyWay(d) * 0.16 * night * smoothstep(0.0, 0.25, e);
+  if (aurora > 0.01) c += auroraAt(d) * 0.55 * aurora;
+
   c += sunColor * pow(s, 12.0) * 0.35 * sunGlow;
   // Hacia el horizonte el cielo se funde con la niebla (no se ve dónde termina el terreno).
   c = mix(fogColor, c, smoothstep(-0.05, 0.22, e));
@@ -144,7 +208,12 @@ void main() {
   float side = max(0.0, dot(flat2, sflat));
   c += sunColor * band * hz * (pow(side, 3.0) * 0.45 + pow(side, 24.0) * 0.5);
   // El disco, también sobre la niebla: se lo tiene que ver asomar.
-  c += sunColor * pow(s, 600.0) * 6.0;
+  c += sunColor * pow(s, 600.0) * 6.0 * (1.0 - moon);
+  if (moon > 0.001) {
+    c += vec3(0.75, 0.8, 0.78) * pow(s, 300.0) * 0.25 * moon; // halo
+    vec4 m = moonDisc(d);
+    c = mix(c, m.rgb, m.a * moon);
+  }
   c = mix(c, fogColor, fogMix);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
@@ -156,10 +225,12 @@ export class Sky {
   private mat: THREE.ShaderMaterial;
   private stars: THREE.Points;
   private starMat: THREE.PointsMaterial;
+  private faintMat: THREE.PointsMaterial;
   private tmp = new THREE.Color();
   /** Azimut (grados) por donde sale el sol: hacia donde mira el jugador al
    *  arrancar. La mañana lo va llevando a su recorrido de siempre. */
   dawnAz: number | null = null;
+  private auroraBase = 0;
   readonly state: SkyState = { sunDir: new THREE.Vector3(0, 1, 0), fogNear: 30, fogFar: 300, exposure: 0.85, night: 0 };
 
   constructor() {
@@ -180,6 +251,12 @@ export class Sky {
         cloudLit: { value: new THREE.Color() },
         clouds: { value: 0 },
         time: { value: 0 },
+        night: { value: 0 },
+        aurora: { value: 0 },
+        moon: { value: 0 },
+        moonMap: { value: moonTexture() },
+        moonRight: { value: new THREE.Vector3(1, 0, 0) },
+        moonUp: { value: new THREE.Vector3(0, 1, 0) },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -190,23 +267,42 @@ export class Sky {
     dome.renderOrder = -10;
     this.group.add(dome);
 
-    // Estrellas
-    const n = 1800;
-    const pos = new Float32Array(n * 3);
+    // Estrellas: brillantes (de a una, con algo de color) y, más chicas, un
+    // polvo que se junta sobre la Vía Láctea.
     let seed = 3;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < n; i++) {
-      const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2;
-      const y = Math.abs(u) * 0.98 + 0.02;
-      const r = Math.sqrt(1 - y * y);
-      pos.set([Math.cos(th) * r * 900, y * 900, Math.sin(th) * r * 900], i * 3);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    this.stars = new THREE.Points(g, this.starMat);
+    const galN = new THREE.Vector3(0.42, 0.52, -0.74).normalize();
+    const v = new THREE.Vector3();
+    const starField = (n: number, onBand: number, dim: number) => {
+      const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+      for (let i = 0; i < n; ) {
+        const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2;
+        const y = Math.abs(u) * 0.98 + 0.02;
+        const r = Math.sqrt(1 - y * y);
+        v.set(Math.cos(th) * r, y, Math.sin(th) * r);
+        // Sobre la banda se aceptan todas; lejos, solo algunas.
+        const b = v.dot(galN);
+        if (rnd() > (1 - onBand) + onBand * Math.exp((-b * b) / 0.02)) continue;
+        pos.set([v.x * 900, v.y * 900, v.z * 900], i * 3);
+        const k = dim * (0.35 + 0.65 * rnd() ** 2.5);
+        const tint = rnd();
+        col.set(tint < 0.15 ? [k, k * 0.85, k * 0.7] : tint > 0.85 ? [k * 0.8, k * 0.88, k] : [k, k, k], i * 3);
+        i++;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return g;
+    };
+    this.starMat = new THREE.PointsMaterial({ size: 1.7, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    this.stars = new THREE.Points(starField(1800, 0, 1.3), this.starMat);
     this.stars.frustumCulled = false;
     this.group.add(this.stars);
+    this.faintMat = this.starMat.clone();
+    this.faintMat.size = 1.1;
+    const faint = new THREE.Points(starField(5000, 0.85, 0.75), this.faintMat);
+    faint.frustumCulled = false;
+    this.group.add(faint);
   }
 
   horizonColor(): THREE.Color {
@@ -218,6 +314,11 @@ export class Sky {
     (this.mat.uniforms.fogColor.value as THREE.Color).copy(color);
     this.mat.uniforms.fogMix.value = mix;
     this.starMat.opacity = this.state.night * (1 - mix);
+    this.faintMat.opacity = this.starMat.opacity;
+    // La Vía Láctea, la aurora y la luna se tapan igual que las estrellas.
+    const u = this.mat.uniforms;
+    u.night.value = this.state.night * (1 - mix);
+    u.aurora.value = this.auroraBase * (1 - mix);
   }
 
   /** Aplica la hora a la escena y las luces. */
@@ -269,7 +370,27 @@ export class Sky {
     this.state.exposure = L(a.exposure, b.exposure);
     this.state.night = L(a.stars, b.stars);
     this.starMat.opacity = this.state.night;
+    this.faintMat.opacity = this.state.night;
+    u.night.value = this.state.night;
+    // Ya de noche cerrada, sobre las nubes: la aurora y la luna (que ocupa
+    // el lugar del sol desde 0.8; ver la interpolación de arriba).
+    this.auroraBase = Math.min(1, Math.max(0, (t - 0.84) / 0.08));
+    u.aurora.value = this.auroraBase;
+    u.moon.value = Math.min(1, Math.max(0, (t - 0.8) / 0.04)) * Math.min(1, Math.max(0, this.state.sunDir.y / 0.05));
+    const md = this.state.sunDir;
+    const right = u.moonRight.value as THREE.Vector3;
+    right.set(0, 1, 0).cross(md).normalize();
+    (u.moonUp.value as THREE.Vector3).crossVectors(md, right);
     this.group.position.copy(cam.position);
     void this.tmp;
   }
+}
+
+/** Mapa de la Luna del LRO (NASA, CGI Moon Kit; dominio público). */
+function moonTexture(): THREE.Texture {
+  const t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/moon_lroc_1k.jpg`);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
 }

@@ -208,6 +208,8 @@ interface Arm {
   patch: StonePatch;
   /** Cuánto se levanta la mano para que la palma no se meta (m, suavizado al bajar). */
   lift: number;
+  /** Cuánto gira el codo para no meterse en el terreno (rad, suavizado). */
+  elbowTurn: number;
   /**
    * La piel de la palma no es perpendicular a la normal que sale de los
    * nudillos: está algo inclinada. Esta es su normal real, en la base de la
@@ -342,6 +344,7 @@ export class ArmRig {
         thumbPrev: [null, null, null],
         patch: new StonePatch(),
         lift: 0,
+        elbowTurn: 0,
         palmN: new THREE.Vector3(0, 1, 0),
         palmPts: [],
       });
@@ -475,11 +478,14 @@ export class ArmRig {
    * su mano. Se mueve el cuerpo, no los hombros solos: así el corte del
    * modelo en el hombro queda siempre detrás de la vista.
    */
-  leanFor(targets: HandTarget[], ext: number): number {
+  leanFor(targets: HandTarget[], ext: number, use: readonly boolean[] = [true, true]): number {
     this.root.updateMatrixWorld(true);
     const fwd = new THREE.Vector3(0, 0, -1).transformDirection(this.root.parent!.matrixWorld);
     let sum = 0;
+    let n = 0;
     for (let i = 0; i < 2; i++) {
+      if (!use[i]) continue;
+      n++;
       const arm = this.arms[i];
       const t = targets[i];
       pos(arm.upper, _a);
@@ -491,7 +497,7 @@ export class ArmRig {
       const along = Math.max(0.3, _u.subVectors(_t, _a).dot(fwd) / Math.max(1e-4, d));
       sum += (d - length * ext) / along;
     }
-    return sum / 2;
+    return n ? sum / n : 0;
   }
 
   /** Dónde queda la muñeca para que la palma apoye en el objetivo. */
@@ -724,6 +730,7 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
   }
 
   private stone: THREE.Object3D | null = null;
+  private ground: ((x: number, z: number) => number) | null = null;
   /** El pedazo de piedra de la mano que se está resolviendo. */
   private patch: StonePatch | null = null;
 
@@ -731,8 +738,14 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
    * `targets[0]` es la mano izquierda, `targets[1]` la derecha. `stone`, la
    * malla de la piedra: el pulgar se mide contra ella de verdad.
    */
-  solve(targets: HandTarget[], stone: THREE.Object3D | null = null): void {
+  /**
+   * `ground`: la altura del terreno en (x, z). Si se pasa, ningún tramo del
+   * brazo se mete en él: el codo gira alrededor de la línea hombro–muñeca
+   * hasta quedar afuera (escalando, la ladera está ahí nomás).
+   */
+  solve(targets: HandTarget[], stone: THREE.Object3D | null = null, ground: ((x: number, z: number) => number) | null = null): void {
     this.stone = stone;
+    this.ground = ground;
     for (const [b, q] of this.rest) b.quaternion.copy(q);
     this.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) this.solveArm(this.arms[i], targets[i]);
@@ -772,6 +785,7 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     const cosA = THREE.MathUtils.clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1);
     const sinA = Math.sqrt(1 - cosA * cosA);
     _e.copy(_a).addScaledVector(_u, l1 * cosA).addScaledVector(_v, l1 * sinA);
+    if (this.ground) this.clearGround(arm, _a, _u, _v, l1 * cosA, l1 * sinA, _a.clone().addScaledVector(_u, dist));
     aim(arm.upper, _b.clone().sub(_a), _e.clone().sub(_a));
     pos(arm.hand, _c);
     const reach = _a.clone().addScaledVector(_u, dist);
@@ -867,6 +881,54 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
       want.copy(local).applyQuaternion(_qh);
       aim(arm.thumb[k], cur, want);
     }
+  }
+
+  /**
+   * El codo (`_e`) gira alrededor de la línea hombro–muñeca (`_u`) lo menos
+   * posible para que el brazo y el antebrazo queden fuera del terreno. Lo
+   * que gira se suaviza entre cuadros (no salta de un lado al otro).
+   */
+  private clearGround(arm: Arm, a: THREE.Vector3, u: THREE.Vector3, v: THREE.Vector3, along: number, out: number, w: THREE.Vector3): void {
+    const ground = this.ground!;
+    const MARGIN = 0.045; // radio del brazo y algo más
+    const p = new THREE.Vector3();
+    const clear = (e: THREE.Vector3): number => {
+      let c = Infinity;
+      for (const k of [0.5, 1]) {
+        p.lerpVectors(a, e, k);
+        c = Math.min(c, p.y - ground(p.x, p.z));
+      }
+      // El antebrazo, menos cerca de la muñeca (la mano sí apoya en el suelo).
+      for (const k of [0.3, 0.6]) {
+        p.lerpVectors(e, w, k);
+        c = Math.min(c, p.y - ground(p.x, p.z) + MARGIN * k * 0.8);
+      }
+      return c;
+    };
+    const side = new THREE.Vector3().crossVectors(u, v);
+    const e = new THREE.Vector3();
+    const at = (ang: number) => e.copy(a).addScaledVector(u, along).addScaledVector(v, out * Math.cos(ang)).addScaledVector(side, out * Math.sin(ang));
+    let bestAng = 0;
+    let bestC = clear(at(0));
+    if (bestC < MARGIN) {
+      for (let k = 1; k <= 12; k++) {
+        let found = false;
+        for (const sg of [1, -1]) {
+          const ang = sg * k * 0.2;
+          const c = clear(at(ang));
+          if (c > bestC + 1e-4) {
+            bestC = c;
+            bestAng = ang;
+          }
+          if (c >= MARGIN) found = true;
+        }
+        if (found) break;
+      }
+    }
+    arm.elbowTurn += (bestAng - arm.elbowTurn) * 0.35;
+    if (Math.abs(arm.elbowTurn) < 1e-4) return;
+    at(arm.elbowTurn);
+    _e.copy(e);
   }
 
   /**

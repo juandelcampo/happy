@@ -30,7 +30,7 @@ export type SimEvent =
   | { type: 'knocked' }
   | { type: 'collapse' } // se le aflojaron las piernas
   | { type: 'hit'; strength: number } // cayendo, se golpeó
-  | { type: 'climbGrip' } // escalando, clavó una mano
+  | { type: 'climbGrip'; side: number } // escalando, se agarró una mano (0 izq, 1 der)
   | { type: 'step'; surface: string; pushing: boolean; running: number };
 
 type V3 = { x: number; y: number; z: number };
@@ -57,17 +57,23 @@ export function createGrip(): Grip {
   return { planted: false, local: z(), normal: z(), move: 0, from: z(), home: z(), homeNormal: z(), homeOk: false };
 }
 
-/** Una mano escalando: clavada en el suelo de la ladera. */
+/**
+ * Una mano escalando. Va (por el aire, `move` de 0 a 1) a donde se miraba al
+ * hacer clic y ahí se agarra (`planted`). Agarrada, sostiene y tira.
+ */
 export interface ClimbHand {
   planted: boolean;
-  at: V3; // dónde está (mundo)
+  at: V3; // dónde está agarrada, o a dónde va (mundo)
   from: V3; // de dónde salió el último movimiento
-  move: number; // 0..1 mientras va hacia su nuevo agarre
+  move: number; // 0..1 mientras va hacia su nuevo agarre (1: llegó o no está)
+  dur: number; // s que tarda en llegar
+  shown: boolean; // escalando: la mano está en la ladera (agarrada o yendo)
+  queued: boolean; // clic que espera a que la otra mano se agarre
 }
 
 export function createClimbHand(): ClimbHand {
   const z = () => ({ x: 0, y: 0, z: 0 });
-  return { planted: false, at: z(), from: z(), move: 1 };
+  return { planted: false, at: z(), from: z(), move: 1, dur: 0.35, shown: false, queued: false };
 }
 
 export interface PlayerState {
@@ -93,11 +99,19 @@ export interface PlayerState {
   // Sin la piedra, en lo empinado: resbalar, caer rodando, escalar.
   slide: { x: number; z: number }; // m/s ladera abajo (resbalando o cayendo)
   tumble: number; // 0..1: cayendo y rodando
-  tumbleSpin: number; // rad: cuánto giró la vista rodando
+  /** Rodando: orientación de la vista (cuaternión), giro (rad/s), y saltitos. */
+  tq: { x: number; y: number; z: number; w: number };
+  tw: { x: number; y: number; z: number };
+  hop: number; // m sobre el suelo (rebotando al rodar)
+  hopV: number; // m/s
   lying: number; // 0..1: tirado en el suelo (después de caer), levantándose
   climb: [ClimbHand, ClimbHand]; // manos escalando (izquierda, derecha)
-  climbLast: number; // −1, 0 o 1: la última mano que se clavó (hay que alternar)
-  pull: { x: number; y: number; z: number; t: number }; // a dónde se está levantando (t: 0..1)
+  climbT: number; // 0..1 suavizado: cuánto está escalando (cámara, manos, sombra)
+  climbN: { x: number; y: number; z: number }; // normal de la ladera bajo el cuerpo (suavizada)
+  climbHeave: number; // fase del tirón (cada tirón es un envión, no una velocidad pareja)
+  climbMove: number; // m/s a lo largo de la ladera ahora (+ sube, − baja)
+  climbPull: boolean; // tirando para subir (hace fuerza)
+  climbSway: number; // −1..1 suavizado: hacia qué mano carga el cuerpo (la única agarrada)
   prevHandL: boolean; // clics del cuadro anterior (para detectar el clic)
   prevHandR: boolean;
   twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda
@@ -159,11 +173,18 @@ export function createPlayerState(): PlayerState {
     forceR: 0,
     slide: { x: 0, z: 0 },
     tumble: 0,
-    tumbleSpin: 0,
+    tq: { x: 0, y: 0, z: 0, w: 1 },
+    tw: { x: 0, y: 0, z: 0 },
+    hop: 0,
+    hopV: 0,
     lying: 0,
     climb: [createClimbHand(), createClimbHand()],
-    climbLast: -1,
-    pull: { x: 0, y: 0, z: 0, t: 1 },
+    climbT: 0,
+    climbN: { x: 0, y: 1, z: 0 },
+    climbHeave: 0,
+    climbMove: 0,
+    climbPull: false,
+    climbSway: 0,
     prevHandL: false,
     prevHandR: false,
     twist: 0,

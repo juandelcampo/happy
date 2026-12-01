@@ -78,6 +78,12 @@ export class WeatherFx {
       this.scan();
     }
     for (const it of this.wettable.values()) {
+      // El suelo lo resuelve su shader (manchas, charcos).
+      const u = it.mat.userData.wet as { value: number } | undefined;
+      if (u) {
+        u.value = w.wet;
+        continue;
+      }
       it.mat.color.copy(it.color).multiplyScalar(1 - 0.3 * w.wet);
       it.mat.roughness = it.roughness * (1 - 0.5 * w.wet);
     }
