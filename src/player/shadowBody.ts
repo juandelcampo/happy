@@ -22,6 +22,65 @@ import type { PlayerState } from './state.ts';
 // sombras lo dibuja igual.
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
+// Sombra propia, nítida. En el mapa del sol (80 m en 2048 puntos, ~4 cm cada
+// uno) brazos y piernas salían escalonados y temblando. El cuerpo va en su
+// propia capa, fuera de ese mapa, y lo dibuja una segunda luz del sol (sin
+// luz: color negro) con un mapa chico que lo sigue, de ~3 mm por punto. Los
+// materiales oscurecen el sol con la más oscura de las dos sombras: la del
+// cuerpo se suma a la del mundo con la misma intensidad, sin oscurecer doble.
+// La luz se agrega a la escena después del sol: es la segunda sombra
+// direccional (índice 1) y el sol la primera (índice 0).
+//
+// Como la de verdad, es filosa donde el cuerpo toca el suelo y se ablanda con
+// la distancia: el borde se abre según cuánto viaja la luz desde lo que la
+// tapa. Esa distancia se estima en el plano del mapa, desde los pies (lo que
+// cae lejos de los pies lo tapa algo alto): alcanza para un cuerpo parado.
+export const BODY_LAYER = 5;
+/** Encuadre del mapa (m, en el plano de la luz), con los pies en el origen. */
+const BODY_FRAME = { half: 1.6, below: 0.7, above: 2.5 };
+const BODY_SHADOW_MAP = 1024;
+const BODY_LIGHT_DIST = 12; // m: la luz, de los pies hacia el sol
+/** Cuánto se abre el borde (radio, m) por metro entre el cuerpo y el suelo. */
+const PENUMBRA = 0.006;
+{
+  const span = [2 * BODY_FRAME.half, BODY_FRAME.below + BODY_FRAME.above];
+  const feet = [0.5, BODY_FRAME.below / span[1]];
+  const f = (n: number) => n.toFixed(5);
+  const pars = `
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 1
+	// La sombra del cuerpo (shadowBody.ts). slope: metros de luz entre el
+	// cuerpo y el suelo por metro desde los pies en el plano del mapa.
+	float bodyShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float slope, float radius0, vec4 shadowCoord ) {
+		shadowCoord.xyz /= shadowCoord.w;
+		if ( shadowCoord.x < 0.0 || shadowCoord.x > 1.0 || shadowCoord.y < 0.0 || shadowCoord.y > 1.0 || shadowCoord.z > 1.0 ) return 1.0;
+		const vec2 span = vec2( ${f(span[0])}, ${f(span[1])} );
+		float far = length( ( shadowCoord.xy - vec2( ${f(feet[0])}, ${f(feet[1])} ) ) * span ) * slope;
+		vec2 radius = radius0 / shadowMapSize + ${f(PENUMBRA)} * far / span;
+		float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+		float s = 0.0;
+		for ( int k = 0; k < 12; k ++ ) s += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( k, 12, phi ) * radius, shadowCoord.z ) );
+		return mix( 1.0, s / 12.0, shadowIntensity );
+	}
+#endif
+`;
+  const line =
+    'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  if (THREE.ShaderChunk.shadowmap_pars_fragment.includes('bodyShadow(')) {
+    // ya parchado (recarga del módulo)
+  } else if (chunk.includes(line)) {
+    THREE.ShaderChunk.shadowmap_pars_fragment += pars;
+    const both = line.replace(
+      '? getShadow(',
+      '? min( bodyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] ), getShadow(',
+    ).replace(' : 1.0;', ' ) : 1.0;');
+    THREE.ShaderChunk.lights_fragment_begin = chunk.replace(
+      line,
+      `#if ( UNROLLED_LOOP_INDEX == 0 ) && ( NUM_DIR_LIGHT_SHADOWS > 1 ) && defined( SHADOWMAP_TYPE_PCF )\n\t\t${both}\n\t\t#else\n\t\t${line}\n\t\t#endif`,
+    );
+  } else console.warn('shadowBody: cambió lights_fragment_begin de three; la sombra del cuerpo no se combina con la del sol.');
+}
+
 /** Altura del personaje (m); el modelo mide 1,83. */
 const HEIGHT = 1.78;
 const SCALE = HEIGHT / 1.83;
@@ -43,6 +102,10 @@ const _dn = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _qw = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
+const _m1 = new THREE.Vector3();
+const _m2 = new THREE.Vector3();
+const _m3 = new THREE.Vector3();
+const _m4 = new THREE.Vector3();
 
 /** Gira un hueso en espacio del mundo. */
 function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion): void {
@@ -88,6 +151,151 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
   aim(joint, _c.clone().sub(_b), _v.copy(_a).addScaledVector(_u, d).sub(_b));
 }
 
+/**
+ * La silueta del Sísifo de Stuck sobre el maniquí: desnudo, enjuto, de
+ * proporciones naturales, con pelo y barba desprolijos, desgarbado y
+ * cansado. Lo que más cambia la
+ * sombra es la cabeza (el maniquí es calvo y liso); en el cuerpo, volúmenes
+ * apenas más anchos que la malla para que hombros, espalda, glúteos y
+ * pantorrillas no sean tubos. Son elipsoides pegados a los huesos que solo
+ * hacen sombra. Coordenadas del hueso, en metros del modelo (antes de
+ * SCALE): Y a lo largo del hueso; en la cabeza y el tronco Y arriba, Z
+ * adelante, X a la izquierda del personaje; en las piernas Y hacia abajo y Z
+ * hacia atrás.
+ */
+const VOLUMES: [bone: string, pos: [number, number, number], radii: [number, number, number], tilt?: number][] = [
+  // Trapecios: del cuello baja una pendiente continua hasta el hombro (sin
+  // ella el maniquí tiene hombros de percha). Tilt: giro sobre Z (rad).
+  ['spine_03', [0.1, 0.165, -0.035], [0.08, 0.034, 0.055], -0.37],
+  ['spine_03', [-0.1, 0.165, -0.035], [0.08, 0.034, 0.055], 0.37],
+  ['pelvis', [0, -0.04, -0.035], [0.13, 0.08, 0.07]], // glúteos: apenas (~3 cm fuera de la malla)
+  ['calf_l', [0, 0.12, 0.025], [0.045, 0.1, 0.05]], // gemelos
+  ['calf_r', [0, 0.12, 0.025], [0.045, 0.1, 0.05]],
+];
+
+/**
+ * Grosor de cada hueso respecto del maniquí (que tiene proporciones de
+ * caricatura: antebrazos y pantorrillas de tubo). Se afina la malla hacia el
+ * eje del hueso, no el hueso: sin deformar lo que cuelga de él, y con
+ * transiciones suaves en codos y rodillas (los vértices compartidos se
+ * mezclan según su peso).
+ */
+const SLIM: Record<string, number> = {
+  upperarm_l: 0.88, upperarm_r: 0.88,
+  lowerarm_l: 0.78, lowerarm_r: 0.78,
+  thigh_l: 0.93, thigh_r: 0.93,
+  calf_l: 0.88, calf_r: 0.88,
+};
+
+function slimMesh(mesh: THREE.SkinnedMesh): void {
+  const g = mesh.geometry;
+  const pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const bones = mesh.skeleton.bones, inv = mesh.skeleton.boneInverses;
+  const toBone = inv.map((m) => m.clone().multiply(mesh.bindMatrix));
+  const fromBone = toBone.map((m) => m.clone().invert());
+  const v = new THREE.Vector3(), b = new THREE.Vector3(), acc = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    acc.set(0, 0, 0);
+    let moved = false;
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (w <= 0) continue;
+      const j = si.getComponent(i, k);
+      const s = SLIM[bones[j].name] ?? 1;
+      if (s !== 1) moved = true;
+      b.copy(v).applyMatrix4(toBone[j]);
+      b.x *= s;
+      b.z *= s;
+      acc.addScaledVector(b.applyMatrix4(fromBone[j]), w);
+    }
+    if (moved) pos.setXYZ(i, acc.x, acc.y, acc.z);
+  }
+  pos.needsUpdate = true;
+}
+
+
+function addSilhouette(bones: Record<string, THREE.Bone>): void {
+  const ball = new THREE.SphereGeometry(1, 14, 10);
+  const add = (bone: string, p: number[], r: number[], tilt = 0) => {
+    const m = new THREE.Mesh(ball, ghost);
+    m.position.set(p[0], p[1], p[2]);
+    m.rotation.z = tilt;
+    m.scale.set(r[0], r[1], r[2]);
+    m.castShadow = true;
+    m.receiveShadow = false;
+    m.frustumCulled = false;
+    m.layers.set(BODY_LAYER);
+    bones[bone].add(m);
+  };
+  for (const [bone, p, r, tilt] of VOLUMES) add(bone, p, r, tilt);
+  // Pelo desprolijo: mechones de tamaños distintos sobre el cráneo (arriba,
+  // costados, nuca; la cara libre), algunos parados o caídos hacia afuera,
+  // más largos atrás y sobre las orejas. Repartidos en espiral, con un
+  // desorden fijo (no cambia de una partida a otra).
+  const rnd = (i: number) => {
+    const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  const tuft = (bone: string, p: THREE.Vector3, dir: THREE.Vector3, k: number, len: number) => {
+    const m = new THREE.Mesh(ball, ghost);
+    m.position.copy(p);
+    m.quaternion.setFromUnitVectors(up, dir);
+    m.scale.set(k, k * len, k);
+    m.castShadow = true;
+    m.receiveShadow = false;
+    m.frustumCulled = false;
+    m.layers.set(BODY_LAYER);
+    bones[bone].add(m);
+  };
+  const skull = new THREE.Vector3(0, 0.15, -0.012);
+  const n = 52;
+  for (let i = 0; i < n; i++) {
+    const y = 1 - ((i + 0.5) / n) * 1.6; // de la coronilla a la nuca
+    const rr = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = i * 2.39996;
+    const d = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
+    if (d.z > 0.35 && d.y < 0.55) continue; // frente y cara
+    const k = 0.022 + 0.018 * rnd(i);
+    const out = 0.002 + 0.016 * rnd(i + 99) + (d.z < 0 ? 0.008 : 0); // atrás, más largo
+    const p = d.clone().multiply(new THREE.Vector3(0.088, 0.1, 0.1)).add(skull).addScaledVector(d, out);
+    // Hacia afuera y un poco hacia abajo (el peso), cada uno torcido distinto.
+    const dir = d.clone().add(new THREE.Vector3(rnd(i + 7) - 0.5, -0.35, rnd(i + 13) - 0.5)).normalize();
+    tuft('Head', p, dir, k, 1.2 + 0.9 * rnd(i + 31));
+  }
+  // Barba desprolija: mechones por la mandíbula y el mentón, algunos colgando.
+  const beard: [number, number, number][] = [
+    [0, 0.0, 0.08], [0, -0.025, 0.07], [0.03, 0.005, 0.075], [-0.03, 0.005, 0.075],
+    [0.055, 0.03, 0.055], [-0.055, 0.03, 0.055], [0.075, 0.065, 0.03], [-0.075, 0.065, 0.03],
+    [0.015, -0.04, 0.06], [-0.02, -0.035, 0.062],
+  ];
+  beard.forEach(([x, y, z], i) => {
+    const dir = new THREE.Vector3(x * 2, -1, 0.6 + rnd(i + 50) * 0.4).normalize();
+    tuft('Head', new THREE.Vector3(x, y, z), dir, 0.026 + 0.012 * rnd(i + 60), 1.3 + 0.6 * rnd(i + 70));
+  });
+  // Desnudo, como en el cuadro: el sexo, que se lee de perfil. Ubicado en
+  // coordenadas del modelo en reposo (pies en 0, mira a +Z) y pasado a la
+  // pelvis.
+  const pelvis = bones.pelvis;
+  pelvis.updateWorldMatrix(true, false);
+  const pq = pelvis.getWorldQuaternion(new THREE.Quaternion()).invert();
+  let model: THREE.Object3D = pelvis;
+  while (model.parent) model = model.parent;
+  const at = (p: [number, number, number], dir: [number, number, number], r: number, len: number) => {
+    const local = pelvis.worldToLocal(new THREE.Vector3(...p).applyMatrix4(model.matrixWorld));
+    tuft('pelvis', local, new THREE.Vector3(...dir).normalize().applyQuaternion(pq), r, len);
+  };
+  at([0, 0.835, 0.07], [0, -1, 0.15], 0.032, 0.9);
+  at([0, 0.815, 0.092], [0, -1, 0.3], 0.02, 2.3);
+}
+
+/** Gira un hueso un ángulo alrededor de un eje del mundo. */
+function turnWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+  if (Math.abs(angle) < 1e-5) return;
+  rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, angle));
+}
+
 type Clip = 'idle' | 'walk' | 'jog' | 'sprint' | 'push' | 'kneel';
 const CLIPS: Record<Clip, string> = {
   idle: 'Idle_Loop',
@@ -107,6 +315,9 @@ interface Rig {
 
 export class ShadowBody {
   readonly group = new THREE.Group();
+  /** La luz que dibuja solo la sombra del cuerpo (ver BODY_LAYER). */
+  readonly light = new THREE.DirectionalLight(0x000000, 1);
+  private sun: THREE.DirectionalLight | null = null;
   private rig: Rig | null = null;
   private weights: Record<Clip, number> = { idle: 1, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
   private speed = 0; // m/s del cuerpo, suavizada
@@ -118,6 +329,23 @@ export class ShadowBody {
 
   /** `load`: cargar el modelo (las pruebas sin navegador se lo pasan con useModel). */
   constructor(load = true) {
+    const L = this.light;
+    L.castShadow = false; // se prende con el sol (update)
+    L.shadow.mapSize.set(BODY_SHADOW_MAP, BODY_SHADOW_MAP);
+    const sc = L.shadow.camera;
+    sc.left = -BODY_FRAME.half;
+    sc.right = BODY_FRAME.half;
+    sc.bottom = -BODY_FRAME.below;
+    sc.top = BODY_FRAME.above;
+    sc.near = 0.5;
+    sc.far = BODY_LIGHT_DIST + 30; // el suelo que recibe puede estar lejos detrás del cuerpo
+    sc.layers.set(BODY_LAYER);
+    // En este mapa solo está el cuerpo, que no recibe sombra: sin acné, no
+    // hace falta correr la sombra (y los pies quedan pegados al suelo).
+    // (El shader usa shadowBias para otra cosa: ver followSun.)
+    L.shadow.normalBias = 0;
+    L.shadow.radius = 1.2; // en puntos del mapa: el borde junto a los pies
+    this.group.add(L, L.target);
     if (!load) return;
     new GLTFLoader()
       .loadAsync(`${import.meta.env.BASE_URL}models/character.glb`)
@@ -138,6 +366,8 @@ export class ShadowBody {
         m.castShadow = true;
         m.receiveShadow = false;
         m.frustumCulled = false; // invisible igual; que siempre llegue al pase de sombras
+        m.layers.set(BODY_LAYER); // solo en el mapa de su luz (ni en la imagen ni en el del sol)
+        if ((m as THREE.SkinnedMesh).isSkinnedMesh) slimMesh(m as THREE.SkinnedMesh);
       }
     });
     const mixer = new THREE.AnimationMixer(root);
@@ -150,6 +380,7 @@ export class ShadowBody {
       a.setEffectiveWeight(key === 'idle' ? 1 : 0);
       actions[key] = a;
     }
+    addSilhouette(bones);
     this.group.add(root);
     this.rig = { root, mixer, actions, bones };
   }
@@ -158,9 +389,12 @@ export class ShadowBody {
    * `rock`: la piedra visible, para llevar los brazos a donde las manos
    * están agarradas.
    */
-  update(s: PlayerState, _cam: THREE.Camera, rock: THREE.Object3D, dt: number, armsShown = false): void {
+  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, armsShown = false): void {
     const rig = this.rig;
-    if (!rig) return;
+    if (!rig) {
+      this.light.castShadow = false;
+      return;
+    }
     for (const side of ['l', 'r']) rig.bones[`upperarm_${side}`].scale.setScalar(1);
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const yaw = contact ? s.bodyYaw : s.lookYaw;
@@ -202,6 +436,7 @@ export class ShadowBody {
 
     // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
     rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
+    this.keepFeetOutOfView(s, cam, rig.root.position);
     rig.root.rotation.set(0, yaw + Math.PI, 0);
     rig.root.updateMatrixWorld(true);
     const B = rig.bones;
@@ -228,6 +463,81 @@ export class ShadowBody {
       const target = new THREE.Vector3(_c.x, ground[i] + ANKLE + Math.max(0, animLift[i]), _c.z);
       reach(thigh, calf, foot, target, 1);
     });
+
+    // Desgarbado y cansado: espalda curva, hombros caídos y hacia adelante,
+    // la cabeza adelantada. Con el cansancio se hunde más. (Empujando, la
+    // animación ya se encorva contra la piedra: solo un poco.)
+    {
+      const tired = THREE.MathUtils.clamp(s.fatigue, 0, 1);
+      const slump = (0.1 + 0.14 * tired) * (1 - 0.6 * this.grip);
+      _a.set(1, 0, 0).transformDirection(rig.root.matrixWorld); // izquierda del cuerpo
+      _b.set(0, 1, 0);
+      _c.set(0, 0, 1).transformDirection(rig.root.matrixWorld); // adelante
+      // Girar alrededor de la izquierda, en positivo, inclina hacia adelante.
+      turnWorld(B.spine_02, _a, slump * 0.45);
+      turnWorld(B.spine_03, _a, slump * 0.55);
+      turnWorld(B.neck_01, _a, -slump * 0.5); // la cabeza vuelve a mirar al frente, adelantada
+      const drop = (0.07 + 0.08 * tired) * (1 - this.grip);
+      turnWorld(B.clavicle_l, _c, -drop);
+      turnWorld(B.clavicle_r, _c, drop);
+      turnWorld(B.clavicle_l, _b, -drop * 1.2);
+      turnWorld(B.clavicle_r, _b, drop * 1.2);
+    }
+
+    // La cabeza mira a donde mira la cámara: girás o bajás la vista y la
+    // sombra hace lo mismo. Mirando abajo se encorva también un poco la
+    // espalda (el cuello solo no llega).
+    {
+      let dy = s.lookYaw - yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      dy = THREE.MathUtils.clamp(dy, -1.2, 1.2);
+      const pitch = THREE.MathUtils.clamp(s.pitch, -1.0, 0.7);
+      _a.set(Math.cos(s.lookYaw), 0, -Math.sin(s.lookYaw)); // derecha de la mirada
+      _b.set(0, 1, 0);
+      turnWorld(B.spine_03, _a, Math.min(0, s.pitch) * 0.22);
+      turnWorld(B.neck_01, _b, dy * 0.4);
+      turnWorld(B.neck_01, _a, pitch * 0.4);
+      turnWorld(B.Head, _b, dy * 0.6);
+      turnWorld(B.Head, _a, pitch * 0.6);
+    }
+
+    // Quieto, la animación lleva el brazo derecho detrás de la espalda (el
+    // codo 26 cm atrás): de perfil, en la sombra, parecía un culo enorme. Se
+    // copia en espejo el izquierdo, que cuelga natural.
+    const still = this.weights.idle * (1 - this.grip);
+    if (still > 0.01) {
+      _m1.set(1, 0, 0).transformDirection(rig.root.matrixWorld); // izquierda del cuerpo
+      // También tuerce el torso ~13°: enderezarlo (los hombros, parejos).
+      _m2.set(1, 0, 0).transformDirection(B.spine_03.matrixWorld);
+      const twist = Math.atan2(_m2.x * _m1.z - _m2.z * _m1.x, _m2.x * _m1.x + _m2.z * _m1.z);
+      turnWorld(B.spine_03, _m3.set(0, 1, 0), -twist * still);
+      for (const [l, lc, r, rc] of [
+        [B.upperarm_l, B.lowerarm_l, B.upperarm_r, B.lowerarm_r],
+        [B.lowerarm_l, B.hand_l, B.lowerarm_r, B.hand_r],
+      ] as const) {
+        lc.getWorldPosition(_m2).sub(l.getWorldPosition(_m3));
+        _m2.addScaledVector(_m1, -2 * _m2.dot(_m1)).normalize(); // en espejo
+        rc.getWorldPosition(_m3).sub(r.getWorldPosition(_m4)).normalize();
+        _q.setFromUnitVectors(_m3, _m2);
+        rotateWorld(r, _qp.identity().slerp(_q, still).clone());
+      }
+    }
+
+    // Brazos sueltos: las animaciones los llevan separados del cuerpo (~20°,
+    // de maniquí); se acercan, salvo cuando agarran la piedra.
+    const loose = (1 - this.grip) * 0.2;
+    if (loose > 0.001) {
+      _a.set(0, 0, 1).transformDirection(rig.root.matrixWorld); // adelante del cuerpo
+      turnWorld(B.upperarm_l, _a, -loose);
+      turnWorld(B.upperarm_r, _a, loose);
+      // Los codos ceden un poco y las manos caen algo por delante del muslo.
+      _b.set(1, 0, 0).transformDirection(rig.root.matrixWorld); // izquierda del cuerpo
+      const bend = (1 - this.grip) * (0.22 + 0.12 * THREE.MathUtils.clamp(s.fatigue, 0, 1));
+      turnWorld(B.upperarm_l, _b, -bend * 0.6);
+      turnWorld(B.upperarm_r, _b, -bend * 0.6);
+      turnWorld(B.lowerarm_l, _b, -bend);
+      turnWorld(B.lowerarm_r, _b, -bend);
+    }
 
     // Brazos: con la piedra, a donde la física tiene agarradas las manos (o
     // viajando a su nuevo apoyo, un poco separadas).
@@ -269,5 +579,59 @@ export class ShadowBody {
       for (const side of ['l', 'r']) B[`upperarm_${side}`].scale.setScalar(1e-3);
       rig.root.updateMatrixWorld(true);
     }
+    this.followSun(rig.root.position);
+  }
+
+  /**
+   * Mirando hacia abajo el borde de abajo de la imagen llega a ver el suelo
+   * debajo y detrás de uno: los pies del cuerpo (que no se ve) entraban en
+   * cuadro y la sombra arrancaba ahí, cortada en el aire. El cuerpo se corre
+   * hacia atrás lo justo para que los pies queden siempre fuera de cuadro y
+   * la sombra entre desde el borde, como si el cuerpo estuviera.
+   */
+  private keepFeetOutOfView(s: PlayerState, cam: THREE.Camera, root: THREE.Vector3): void {
+    const pc = cam as THREE.PerspectiveCamera;
+    if (!pc.isPerspectiveCamera || s.tumble > 0 || s.lying > 0.5) return;
+    cam.getWorldDirection(_v);
+    const fl = Math.hypot(_v.x, _v.z);
+    if (fl < 1e-3) return;
+    const fx = _v.x / fl, fz = _v.z / fl;
+    // Ángulo bajo el horizonte del borde de abajo de la imagen.
+    const a = Math.asin(THREE.MathUtils.clamp(-_v.y, -1, 1)) + THREE.MathUtils.degToRad(pc.fov / pc.zoom) / 2;
+    if (a < 0.6 || a >= Math.PI - 0.1) return;
+    const eye = cam.position.y - root.y;
+    if (eye <= 0.2) return;
+    // Dónde toca el suelo ese borde, adelante (+) o detrás (−) de la cámara.
+    const edge = (eye * Math.cos(a)) / Math.sin(a);
+    const MARGIN = 0.3; // lo que mide el pie y algo más
+    const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz;
+    const back = Math.min(1.5, feet - (edge - MARGIN));
+    if (back <= 0) return;
+    root.x -= fx * back;
+    root.z -= fz * back;
+    root.y = heightAt(root.x, root.z);
+  }
+
+  /** La luz del cuerpo copia al sol: dirección, si hay sombra, y lo sigue. */
+  private followSun(feet: THREE.Vector3): void {
+    if (!this.sun) {
+      this.group.parent?.traverse((o) => {
+        if (!this.sun && (o as THREE.DirectionalLight).isDirectionalLight && o !== this.light) this.sun = o as THREE.DirectionalLight;
+      });
+    }
+    const sun = this.sun;
+    const L = this.light;
+    // Prendida solo con la del sol: si quedara sola sería la sombra índice 0.
+    L.castShadow = !!sun && sun.castShadow && sun.visible;
+    if (!L.castShadow || !sun) return;
+    _v.subVectors(sun.position, sun.target.position).normalize();
+    // El mapa se centra en los pies (el shader lo supone). Sin pasos de a un
+    // punto del mapa: viaja con el cuerpo y su contorno no tiembla al caminar.
+    L.target.position.copy(feet);
+    L.position.copy(feet).addScaledVector(_v, BODY_LIGHT_DIST);
+    // Para el borde: un punto del cuerpo a altura h cae en el mapa a
+    // h·cos(e) de los pies y la luz viaja h/sin(e) hasta el suelo.
+    const e = Math.asin(THREE.MathUtils.clamp(_v.y, 0.05, 1));
+    L.shadow.bias = Math.min(4, 1 / Math.max(0.05, Math.cos(e) * Math.sin(e)));
   }
 }
