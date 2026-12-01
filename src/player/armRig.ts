@@ -25,16 +25,172 @@ export interface HandTarget {
   press: number;
   /** Curvatura de la piedra bajo la mano (1/m; > 0 convexa). */
   bend: number;
+  /**
+   * 0..1: cómo empuja. 0, con las yemas (dedos algo doblados, nudillos
+   * arriba); 1, con la palma abierta (dedos estirados, separados y planos).
+   */
+  flat: number;
+  /** 0..1 por dedo (índice, medio, anular, meñique): cuánto se despega de la piedra. */
+  lift: number[];
 }
 
 /** Lo que mide la piel: cuánto se despega la palma de la superficie (m). */
 export const SKIN = 0.012;
-/** Radio de un dedo: el hueso va por el centro, esto por encima de la piedra (m). */
-const FINGER_R = 0.009;
+/**
+ * Radio de cada falange de los dedos, de la base a la punta: el hueso va por
+ * el centro, esto queda por encima de la piedra (m). Medido sobre el modelo
+ * (test/handsOnRock.test.ts lo controla): la base es bastante más gruesa
+ * que la punta.
+ */
+const FINGER_R = [0.022, 0.018, 0.011];
 /** El pulgar es más grueso: lo que tiene que quedar por encima de la piedra (m). */
-const THUMB_R = 0.013;
+const THUMB_R = 0.016;
 /** Lo más que se aparta cada falange del pulgar de su pose natural (rad). */
 const THUMB_MAX = (35 * Math.PI) / 180;
+
+/**
+ * Un pedazo de la piedra alrededor de una mano: los triángulos a menos de
+ * `PATCH_R` de la palma, en coordenadas de la piedra. La piedra tiene miles
+ * de triángulos y la mano se mide contra ella cientos de veces por cuadro;
+ * contra este pedazo, alcanza con unos pocos por rayo. Se rearma solo cuando
+ * la mano se corre sobre la piedra (apoyada, queda quieta en ella).
+ *
+ * Todos los rayos de una mano van en la misma dirección (hacia adentro de la
+ * piedra, contra la palma): `aim` reparte los triángulos en una grilla de
+ * celdas de `CELL` sobre el plano perpendicular a ella, y cada rayo prueba
+ * solo los de su celda.
+ */
+const PATCH_R = 0.3;
+const CELL = 0.01;
+const PAD = 0.004;
+class StonePatch {
+  /** Vértices de los triángulos del pedazo, de a 9 (coordenadas de la piedra). */
+  private tri = new Float32Array(0);
+  private count = 0;
+  private center = new THREE.Vector3(Infinity, 0, 0);
+  private geometry: THREE.BufferGeometry | null = null;
+  private inv = new THREE.Matrix4();
+  private ray = new THREE.Ray();
+  private va = new THREE.Vector3();
+  private vb = new THREE.Vector3();
+  private vc = new THREE.Vector3();
+  private hit = new THREE.Vector3();
+  private best = new THREE.Vector3();
+  private mesh: THREE.Mesh | null = null;
+  /** La grilla: dirección de los rayos y base del plano (coordenadas de la piedra). */
+  private dir = new THREE.Vector3();
+  private e1 = new THREE.Vector3();
+  private e2 = new THREE.Vector3();
+  private cells = new Map<number, number[]>();
+  private gridOk = false;
+  private tmpDir = new THREE.Vector3();
+
+  /** Prepara el pedazo alrededor de `palm` (mundo). */
+  update(stone: THREE.Object3D | null, palm: THREE.Vector3): void {
+    const mesh = stone && (stone as THREE.Mesh).isMesh ? (stone as THREE.Mesh) : null;
+    this.mesh = mesh;
+    if (!mesh) {
+      this.gridOk = false;
+      return;
+    }
+    this.inv.copy(mesh.matrixWorld).invert();
+    const c = this.va.copy(palm).applyMatrix4(this.inv);
+    if (mesh.geometry === this.geometry && c.distanceToSquared(this.center) < 0.05 * 0.05) return;
+    this.gridOk = false;
+    this.geometry = mesh.geometry;
+    this.center.copy(c);
+    const posA = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.getIndex();
+    const n = index ? index.count : posA.count;
+    const r2 = (PATCH_R + 0.05) ** 2;
+    const out: number[] = [];
+    const v = [this.vb, this.vc, this.hit];
+    for (let i = 0; i < n; i += 3) {
+      let near = false;
+      for (let k = 0; k < 3; k++) {
+        v[k].fromBufferAttribute(posA, index ? index.getX(i + k) : i + k);
+        if (v[k].distanceToSquared(c) <= r2) near = true;
+      }
+      if (near) for (const p of v) out.push(p.x, p.y, p.z);
+    }
+    this.tri = Float32Array.from(out);
+    this.count = out.length / 9;
+  }
+
+  /**
+   * Reparte los triángulos para rayos en la dirección `down` (mundo). Con la
+   * mano apoyada, esa dirección casi no cambia respecto de la piedra (rueda
+   * con ella): la grilla se rearma solo si se aparta más de medio grado. Cada
+   * triángulo ocupa además `PAD` de más, lo que se corre su sombra con esa
+   * diferencia a lo largo de un rayo.
+   */
+  aim(down: THREE.Vector3): void {
+    if (!this.mesh || this.count === 0) {
+      this.gridOk = false;
+      return;
+    }
+    this.tmpDir.copy(down).transformDirection(this.inv);
+    if (this.gridOk && this.tmpDir.dot(this.dir) > 0.99995) return;
+    this.dir.copy(this.tmpDir);
+    this.e1.set(1, 0, 0);
+    if (Math.abs(this.dir.x) > 0.9) this.e1.set(0, 1, 0);
+    this.e1.addScaledVector(this.dir, -this.e1.dot(this.dir)).normalize();
+    this.e2.crossVectors(this.dir, this.e1);
+    this.cells.clear();
+    const t = this.tri;
+    for (let i = 0; i < this.count; i++) {
+      let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+      for (let k = 0; k < 3; k++) {
+        const o = i * 9 + k * 3;
+        const u = t[o] * this.e1.x + t[o + 1] * this.e1.y + t[o + 2] * this.e1.z;
+        const w = t[o] * this.e2.x + t[o + 1] * this.e2.y + t[o + 2] * this.e2.z;
+        u0 = Math.min(u0, u); u1 = Math.max(u1, u);
+        w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+      }
+      for (let a = Math.floor((u0 - PAD) / CELL); a <= Math.floor((u1 + PAD) / CELL); a++) {
+        for (let b = Math.floor((w0 - PAD) / CELL); b <= Math.floor((w1 + PAD) / CELL); b++) {
+          const key = a * 4096 + b;
+          const list = this.cells.get(key);
+          if (list) list.push(i);
+          else this.cells.set(key, [i]);
+        }
+      }
+    }
+    this.gridOk = true;
+  }
+
+  /** Primer punto de la piedra sobre el rayo (mundo), o null. */
+  cast(origin: THREE.Vector3, dir: THREE.Vector3, far: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const mesh = this.mesh;
+    if (!mesh || this.count === 0) return null;
+    this.ray.origin.copy(origin).applyMatrix4(this.inv);
+    this.ray.direction.copy(dir).transformDirection(this.inv);
+    let list: number[] | null = null;
+    if (this.gridOk && this.ray.direction.dot(this.dir) > 0.99995) {
+      const o = this.ray.origin;
+      const key = Math.floor(o.dot(this.e1) / CELL) * 4096 + Math.floor(o.dot(this.e2) / CELL);
+      list = this.cells.get(key) ?? [];
+    }
+    const t = this.tri;
+    let bestD = Infinity;
+    const n = list ? list.length : this.count;
+    for (let j = 0; j < n; j++) {
+      const o = (list ? list[j] : j) * 9;
+      this.va.set(t[o], t[o + 1], t[o + 2]);
+      this.vb.set(t[o + 3], t[o + 4], t[o + 5]);
+      this.vc.set(t[o + 6], t[o + 7], t[o + 8]);
+      if (!this.ray.intersectTriangle(this.va, this.vb, this.vc, false, this.hit)) continue;
+      const d = this.hit.distanceToSquared(this.ray.origin);
+      if (d < bestD) {
+        bestD = d;
+        this.best.copy(this.hit);
+      }
+    }
+    if (bestD === Infinity) return null;
+    out.copy(this.best).applyMatrix4(mesh.matrixWorld);
+    return out.distanceTo(origin) <= far ? out : null;
+  }
+}
 
 interface Arm {
   side: number; // -1 izquierda, 1 derecha (anatómico)
@@ -48,7 +204,22 @@ interface Arm {
   thumb: THREE.Bone[]; // [01, 02, 03, punta]
   /** Dirección de cada falange del pulgar el cuadro anterior, en coordenadas de la mano (suavizado). */
   thumbPrev: (THREE.Vector3 | null)[];
+  /** La piedra alrededor de esta mano. */
+  patch: StonePatch;
+  /** Cuánto se levanta la mano para que la palma no se meta (m, suavizado al bajar). */
+  lift: number;
+  /**
+   * La piel de la palma no es perpendicular a la normal que sale de los
+   * nudillos: está algo inclinada. Esta es su normal real, en la base de la
+   * mano (dedos, normal de los nudillos, dedos × normal).
+   */
+  palmN: THREE.Vector3;
+  /** Puntos de la piel de la palma, desde el hueso de la mano, en la base ya corregida por `palmN`. */
+  palmPts: THREE.Vector3[];
 }
+
+/** Lo mínimo que queda la piel de la palma sobre la piedra (m): apenas la toca. */
+const PALM_GAP = 0;
 
 /** Metros por unidad del modelo: el brazo mide 257 unidades ≈ 29 cm. */
 const MODEL_SCALE = 0.00113 * 1.12; // un poco más grandes: en primera persona se ven chicos
@@ -81,6 +252,8 @@ const _p0 = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _in = new THREE.Vector3();
+const _hp = new THREE.Vector3();
+const _g = new THREE.Vector3();
 
 function pos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
   return o.getWorldPosition(out);
@@ -110,6 +283,11 @@ export class ArmRig {
   static async load(url: string): Promise<ArmRig> {
     const gltf = await new GLTFLoader().loadAsync(url);
     return new ArmRig(gltf.scene);
+  }
+
+  /** Con el modelo ya cargado (las pruebas, en Node, lo leen del archivo). */
+  static fromModel(model: THREE.Object3D): ArmRig {
+    return new ArmRig(model);
   }
 
   private constructor(model: THREE.Object3D) {
@@ -162,7 +340,120 @@ export class ArmRig {
         ]),
         thumb: [...[1, 2, 3].map((k) => get(`thumb_0${k}_${s}`)), get(`thumb_03_${s}_end`)],
         thumbPrev: [null, null, null],
+        patch: new StonePatch(),
+        lift: 0,
+        palmN: new THREE.Vector3(0, 1, 0),
+        palmPts: [],
       });
+    }
+    this.measurePalms();
+  }
+
+  /**
+   * La base de la mano como la ve solveArm (dedos, palma, dedos × palma),
+   * ya con la palma corregida por `palmN`, en coordenadas del mundo.
+   */
+  private handBasis(arm: Arm, f: THREE.Vector3, n: THREE.Vector3, z: THREE.Vector3): void {
+    pos(arm.hand, _c);
+    f.subVectors(pos(arm.middle1, _a), _c).normalize();
+    z.subVectors(pos(arm.index1, _a), pos(arm.pinky1, _b));
+    z.addScaledVector(f, -z.dot(f)).normalize();
+    // Palma anatómica: derecha = través × dedos; la izquierda, al revés.
+    n.crossVectors(z, f).multiplyScalar(arm.side).normalize();
+    z.crossVectors(f, n);
+    // La normal real de la piel de la palma, y los dedos perpendiculares a ella.
+    const pn = arm.palmN;
+    _g.copy(f).multiplyScalar(pn.x).addScaledVector(n, pn.y).addScaledVector(z, pn.z).normalize();
+    n.copy(_g);
+    f.addScaledVector(n, -f.dot(n)).normalize();
+    z.crossVectors(f, n);
+  }
+
+  /**
+   * Mide, en reposo, la piel de la palma de cada mano: los vértices que
+   * mueve el hueso de la mano (y la base del pulgar), del lado de la palma.
+   * Con ellos se corrige la inclinación de la palma (`palmN`) y se guardan
+   * los puntos que después se miden contra la piedra (`palmPts`).
+   */
+  private measurePalms(): void {
+    this.root.updateMatrixWorld(true);
+    const f = new THREE.Vector3(), n = new THREE.Vector3(), z = new THREE.Vector3(), v = new THREE.Vector3();
+    for (const arm of this.arms) {
+      const s = arm.side > 0 ? 'r' : 'l';
+      const own = new Set([`hand_${s}`, `thumb_01_${s}`]);
+      const pts: THREE.Vector3[] = [];
+      const palmOnly: boolean[] = [];
+      const world: THREE.Vector3[] = [];
+      this.handBasis(arm, f, n, z);
+      const origin = pos(arm.hand, new THREE.Vector3());
+      for (const mesh of this.meshes) {
+        const bones = mesh.skeleton.bones;
+        const si = mesh.geometry.getAttribute('skinIndex');
+        const sw = mesh.geometry.getAttribute('skinWeight');
+        for (let i = 0; i < si.count; i++) {
+          let w = 0;
+          let hand = 0;
+          for (let k = 0; k < 4; k++) {
+            const name = bones[si.getComponent(i, k)].name.replace(/_\d+$/, '');
+            if (!own.has(name)) continue;
+            w += sw.getComponent(i, k);
+            if (name.startsWith('hand_')) hand += sw.getComponent(i, k);
+          }
+          // También la base de los dedos (el colchón bajo los nudillos): se
+          // mueve casi con la mano.
+          if (w < 0.9 && hand < 0.4) continue;
+          mesh.getVertexPosition(i, v);
+          mesh.localToWorld(v).sub(origin);
+          world.push(v.clone());
+          pts.push(new THREE.Vector3(v.dot(f), v.dot(n), v.dot(z)));
+          palmOnly.push(hand > 0.9);
+        }
+      }
+      // Del lado de la palma: en cada celda de 1 cm, el punto más hacia ella.
+      const cell = new Map<string, number>();
+      pts.forEach((p, i) => {
+        const key = `${Math.round(p.x * 100)},${Math.round(p.z * 100)}`;
+        const j = cell.get(key);
+        if (j === undefined || p.y > pts[j].y) cell.set(key, i);
+      });
+      // Solo la cara de la palma: donde no hay palma debajo (muñeca, costados)
+      // la celda se queda con el dorso o el canto.
+      const face = [...cell.values()];
+      const top = Math.max(...face.filter((i) => palmOnly[i]).map((i) => pts[i].y));
+      const skin = face.filter((i) => pts[i].y > top - 0.015);
+      // Plano de la palma (solo la mano, sin el pulgar): y = a + b·x + c·z.
+      // La base del pulgar (el músculo junto a la palma) se mide contra la
+      // piedra, pero no cuenta para la inclinación: se mueve con el pulgar.
+      const fit = skin.filter((i) => palmOnly[i]);
+      if (fit.length >= 6) {
+        const A = new THREE.Matrix3();
+        const r = new THREE.Vector3();
+        const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for (const i of fit) {
+          const p = pts[i];
+          const row = [1, p.x, p.z];
+          for (let a = 0; a < 3; a++) {
+            for (let b = 0; b < 3; b++) m[a * 3 + b] += row[a] * row[b];
+          }
+          r.x += p.y;
+          r.y += p.x * p.y;
+          r.z += p.z * p.y;
+        }
+        A.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]).invert();
+        const c = r.applyMatrix3(A);
+        arm.palmN.set(-c.y, 1, -c.z).normalize();
+      }
+      // Los puntos, en la base ya corregida.
+      this.handBasis(arm, f, n, z);
+      // Contra la piedra se mide toda la mitad de la mano del lado de la palma,
+      // cantos incluidos (en un hueco de la piedra, lo que toca es el canto),
+      // de a un punto cada 6 mm.
+      const near = new Map<string, number>();
+      pts.forEach((p, i) => {
+        if (p.y < top - 0.03) return;
+        near.set(`${Math.round(p.x / 0.006)},${Math.round(p.y / 0.006)},${Math.round(p.z / 0.006)}`, i);
+      });
+      arm.palmPts = [...near.values()].map((i) => new THREE.Vector3(world[i].dot(f), world[i].dot(n), world[i].dot(z)));
     }
   }
 
@@ -433,7 +724,8 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
   }
 
   private stone: THREE.Object3D | null = null;
-  private stoneRay = new THREE.Raycaster();
+  /** El pedazo de piedra de la mano que se está resolviendo. */
+  private patch: StonePatch | null = null;
 
   /**
    * `targets[0]` es la mano izquierda, `targets[1]` la derecha. `stone`, la
@@ -447,9 +739,23 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
   }
 
   private solveArm(arm: Arm, t: HandTarget): void {
+    // La piedra alrededor de esta mano (para medir dedos y palma contra ella).
+    arm.patch.update(t.contact > 0 ? this.stone : null, t.palm);
+    this.patch = t.contact > 0 && this.stone ? arm.patch : null;
     // Muñeca: detrás del centro de la palma (deja _fd y _nd ortogonales:
     // la palma mira perpendicular a los dedos).
     this.wrist(t, _t);
+    // Todos los rayos de esta mano van contra la palma.
+    arm.patch.aim(_nd);
+    // La palma es plana y la piedra no: apoyada junto a un bulto, el borde
+    // de la palma o los nudillos quedarían adentro (y con ellos la base de
+    // los dedos). Se levanta la mano lo justo para que no.
+    // Sube enseguida; baja despacio, así no tiembla al pasar junto a un bulto.
+    const lift = (arm.lift = Math.max(this.palmLift(arm) * t.contact, arm.lift * 0.85));
+    if (lift > 1e-4) {
+      t.palm.addScaledVector(_nd, -lift);
+      this.wrist(t, _t);
+    }
 
     // Codo: cinemática inversa de dos huesos.
     pos(arm.upper, _a);
@@ -472,13 +778,8 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     aim(arm.lower, _c.clone().sub(_e), reach.sub(_e));
 
     // Mano: base actual (dedos, a través de los nudillos, palma) → deseada.
-    pos(arm.hand, _c);
-    _f.subVectors(pos(arm.middle1, _a), _c).normalize();
-    _x.subVectors(pos(arm.index1, _a), pos(arm.pinky1, _b));
-    _x.addScaledVector(_f, -_x.dot(_f)).normalize();
-    // Palma anatómica: derecha = través × dedos; la izquierda, al revés.
-    _n.crossVectors(_x, _f).multiplyScalar(arm.side).normalize();
-    _m1.makeBasis(_f, _n, _u.crossVectors(_f, _n));
+    this.handBasis(arm, _f, _n, _u);
+    _m1.makeBasis(_f, _n, _u);
     _m2.makeBasis(_fd, _nd, _v.crossVectors(_fd, _nd));
     const delta = new THREE.Quaternion().setFromRotationMatrix(_m2.multiply(_m1.transpose()));
     rotateWorld(arm.hand, delta);
@@ -492,24 +793,48 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     _out.copy(_nd).negate(); // hacia afuera de la piedra
     _p0.copy(t.palm).addScaledVector(_nd, SKIN); // la superficie bajo la palma
     const contact = t.contact;
-    // Haciendo fuerza: nudillos arriba y puntas dobladas contra la piedra.
-    const knuckle = contact * -0.3 * t.press;
-    const tips = contact * (0.12 + 0.3 * t.press);
-    for (const chain of arm.fingers) {
+    const flat = t.flat;
+    const lerp = THREE.MathUtils.lerp;
+    // Con las yemas: nudillos un poco arriba y puntas dobladas contra la
+    // piedra, más con la fuerza. Con la palma abierta: los dedos se estiran
+    // planos (apenas para atrás al apretar) y se separan como un abanico.
+    const knuckle = lerp(-0.18 * t.press, -0.04 - 0.08 * t.press, flat);
+    const tips = lerp(0.08 + 0.2 * t.press, 0.01, flat);
+    const spread = contact * flat * (0.08 + 0.07 * t.press);
+    // De qué lado de `_x` está el índice (cambia con la mano).
+    const idxSide = Math.sign(_a.subVectors(pos(arm.index1, _a), pos(arm.pinky1, _b)).dot(_x)) || 1;
+    for (let j = 0; j < arm.fingers.length; j++) {
+      const chain = arm.fingers[j];
+      const lift = t.lift[j] ?? 0;
+      const c = contact * (1 - lift);
+      // Cada dedo distinto: el meñique se dobla más que el índice.
+      const tipsJ = tips * (0.85 + 0.1 * j);
+      const fan = idxSide * ((1.5 - j) / 1.5) * spread;
+      // La piedra bajo este dedo: un rayo donde va a quedar su punta da la
+      // curvatura que le toca (cada dedo cae en un lugar distinto, más con
+      // la palma abierta, y la piedra no es pareja).
+      const bendJ = this.fingerBend(chain, fan, t.bend);
       let bend = 0;
       for (let k = 0; k < chain.length - 1; k++) {
         const cur = pos(chain[k + 1], new THREE.Vector3()).sub(pos(chain[k], _a));
         if (cur.lengthSq() < 1e-12) continue;
         const len = cur.length();
         cur.normalize();
-        const lat = THREE.MathUtils.clamp(cur.dot(_x), -0.5, 0.5);
+        const lat = THREE.MathUtils.clamp(cur.dot(_x) + fan, -0.5, 0.5);
         const free = t.curl * (k === 0 ? 0.6 : 1);
-        bend += THREE.MathUtils.lerp(free, k === 0 ? knuckle : tips, contact);
+        bend += lerp(free, k === 0 ? knuckle : tipsJ, c);
+        if (k === 0) bend -= lift * 0.35 * contact; // se despega un poco
         const want = _fd.clone().multiplyScalar(Math.cos(bend)).addScaledVector(_nd, Math.sin(bend));
         want.multiplyScalar(Math.sqrt(1 - lat * lat)).addScaledVector(_x, lat);
-        // La primera falange solo se corrige si se mete; las otras, además,
-        // bajan hasta tocar (los dedos se apoyan, no quedan al aire).
-        this.onStone(_a, want, len, contact, k > 0, t.bend);
+        // Ninguna falange se mete en la piedra. Las del medio y la punta,
+        // además, bajan hasta tocarla (los dedos se apoyan, no quedan al
+        // aire); la primera también, con la palma abierta.
+        // Que se despegue un dedo no lo deja meterse: lo que no entra en la
+        // piedra se corrige con toda la mano apoyada.
+        const r = FINGER_R[Math.min(k, FINGER_R.length - 1)];
+        this.onStone(_a, want, len, contact, k > 0 ? 1 - lift : flat * (1 - lift), bendJ, r);
+        // Y cada falange, además, contra la piedra real.
+        this.outOfStone(_a, want, len, contact, r);
         aim(chain[k], cur, want);
       }
     }
@@ -527,7 +852,7 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
       const len = cur.length();
       cur.normalize();
       const want = cur.clone();
-      this.onStone(_a, want, len, contact, false, t.bend);
+      this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
       this.outOfStone(_a, want, len, contact, THUMB_R);
       const turn = cur.angleTo(want);
       if (turn > THUMB_MAX) {
@@ -545,19 +870,63 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
   }
 
   /**
+   * Cuánto hay que levantar la mano (m, a lo largo de la normal de la palma)
+   * para que ningún punto de la piel de la palma (medida en `measurePalms`)
+   * quede metido en la piedra real. Usa `_t`, `_fd` y `_nd` (los deja `wrist`).
+   */
+  private palmLift(arm: Arm): number {
+    if (!this.patch) return 0;
+    _x.crossVectors(_fd, _nd).normalize();
+    _out.copy(_nd).negate();
+    let lift = 0;
+    for (const p of arm.palmPts) {
+      // Donde va a quedar ese punto de la piel con la mano en su lugar.
+      const pt = _g.copy(_t).addScaledVector(_fd, p.x).addScaledVector(_nd, p.y).addScaledVector(_x, p.z);
+      const hit = this.patch.cast(_d.copy(pt).addScaledVector(_out, 0.15), _in.copy(_out).negate(), 0.3, _hp);
+      if (!hit) continue;
+      const h = _d.subVectors(pt, hit).dot(_out);
+      lift = Math.max(lift, PALM_GAP - h);
+    }
+    return Math.min(lift, 0.06);
+  }
+
+  /**
+   * Curvatura de la piedra bajo un dedo (1/m): la superficie se aproxima,
+   * como en `onStone`, con el plano de la palma curvado; acá se mide justo
+   * donde va a quedar la punta de ese dedo. Sin piedra, `fallback`.
+   */
+  private fingerBend(chain: THREE.Bone[], fan: number, fallback: number): number {
+    if (!this.patch) return fallback;
+    let len = 0;
+    for (let k = 0; k < chain.length - 1; k++) len += pos(chain[k + 1], _g).distanceTo(pos(chain[k], _hp));
+    pos(chain[1], _g).sub(pos(chain[0], _hp)).normalize();
+    const lat = THREE.MathUtils.clamp(_g.dot(_x) + fan, -0.5, 0.5);
+    // Donde cae la punta, sobre el plano de la palma.
+    _g.copy(_fd).multiplyScalar(Math.sqrt(1 - lat * lat)).addScaledVector(_x, lat);
+    pos(chain[0], _hp).addScaledVector(_g, len * 0.9);
+    _hp.addScaledVector(_out, -_hp.clone().sub(_p0).dot(_out));
+    const u = _hp.clone().sub(_p0);
+    const r2 = u.dot(_fd) ** 2 + u.dot(_x) ** 2;
+    if (r2 < 1e-4) return fallback;
+    const hit = this.patch.cast(_g.copy(_hp).addScaledVector(_out, 0.15), _in.copy(_out).negate(), 0.4, _e);
+    if (!hit) return fallback;
+    // Altura de la piedra ahí, sobre el plano: h = -bend·r²/2.
+    const h = _d.subVectors(hit, _p0).dot(_out);
+    return THREE.MathUtils.clamp((-2 * h) / r2, -10, 40);
+  }
+
+  /**
    * Si la falange (su punta o su mitad) queda a menos de `r` de la superficie
    * real de la piedra, la levanta lo justo. Rayos desde afuera, a lo largo de
    * la normal de la palma.
    */
   private outOfStone(joint: THREE.Vector3, dir: THREE.Vector3, len: number, contact: number, r: number): void {
-    if (contact <= 0 || !this.stone) return;
+    if (contact <= 0 || !this.patch) return;
     for (const f of [1, 0.5]) {
       const pt = _end.copy(joint).addScaledVector(dir, len * f);
-      this.stoneRay.set(_d.copy(pt).addScaledVector(_out, 0.15), _in.copy(_out).negate());
-      this.stoneRay.far = 0.3;
-      const hit = this.stoneRay.intersectObject(this.stone, false)[0];
+      const hit = this.patch.cast(_d.copy(pt).addScaledVector(_out, 0.15), _in.copy(_out).negate(), 0.3, _hp);
       if (!hit) continue;
-      const h = _d.subVectors(pt, hit.point).dot(_out);
+      const h = _d.subVectors(pt, hit).dot(_out);
       if (h >= r) continue;
       // Subir ese punto hasta `r` equivale a subir la punta (r - h) / f.
       const end = pt.copy(joint).addScaledVector(dir, len).addScaledVector(_out, ((r - h) / f) * contact);
@@ -567,18 +936,19 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
 
   /**
    * Corrige la dirección de una falange que sale de `joint` y mide `len`
-   * para que su punta quede a la altura de un dedo sobre la piedra: nunca
-   * adentro y, si `drape`, tampoco en el aire.
+   * para que su punta quede a `r` (el radio del dedo) sobre la piedra: nunca
+   * adentro y, según `drape` (0..1), tampoco en el aire.
    */
-  private onStone(joint: THREE.Vector3, dir: THREE.Vector3, len: number, contact: number, drape: boolean, bend: number): void {
+  private onStone(joint: THREE.Vector3, dir: THREE.Vector3, len: number, contact: number, drape: number, bend: number, r: number): void {
     if (contact <= 0) return;
     const end = _end.copy(joint).addScaledVector(dir, len);
     const d = _d.subVectors(end, _p0);
     const u = d.dot(_fd), w = d.dot(_x);
     const height = d.dot(_out) + 0.5 * bend * (u * u + w * w);
-    const gap = FINGER_R - height;
-    if (gap <= 0 && !drape) return;
-    end.addScaledVector(_out, gap * contact);
+    const gap = r - height;
+    const k = gap > 0 ? 1 : drape;
+    if (k <= 0) return;
+    end.addScaledVector(_out, gap * contact * k);
     dir.subVectors(end, joint).normalize();
   }
 }

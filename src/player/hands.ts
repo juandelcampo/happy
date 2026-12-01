@@ -37,6 +37,17 @@ interface Hand {
   press: number; // 0..1, suavizado: fuerza de esa mano
   shake: number; // cuánto tiembla esa mano ahora
   bend: number; // curvatura de la piedra bajo los dedos (1/m), suavizada
+  /** Cómo empuja: 0 con las yemas, 1 con la palma abierta (suavizado), y hacia dónde va. */
+  flat: number;
+  flatTo: number;
+  /** Segundos hasta que se reacomoda sin mover la mano (cambia de agarre). */
+  restyle: number;
+  wasTouching: boolean;
+  /** Un dedo que se despega y vuelve a apoyarse: cuál, desde cuándo y cuánto. */
+  fidgetIn: number;
+  fidgetFinger: number;
+  fidgetT: number;
+  fidgetAmp: number;
   /** Normal de la superficie donde apoya, en espacio de cámara (suavizada). */
   normal: THREE.Vector3;
   offX: number;
@@ -91,6 +102,8 @@ export class Hands {
     contact: 0,
     press: 0,
     bend: 0,
+    flat: 0,
+    lift: [0, 0, 0, 0],
   }));
 
   constructor() {
@@ -139,7 +152,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
   }
 
   /**
@@ -238,6 +251,48 @@ export class Hands {
     t.curl = lerp(t.curl, 0.22 + flex, a);
     t.contact *= 1 - a;
     t.press *= 1 - a;
+  }
+
+  /**
+   * Cómo apoya cada mano. Cada vez que se apoya elige: la palma abierta,
+   * dedos estirados y separados (lo más común), o las yemas, con los dedos
+   * algo doblados. Cada tanto se reacomoda sin mover la mano, y algún dedo
+   * se despega y vuelve a apoyarse: las manos sobre la piedra son lo que más
+   * se ve, no pueden quedar congeladas.
+   */
+  private gripStyle(h: Hand, t: HandTarget, dt: number): void {
+    const pick = () => (Math.random() < 0.6 ? 0.85 + Math.random() * 0.15 : Math.random() * 0.25);
+    if (h.touching && !h.wasTouching) {
+      h.flatTo = pick();
+      h.restyle = 5 + Math.random() * 7;
+    }
+    h.wasTouching = h.touching;
+    if (h.touching) {
+      h.restyle -= dt;
+      if (h.restyle <= 0) {
+        // Cambia de agarre (si lo que sale es lo mismo, se queda como está).
+        h.flatTo = pick();
+        h.restyle = 5 + Math.random() * 7;
+      }
+    }
+    h.flat += (h.flatTo - h.flat) * (1 - Math.exp(-dt * 3.5));
+    t.flat = h.flat;
+
+    // Un dedo que se levanta un poco y se vuelve a apoyar (menos haciendo fuerza).
+    t.lift.fill(0);
+    if (h.fidgetT < 1) {
+      h.fidgetT += dt / 0.6;
+      const e = Math.sin(Math.PI * Math.min(1, h.fidgetT));
+      t.lift[h.fidgetFinger] = e * e * h.fidgetAmp;
+    } else if (h.touching) {
+      h.fidgetIn -= dt;
+      if (h.fidgetIn <= 0) {
+        h.fidgetIn = 2.5 + Math.random() * 6;
+        h.fidgetFinger = Math.floor(Math.random() * 4);
+        h.fidgetAmp = (0.5 + Math.random() * 0.5) * (1 - 0.6 * h.press);
+        h.fidgetT = 0;
+      }
+    }
   }
 
   update(cam: THREE.Camera, s: PlayerState, rock: THREE.Object3D, dt: number, time: number): void {
@@ -395,6 +450,7 @@ export class Hands {
         // El codo, abajo y hacia afuera.
         t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
         t.curl = h.touching ? curl : Math.max(curl, 0.35);
+        this.gripStyle(h, t, dt);
         this.lookPose(t, i, h.side, q, time);
       }
       // Codos: el cuerpo se mete o se aleja para que el brazo quede doblado
