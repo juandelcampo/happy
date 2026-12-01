@@ -9,13 +9,21 @@
 // - Salpicaduras: destellos cortos sobre el suelo, donde pega la lluvia.
 // - Copos: de tamaños variados y con tope (uno pegado a la cámara no se
 //   vuelve una bola), con un remolino irregular; se apagan al tocar el suelo.
+//   Al tocar el suelo o la piedra se posan: quedan quietos donde cayeron y
+//   se derriten de a poco (en la piedra, más rápido).
+//   Una segunda capa, chica y densa, pegada a la cámara: copos que pasan
+//   entre los ojos y la piedra (la piedra y los brazos los tapan).
 
 import * as THREE from 'three';
 import { heightAt } from './terrain.ts';
+import { ROCK_AXES } from './rockShape.ts';
 
 const DROPS = 9000;
 const SPLASHES = 1600;
 const FLAKES = 6000;
+const NEAR_FLAKES = 500; // copos de cerca: entre los ojos y la piedra
+const NEAR_BOX = new THREE.Vector3(4, 4.4, 4);
+const NEAR_DROP = 0.8; // m que baja la caja de cerca: que sus copos lleguen al suelo
 const BOX = new THREE.Vector3(36, 24, 36); // caja alrededor de la cámara (m)
 const HMAP = 64; // celdas de la imagen de alturas
 const HSIZE = 44; // m que cubre
@@ -29,7 +37,15 @@ float hash1(float n) { return fract(sin(n) * 43758.5453); }
 float ground(vec2 xz) {
   vec2 uv = (xz - hOrigin) / hSize + 0.5;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1e5;
-  return texture2D(hmap, uv).r;
+  // Interpolada a mano (las texturas de float no siempre se filtran): los
+  // copos posados quedan sobre la ladera, no en escalones.
+  vec2 t = uv * ${HMAP}.0 - 0.5;
+  vec2 f = fract(t);
+  vec2 c = (floor(t) + 0.5) / ${HMAP}.0;
+  float d = 1.0 / ${HMAP}.0;
+  float a = texture2D(hmap, c).r, b = texture2D(hmap, c + vec2(d, 0.0)).r;
+  float e = texture2D(hmap, c + vec2(0.0, d)).r, g = texture2D(hmap, c + vec2(d, d)).r;
+  return mix(mix(a, b, f.x), mix(e, g, f.x), f.y);
 }
 // En loop dentro de la caja, siempre alrededor de la cámara.
 vec3 wrap(vec3 p, vec3 center, vec3 box) {
@@ -130,34 +146,93 @@ uniform float time;
 uniform vec3 box;
 uniform vec3 center;
 uniform vec2 wind;
+uniform vec3 size;       // x: base, y: variación (px a 1 m); z: tope en px
+uniform vec2 nearFade;   // m: desde dónde hasta dónde aparece al alejarse de la cámara
+uniform mat4 rockInv;    // mundo → piedra (la piedra como elipsoide de semiejes rockAxes)
+uniform vec3 rockAxes;
+uniform vec2 melt;       // s que dura un copo posado: x en el suelo, y sobre la piedra
+uniform vec2 focus;      // m: más cerca que x, del todo fuera de foco; desde y, nítido
 varying float vAlpha;
+varying float vBlur;
+varying float vPosed;
 ${common}
+float h1, h2, h3;
+// Remolino irregular: cada copo con su ritmo.
+vec3 swirl(float t) {
+  return vec3(
+    sin(t * (0.6 + h2) + h3 * 40.0) * 0.5 + sin(t * 1.7 + h1 * 17.0) * 0.15,
+    sin(t * 0.9 + h2 * 30.0) * 0.12,
+    cos(t * (0.5 + h3) + h1 * 40.0) * 0.5 + cos(t * 2.1 + h2 * 13.0) * 0.15);
+}
 void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
-  float h1 = hash1(id), h2 = hash1(id + 1.3), h3 = hash1(id + 2.7);
-  float fallV = 0.7 + 0.7 * h1;
-  vec3 p = seed * box + vec3(wind.x * (0.6 + 0.4 * h2), -fallV, wind.y * (0.6 + 0.4 * h2)) * time;
-  // Remolino irregular: cada copo con su ritmo.
-  p.x += sin(time * (0.6 + h2) + h3 * 40.0) * 0.5 + sin(time * 1.7 + h1 * 17.0) * 0.15;
-  p.z += cos(time * (0.5 + h3) + h1 * 40.0) * 0.5 + cos(time * 2.1 + h2 * 13.0) * 0.15;
-  p.y += sin(time * 0.9 + h2 * 30.0) * 0.12;
-  p = wrap(p, center, box);
+  h1 = hash1(id); h2 = hash1(id + 1.3); h3 = hash1(id + 2.7);
+  float h4 = hash1(id + 4.1);
+  vec3 vel = vec3(wind.x * (0.6 + 0.4 * h2), -(0.7 + 0.7 * h1), wind.y * (0.6 + 0.4 * h2));
+  // Dónde estaría si nada lo frenara (en la caja que sigue a la cámara).
+  vec3 base = wrap(seed * box + vel * time, center, box);
+  vec3 p = base + swirl(time);
+  float since = -1.0;  // s desde que se posó (−1: todavía en el aire)
+  float melting = 1.0;
+  // ¿Le pegó a la piedra? Se mira hacia atrás en su camino: el primer
+  // punto donde entró al elipsoide.
+  vec3 q = (rockInv * vec4(p, 1.0)).xyz / rockAxes;
+  vec3 v = (rockInv * vec4(vel, 0.0)).xyz / rockAxes;
+  float vv = dot(v, v), qv = dot(q, v);
+  float disc = qv * qv - vv * (dot(q, q) - 1.0);
+  if (disc > 0.0) {
+    float tHit = (qv + sqrt(disc)) / vv;
+    if (tHit > 0.0) {
+      since = tHit;
+      melting = melt.y * (0.6 + 0.8 * h4);
+      // Queda donde tocó (con el remolino de ese momento).
+      p = base - vel * tHit + swirl(time - tHit);
+    }
+  }
+  // ¿Llegó al suelo? Se queda donde cayó, quieto, hasta derretirse.
+  if (since < 0.0) {
+    float g = ground(p.xz);
+    if (p.y < g) {
+      float tLand = (g - p.y) / -vel.y;
+      vec3 l = base - vel * tLand + swirl(time - tLand);
+      since = tLand;
+      melting = melt.x * (0.6 + 0.8 * h4);
+      p = vec3(l.x, ground(l.xz) + 0.015, l.z);
+    }
+  }
   float dCam = distance(p, cameraPosition);
-  float under = smoothstep(0.0, 0.25, p.y - ground(p.xz));
-  vAlpha = edgeFade(p, center, box) * smoothstep(0.4, 1.6, dCam) * under * (0.55 + 0.45 * h3);
+  float life = since < 0.0 ? 1.0 : 1.0 - smoothstep(0.0, melting, since);
+  // Muy cerca de los ojos, fuera de foco: un disco más grande, difuso y
+  // tenue (la misma luz repartida en más lugar). Los posados, en foco.
+  float blur = since < 0.0 ? 1.0 - smoothstep(focus.x, focus.y, dCam) : 0.0;
+  float spread = 1.0 + 3.0 * blur;
+  vBlur = blur;
+  vPosed = since < 0.0 ? 0.0 : 1.0;
+  vAlpha = edgeFade(p, center, box) * smoothstep(nearFade.x, nearFade.y, dCam) * (0.55 + 0.45 * h3) * life
+    / pow(spread, 1.4);
   vec4 mv = viewMatrix * vec4(p, 1.0);
-  // Tamaño según la distancia, con tope: de 2 a 9 px.
-  gl_PointSize = clamp((14.0 + 22.0 * h2) / max(0.5, -mv.z), 1.5, 9.0);
+  // Tamaño según la distancia, con tope; al derretirse se achica.
+  float k = since < 0.0 ? 1.0 : mix(0.45, 1.0, life);
+  gl_PointSize = clamp((size.x + size.y * h2) * k * spread / max(0.1, -mv.z), 1.0, size.z * spread);
   gl_Position = projectionMatrix * mv;
+  if (vAlpha < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // fuera de la pantalla
 }`;
 const snowFrag = /* glsl */ `
 uniform float opacity;
+uniform vec3 tint;       // la luz del aire (el color de la niebla)
+uniform float tintMix;   // cuánto la toma (0: blanco puro)
 varying float vAlpha;
+varying float vBlur;
+varying float vPosed;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
   float d = length(c);
-  float a = smoothstep(0.5, 0.15, d);
-  gl_FragColor = vec4(vec3(0.96, 0.97, 1.0), opacity * vAlpha * a);
+  float sharp = smoothstep(0.5, 0.15, d);
+  float soft = exp(-d * d * 14.0) * smoothstep(0.5, 0.4, d);
+  float a = mix(sharp, soft, vBlur);
+  // No brillan solos: toman la luz que hay (posados, todavía más).
+  vec3 col = mix(vec3(0.96, 0.97, 1.0), tint, clamp(tintMix + 0.3 * vPosed, 0.0, 1.0));
+  gl_FragColor = vec4(col, opacity * vAlpha * a);
 }`;
 
 function seeds(n: number, perVertex: number): Float32Array {
@@ -174,7 +249,10 @@ export class Precipitation {
   private rain: THREE.Mesh;
   private splash: THREE.Points;
   private snow: THREE.Points;
+  private snowNear: THREE.Points;
   private mats: THREE.ShaderMaterial[] = [];
+  private rockInv = new THREE.Matrix4();
+  private tint = new THREE.Color(0xffffff);
   // Imagen de alturas: se rehace de a poco (unas filas por cuadro) al moverse.
   private hdata = new Float32Array(HMAP * HMAP);
   private hback = new Float32Array(HMAP * HMAP);
@@ -242,22 +320,50 @@ export class Precipitation {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('seed', new THREE.BufferAttribute(seeds(FLAKES, 1), 3));
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(FLAKES * 3), 3));
-    this.snow = new THREE.Points(sg, mat(snowVert, snowFrag, {}));
+    this.snow = new THREE.Points(
+      sg,
+      mat(snowVert, snowFrag, { ...this.snowUniforms(), size: { value: new THREE.Vector3(9, 13, 5) }, nearFade: { value: new THREE.Vector2(0.9, 1.8) } }),
+    );
 
-    for (const o of [this.rain, this.splash, this.snow]) {
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('seed', new THREE.BufferAttribute(seeds(NEAR_FLAKES, 1), 3));
+    ng.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NEAR_FLAKES * 3), 3));
+    const nm = mat(snowVert, snowFrag, { ...this.snowUniforms(), size: { value: new THREE.Vector3(3, 4, 6) }, nearFade: { value: new THREE.Vector2(0.15, 0.4) } });
+    nm.uniforms.focus.value.set(0.35, 1.8);
+    nm.uniforms.tintMix.value = 0.45;
+    nm.uniforms.box.value.copy(NEAR_BOX);
+    this.snowNear = new THREE.Points(ng, nm);
+
+    for (const o of [this.rain, this.splash, this.snow, this.snowNear]) {
       o.frustumCulled = false;
       o.visible = false;
       this.group.add(o);
     }
   }
 
-  /** Por cuadro: cuánto llueve y nieva, el viento y la cámara. */
-  update(rain: number, snow: number, wind: THREE.Vector2, time: number, cam: THREE.Vector3): void {
+  /** La piedra (para que los copos se posen) y cuánto tardan en derretirse. */
+  private snowUniforms(): Record<string, THREE.IUniform> {
+    return {
+      focus: { value: new THREE.Vector2(-2, -1) }, // los de lejos, siempre en foco
+      tint: { value: this.tint },
+      tintMix: { value: 0 },
+      rockInv: { value: this.rockInv },
+      rockAxes: { value: new THREE.Vector3(ROCK_AXES.x, ROCK_AXES.y, ROCK_AXES.z).multiplyScalar(0.98) },
+      melt: { value: new THREE.Vector2(2.5, 1.2) },
+    };
+  }
+
+  /** Por cuadro: cuánto llueve y nieva, el viento, la cámara y la piedra (null: no está). */
+  update(rain: number, snow: number, wind: THREE.Vector2, time: number, cam: THREE.Vector3, rock: THREE.Object3D | null): void {
+    // Sin piedra, el elipsoide queda lejísimos.
+    if (rock && rock.visible) this.rockInv.copy(rock.matrixWorld).invert();
+    else this.rockInv.makeTranslation(0, -1e6, 0);
     this.updateHeights(cam, rain > 0.01 || snow > 0.01);
     for (const m of this.mats) {
       const u = m.uniforms;
       u.time.value = time;
       u.center.value.copy(cam);
+      if (m === this.snowNear.material) u.center.value.y -= NEAR_DROP;
       u.wind.value.copy(wind);
       u.hOrigin.value.copy(this.hOrigin);
     }
@@ -270,6 +376,12 @@ export class Precipitation {
     show(this.rain, rain, DROPS, 6, 0.32 + 0.3 * rain);
     show(this.splash, rain, SPLASHES, 1, 0.12 + 0.13 * rain);
     show(this.snow, snow, FLAKES, 1, 0.75);
+    show(this.snowNear, snow, NEAR_FLAKES, 1, 0.65);
+  }
+
+  /** La luz del aire que toman los copos (el color de la niebla, con relámpagos y todo). */
+  setTint(c: THREE.Color): void {
+    this.tint.copy(c);
   }
 
   /** Rehace la imagen de alturas al moverse, unas filas por cuadro. */

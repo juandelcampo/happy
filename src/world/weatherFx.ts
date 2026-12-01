@@ -36,7 +36,7 @@ export class WeatherFx {
     // Viento de costado: gira despacio.
     const ang = w.time * 0.02;
     this.wind.set(Math.cos(ang) * w.wind * 6, Math.sin(ang) * w.wind * 6);
-    this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position);
+    this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock);
 
     // Nubes: el sol se apaga y sus sombras también; la luz del cielo se pone
     // gris. Con lluvia, la niebla se cierra.
@@ -59,6 +59,7 @@ export class WeatherFx {
         if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.flashColor, Math.min(1, w.flash * 0.75));
       }
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
+      this.precip.setTint(fog.color);
       world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, Math.min(1, w.flash)));
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
