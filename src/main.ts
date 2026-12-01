@@ -6,6 +6,21 @@ import { Ascent } from './ascent.ts';
 import { ProtoAudio } from './audio/proto.ts';
 import { RockFeel } from './audio/rockFeel.ts';
 import { P } from './config.ts';
+import { type DevChoice, showDevMenu } from './debug/devMenu.ts';
+import {
+  type Snapshot,
+  addMoment,
+  applyTweaks,
+  devOptions,
+  forgetSnapshot,
+  listMoments,
+  readSnapshot,
+  removeMoment,
+  restoreSnapshot,
+  saveSnapshot,
+  takeSnapshot,
+} from './debug/devStart.ts';
+import { FreeCam } from './debug/freeCam.ts';
 import { DebugPanel } from './debug/panel.ts';
 import { Input } from './input.ts';
 import { Screens } from './intro.ts';
@@ -37,6 +52,7 @@ import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
 
 async function main(): Promise<void> {
+  const dev = devOptions();
   const root = document.getElementById('app')!;
   const canvas = document.createElement('canvas');
   root.appendChild(canvas);
@@ -97,6 +113,7 @@ async function main(): Promise<void> {
     for (let i = 0; i < 20; i++) ph.world.step(); // que se asiente
     s = createPlayerState();
     leash = createLeash();
+    if (dev.noLeash) leash.enabled = false;
     if (freshAscent) ascent = new Ascent();
     updateDerived(s, ph);
     placeAtRock(s, ph);
@@ -131,19 +148,86 @@ async function main(): Promise<void> {
       }
     : null;
 
+  // Desarrollo: arrancar donde hace falta probar.
+  const restore = (snap: Snapshot) => {
+    const back = restoreSnapshot(snap, ph, ascent);
+    s = back.state;
+    leash = back.leash;
+    if (dev.noLeash) leash.enabled = false;
+    updateDerived(s, ph);
+  };
+  const goTo = (c: DevChoice) => {
+    if (c.kind === 'start') {
+      forgetSnapshot(T.name);
+      placeAt(T.start.x, T.start.z, true);
+    } else if (c.kind === 'landing' && T.landings.length) teleport(Math.min(c.i, T.landings.length - 1));
+    else if (c.kind === 'summit') toSummit?.();
+    else {
+      const snap = c.kind === 'moment' ? listMoments(T.name).find((m) => m.name === c.name)?.snap : readSnapshot(T.name);
+      if (snap) restore(snap);
+    }
+  };
+  if (dev.landing !== null) goTo({ kind: 'landing', i: dev.landing });
+  else if (dev.summit) goTo({ kind: 'summit' });
+  else if (dev.resume) goTo({ kind: 'resume' });
+  if (!dev.menu) applyTweaks(dev, s, ascent);
+  if (import.meta.env.DEV) {
+    const snap = () => saveSnapshot(T.name, takeSnapshot(s, leash, ascent, ph));
+    setInterval(snap, 2000);
+    addEventListener('pagehide', snap);
+  }
+
+  // Desarrollo: velocidad del tiempo (F4) y cámara libre (F3).
+  const SPEEDS = [1, 4, 0.25, 0];
+  let timeScale = 1;
+  const freeCam = new FreeCam();
+  const badge = document.createElement('div');
+  badge.style.cssText =
+    'position:absolute;top:10px;left:12px;z-index:15;font:12px ui-monospace,Menlo,Consolas,monospace;color:#e8e2d4;' +
+    'background:rgba(0,0,0,.5);padding:3px 8px;border-radius:3px;pointer-events:none;display:none';
+  root.appendChild(badge);
+  const updateBadge = () => {
+    const parts: string[] = [];
+    if (timeScale !== 1) parts.push(timeScale === 0 ? 'tiempo congelado' : `tiempo ×${String(timeScale).replace('.', ',')}`);
+    if (freeCam.on) parts.push('cámara libre (F3)');
+    badge.textContent = parts.join(' · ');
+    badge.style.display = parts.length ? '' : 'none';
+  };
+  const setTimeScale = (v: number) => {
+    timeScale = v;
+    updateBadge();
+  };
+  const toggleFreeCam = () => {
+    freeCam.toggle(camera);
+    updateBadge();
+  };
+
   const debug = new DebugPanel({
     state: () => s,
     leash: () => leash,
     ascent: () => ascent,
     landings: () => T.landings.map((l) => l.name),
     teleport,
-    toStart: () => placeAt(T.start.x, T.start.z, true),
+    toStart: () => goTo({ kind: 'start' }),
     toSummit,
     terrainName: T.name,
     setRenderScale: () => resize(),
     fps: () => fps,
     elbows: () => hands.elbows,
     lookNow: () => hands.lookNow(),
+    moments: {
+      list: () => listMoments(T.name).map((m) => m.name),
+      save: (name: string) => {
+        const snap = takeSnapshot(s, leash, ascent, ph);
+        if (snap) addMoment(T.name, name, snap);
+        return !!snap;
+      },
+      load: (name: string) => goTo({ kind: 'moment', name }),
+      remove: (name: string) => removeMoment(T.name, name),
+    },
+    timeScale: () => timeScale,
+    setTimeScale,
+    toggleFreeCam,
   });
 
   const setPaused = (p: boolean) => {
@@ -156,20 +240,55 @@ async function main(): Promise<void> {
     if (locked) setPaused(false);
     else if (!debug.visible && ascent.phase !== 'end') setPaused(true);
   };
-  canvas.addEventListener('click', () => {
-    if (started && !input.locked) input.requestLock();
-  });
-
-  screens.ready();
-  // Primer clic: audio y puntero.
-  screens.waitForStart().then(() => {
+  const startAudio = () => {
+    if (audio) return;
     audio = new ProtoAudio();
     void audio.resume();
-    input.requestLock();
-    screens.fadeIn(4);
-    screens.showHint();
-    started = true;
+  };
+  canvas.addEventListener('click', () => {
+    if (!started) return;
+    startAudio(); // sin presentación, el audio arranca con el primer clic
+    if (!input.locked) input.requestLock();
   });
+
+  if (dev.menu) {
+    // Desarrollo: elegir dónde arrancar; el clic de elegir prende audio y mouse.
+    screens.skip();
+    void showDevMenu(root, {
+      canResume: !!readSnapshot(T.name),
+      landings: T.landings.map((l) => l.name),
+      summit: !!toSummit,
+      moments: listMoments(T.name),
+      onRemoveMoment: (name) => removeMoment(T.name, name),
+    }).then(({ choice, tweaks }) => {
+      // Lo que vino por URL (hora, sincansancio, sincorrea) gana.
+      dev.hour ??= tweaks.hour;
+      dev.fatigue = tweaks.fatigue;
+      dev.hands = tweaks.hands;
+      dev.noFatigue ||= tweaks.noFatigue;
+      dev.noLeash ||= tweaks.noLeash;
+      goTo(choice);
+      if (dev.noLeash) leash.enabled = false;
+      applyTweaks(dev, s, ascent);
+      startAudio();
+      input.requestLock();
+      started = true;
+    });
+  } else if (dev.intro) {
+    screens.ready();
+    // Primer clic: audio y puntero.
+    screens.waitForStart().then(() => {
+      startAudio();
+      input.requestLock();
+      screens.fadeIn(4);
+      screens.showHint();
+      started = true;
+    });
+  } else {
+    // Desarrollo: directo al juego; un clic toma el mouse y prende el audio.
+    screens.skip();
+    started = true;
+  }
 
   let resetHold = 0;
   let faint = 0;
@@ -183,7 +302,9 @@ async function main(): Promise<void> {
   let last = performance.now();
   let time = 0;
 
-  const update = (dt: number) => {
+  /** `first`: el primer paso del cuadro (con ×4 hay varios); solo ese lee
+   *  el mouse y las teclas de un toque. */
+  const update = (dt: number, first = true) => {
     // Reinicio oculto: Shift + Retroceso mantenido 5 s.
     resetHold = input.isDown('Backspace') && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) ? resetHold + dt : 0;
     if (resetHold > 5) {
@@ -195,12 +316,12 @@ async function main(): Promise<void> {
     const S = input.isDown('KeyS') || input.isDown('ArrowDown');
     const A = input.isDown('KeyA') || input.isDown('ArrowLeft');
     const D = input.isDown('KeyD') || input.isDown('ArrowRight');
-    const locked = leashLocked(leash) || ascent.inputLocked;
+    const locked = leashLocked(leash) || ascent.inputLocked || freeCam.on;
     const intent: Intent = locked
       ? { ...NO_INPUT }
       : {
           push: W,
-          leave: ['KeyS', 'ArrowDown'].some((c) => input.wasPressed(c)),
+          leave: first && ['KeyS', 'ArrowDown'].some((c) => input.wasPressed(c)),
           fwd: (W ? 1 : 0) - (S ? 1 : 0),
           strafe: (D ? 1 : 0) - (A ? 1 : 0),
           run: input.isDown('ShiftLeft') || input.isDown('ShiftRight'),
@@ -208,7 +329,7 @@ async function main(): Promise<void> {
           handR: input.isDown('Mouse2'),
         };
 
-    if (!leashLocked(leash) && ascent.phase !== 'end') applyMouseLook(s, input.mouseDX, input.mouseDY);
+    if (first && !freeCam.on && !leashLocked(leash) && ascent.phase !== 'end') applyMouseLook(s, input.mouseDX, input.mouseDY);
     updateDerived(s, ph);
 
     const events: SimEvent[] = [];
@@ -335,10 +456,18 @@ async function main(): Promise<void> {
       } else if (!input.locked) setPaused(true);
     }
 
+    // Solo en desarrollo por tecla (el público no tiene que encontrarlas).
+    if (import.meta.env.DEV && started && input.wasPressed('F3')) toggleFreeCam();
+    if (import.meta.env.DEV && started && input.wasPressed('F4')) setTimeScale(SPEEDS[(SPEEDS.indexOf(timeScale) + 1) % SPEEDS.length]);
+
+    // Tiempo del juego (con la velocidad de desarrollo); en pasos de hasta 0,1 s.
+    const sdt = dt * timeScale;
     if (!paused) {
-      time += dt;
-      if (started) update(dt);
-      else {
+      time += sdt;
+      if (started) {
+        const n = Math.ceil(sdt / 0.1 - 1e-9);
+        for (let i = 0; i < n; i++) update(sdt / n, i === 0);
+      } else {
         updateDerived(s, ph);
         updateContact(s, ph, NO_INPUT, dt, []);
         applyRockForces(s, ph);
@@ -353,7 +482,7 @@ async function main(): Promise<void> {
     world.rock.quaternion.set(rq.x, rq.y, rq.z, rq.w);
     world.rock.updateMatrixWorld();
 
-    placeCamera(camera, s, time, paused ? 0 : dt, hands.lean, hands.dip);
+    placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip);
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
       camera.getWorldPosition(earPos);
@@ -361,10 +490,12 @@ async function main(): Promise<void> {
       const rp = ph.rock.translation();
       audio.setSpace(earPos, earFwd, rp);
     }
-    if (!paused) hands.idle = input.active() ? 0 : hands.idle + dt;
-    hands.update(camera, s, world.rock, paused ? 0 : dt, time);
-    shadowBody.update(s, camera, world.rock, paused ? 0 : dt);
-    world.update(camera, ascent.timeOfDay(), paused ? 0 : dt);
+    if (!paused) hands.idle = input.active() ? 0 : hands.idle + sdt;
+    hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt);
+    // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
+    freeCam.update(camera, input, paused ? 0 : dt);
+    world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
     renderer.toneMappingExposure = world.exposure;
     post.desat = 0.9 * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.
@@ -377,7 +508,7 @@ async function main(): Promise<void> {
       ? Math.min(0.75, smoothstep(0.7, 1, s.fatigue) * 0.3 + s.weak * 0.3 + (s.exhausted ? 0.3 : 0)) *
         (0.85 + 0.3 * heartPulse(s.heartPhase))
       : 0;
-    const fdt = paused ? 0 : dt;
+    const fdt = paused ? 0 : sdt;
     faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
     post.faint = faint;
     post.white = leash.white;

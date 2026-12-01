@@ -32,6 +32,14 @@ export class Screens {
     });
   }
 
+  /** Sin presentación (desarrollo): ni título, ni fundido, ni pista. */
+  skip(): void {
+    this.title.classList.add('hidden');
+    this.fade.style.transition = 'none';
+    this.fade.style.opacity = '0';
+    this.hintShown = this.hintDone = true;
+  }
+
   fadeIn(seconds: number): void {
     this.fade.style.transition = `opacity ${seconds}s ease`;
     requestAnimationFrame(() => (this.fade.style.opacity = '0'));

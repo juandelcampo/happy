@@ -27,6 +27,29 @@ ataja · Esc pausa.
 a cada tramo, guardar ajustes en el navegador) · Shift + Retroceso
 mantenido 5 s reinicia.
 
+**Para probar (solo con `npm run dev`):** en lugar del título aparece un
+selector: seguir donde estabas, la base, cada rellano agrupado por sector,
+la cima o un momento guardado, y cómo llegar (cansancio, manos, hora, sin
+cansancio, sin correa). Elegir es el clic que pide el navegador para el
+audio y el mouse. Teclas: Enter sigue · 0 la base · 1–9 el rellano · C la
+cima. Lo jugado se guarda en el navegador cada 2 s.
+
+En el juego: **F3** cámara libre (mouse mira, WASD, Espacio/Q sube y baja,
+Shift rápido, Alt lento; el mundo sigue andando) · **F4** velocidad del
+tiempo (×1 → ×4 → ×0,25 → congelado) · en F2, "Momentos" guarda la
+situación de ahora con un nombre para volver a ella desde el panel o el
+selector ([src/debug/](src/debug/)).
+
+Por URL, sin pasar por el selector (se combinan):
+
+- `?seguir`: retoma directo · `?nuevo`: de cero · `?tramo=3` · `?cima`
+- `?cansancio=0.8` · `?manos=limpias|media|destrozadas`
+- `?hora=0.7` · `?sincansancio` · `?sincorrea`
+- `?intro`: con la presentación completa, como el público
+
+`nuevo`, `tramo`, `cima`, `cansancio` y `manos` se usan una vez: la URL
+queda en `?seguir`, para que la próxima recarga retome lo jugado.
+
 ## Tests
 
 - `npm test` (~1 min): manos que se gastan ([test/wear.test.ts](test/wear.test.ts)) y, en la

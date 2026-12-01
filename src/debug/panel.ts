@@ -19,6 +19,16 @@ export interface DebugHooks {
   fps: () => number;
   elbows: () => number[];
   lookNow?: () => void;
+  moments: {
+    list: () => string[];
+    /** false si ahora no se puede (en el final o en el blanco de la correa). */
+    save: (name: string) => boolean;
+    load: (name: string) => void;
+    remove: (name: string) => void;
+  };
+  timeScale: () => number;
+  setTimeScale: (v: number) => void;
+  toggleFreeCam: () => void;
 }
 
 const STORAGE_KEY = 'happy.debug.params';
@@ -32,6 +42,7 @@ const ESCAPE_NAMES: Record<string, string> = {
 export class DebugPanel {
   private gui: GUI;
   private readout: HTMLPreElement;
+  private syncSpeed = () => {};
   visible = false;
 
   constructor(readonly hooks: DebugHooks) {
@@ -54,6 +65,45 @@ export class DebugPanel {
     };
     nav.add(st, 'cansancio0').name('Cansancio a 0');
     nav.add(st, 'cansancio08').name('Cansancio a 0,8');
+
+    // Momentos guardados: volver a la misma situación las veces que haga falta.
+    const mom = g.addFolder('Momentos');
+    const momList = mom.addFolder('Volver a');
+    const refreshMoments = () => {
+      for (const c of [...momList.controllers]) c.destroy();
+      const names = hooks.moments.list();
+      if (!names.length) momList.add({ x: '(ninguno todavía)' }, 'x').name('').disable();
+      for (const name of [...names].reverse()) momList.add({ go: () => hooks.moments.load(name) }, 'go').name(name);
+    };
+    mom.add({
+      go: () => {
+        const name = prompt('Nombre del momento (si ya existe, se reemplaza):', `momento ${hooks.moments.list().length + 1}`);
+        if (!name) return;
+        if (!hooks.moments.save(name.trim())) alert('Ahora no se puede guardar (final o blanco de la correa).');
+        refreshMoments();
+      },
+    }, 'go').name('Guardar este momento…');
+    mom.add({
+      go: () => {
+        const name = prompt('¿Qué momento borrar? (nombre exacto)\n' + hooks.moments.list().join('\n'));
+        if (!name) return;
+        hooks.moments.remove(name.trim());
+        refreshMoments();
+      },
+    }, 'go').name('Borrar un momento…');
+    refreshMoments();
+
+    const time = g.addFolder('Tiempo y cámara');
+    const speed = { v: hooks.timeScale() };
+    time
+      .add(speed, 'v', { congelado: 0, '×0,25': 0.25, '×1': 1, '×4': 4 })
+      .name('velocidad (F4)')
+      .onChange((v: number) => hooks.setTimeScale(v));
+    this.syncSpeed = () => {
+      speed.v = hooks.timeScale();
+      time.controllers[0].updateDisplay();
+    };
+    time.add({ go: () => hooks.toggleFreeCam() }, 'go').name('Cámara libre (F3)');
 
     const push = g.addFolder('Empuje');
     push.add(P, 'handForce', 1000, 20000, 100).name('fuerza por mano (N)');
@@ -148,6 +198,7 @@ export class DebugPanel {
 
     for (const f of g.folders) f.close();
     nav.open();
+    momList.open();
 
     this.readout = document.createElement('pre');
     this.readout.className = 'debug-readout';
@@ -167,6 +218,7 @@ export class DebugPanel {
 
   update(): void {
     if (!this.visible) return;
+    this.syncSpeed();
     const s = this.hooks.state();
     const bar = (x: number) => '█'.repeat(Math.round(x * 20)).padEnd(20, '·');
     this.readout.textContent =

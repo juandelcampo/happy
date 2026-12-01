@@ -11,7 +11,8 @@ export class Input {
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      // F3 y F4 son de las herramientas de desarrollo (F3 abre la búsqueda).
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'F3' || e.code === 'F4') e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.down.add(e.code);
     });
