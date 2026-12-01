@@ -158,9 +158,10 @@ export class ShadowBody {
    * `rock`: la piedra visible, para llevar los brazos a donde las manos
    * están agarradas.
    */
-  update(s: PlayerState, _cam: THREE.Camera, rock: THREE.Object3D, dt: number): void {
+  update(s: PlayerState, _cam: THREE.Camera, rock: THREE.Object3D, dt: number, armsShown = false): void {
     const rig = this.rig;
     if (!rig) return;
+    for (const side of ['l', 'r']) rig.bones[`upperarm_${side}`].scale.setScalar(1);
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const yaw = contact ? s.bodyYaw : s.lookYaw;
 
@@ -259,6 +260,14 @@ export class ShadowBody {
       this.handsReady[i] = true;
       this.hands[i].lerp(target, 1 - Math.exp(-dt * 25));
       reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], this.hands[i], this.grip);
+    }
+
+    // Con las manos apoyadas, la sombra de los brazos es la de los de primera
+    // persona (cae justo donde están las manos): los del cuerpo se encogen
+    // hasta el hombro para no hacer una segunda sombra corrida.
+    if (armsShown) {
+      for (const side of ['l', 'r']) B[`upperarm_${side}`].scale.setScalar(1e-3);
+      rig.root.updateMatrixWorld(true);
     }
   }
 }

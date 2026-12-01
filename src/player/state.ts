@@ -13,7 +13,7 @@ export interface Intent {
   strafe: number;
   /** Shift mantenido: correr (solo caminando sin la piedra) */
   run: boolean;
-  /** Clic izquierdo / derecho mantenido: empujar solo con esa mano */
+  /** Clic izquierdo / derecho mantenido: girar la piedra sobre su eje */
   handL?: boolean;
   handR?: boolean;
 }
@@ -29,6 +29,8 @@ export type SimEvent =
   | { type: 'catch'; strength: number }
   | { type: 'knocked' }
   | { type: 'collapse' } // se le aflojaron las piernas
+  | { type: 'hit'; strength: number } // cayendo, se golpeó
+  | { type: 'climbGrip' } // escalando, clavó una mano
   | { type: 'step'; surface: string; pushing: boolean; running: number };
 
 type V3 = { x: number; y: number; z: number };
@@ -55,6 +57,19 @@ export function createGrip(): Grip {
   return { planted: false, local: z(), normal: z(), move: 0, from: z(), home: z(), homeNormal: z(), homeOk: false };
 }
 
+/** Una mano escalando: clavada en el suelo de la ladera. */
+export interface ClimbHand {
+  planted: boolean;
+  at: V3; // dónde está (mundo)
+  from: V3; // de dónde salió el último movimiento
+  move: number; // 0..1 mientras va hacia su nuevo agarre
+}
+
+export function createClimbHand(): ClimbHand {
+  const z = () => ({ x: 0, y: 0, z: 0 });
+  return { planted: false, at: z(), from: z(), move: 1 };
+}
+
 export interface PlayerState {
   phase: Phase;
   pushing: boolean;
@@ -75,6 +90,18 @@ export interface PlayerState {
   pushR: boolean;
   forceL: number; // N que hace cada mano ahora (empujando o sosteniendo)
   forceR: number;
+  // Sin la piedra, en lo empinado: resbalar, caer rodando, escalar.
+  slide: { x: number; z: number }; // m/s ladera abajo (resbalando o cayendo)
+  tumble: number; // 0..1: cayendo y rodando
+  tumbleSpin: number; // rad: cuánto giró la vista rodando
+  lying: number; // 0..1: tirado en el suelo (después de caer), levantándose
+  climb: [ClimbHand, ClimbHand]; // manos escalando (izquierda, derecha)
+  climbLast: number; // −1, 0 o 1: la última mano que se clavó (hay que alternar)
+  pull: { x: number; y: number; z: number; t: number }; // a dónde se está levantando (t: 0..1)
+  prevHandL: boolean; // clics del cuadro anterior (para detectar el clic)
+  prevHandR: boolean;
+  twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda
+  twistForce: number; // N que hacen las manos girándola (para el esfuerzo)
   strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
   power: number; // W que hacen las manos sobre la piedra (suavizado)
   powerNow: number; // ... en el último paso de física
@@ -130,6 +157,17 @@ export function createPlayerState(): PlayerState {
     pushR: false,
     forceL: 0,
     forceR: 0,
+    slide: { x: 0, z: 0 },
+    tumble: 0,
+    tumbleSpin: 0,
+    lying: 0,
+    climb: [createClimbHand(), createClimbHand()],
+    climbLast: -1,
+    pull: { x: 0, y: 0, z: 0, t: 1 },
+    prevHandL: false,
+    prevHandR: false,
+    twist: 0,
+    twistForce: 0,
     strain: 0,
     power: 0,
     powerNow: 0,

@@ -22,7 +22,13 @@ export function updateFatigue(s: PlayerState, dt: number): void {
     const resting = s.onLanding || s.anchored || (s.rockSpeed < 0.02 && s.forceL + s.forceR < 1);
     rate = -1 / (resting ? P.recoverRestSeconds : P.recoverHoldSeconds);
   } else if (s.phase === 'walking') {
-    rate = s.running > 0.5 ? P.runFatigue * s.running : -1 / P.recoverRestSeconds;
+    // Escalar cansa como empujar fuerte; correr, algo; caminar descansa.
+    const climbing = s.climb[0].planted || s.climb[1].planted;
+    rate = climbing
+      ? (0.75 - P.aerobic) / (1 - P.aerobic) / P.fatigueSeconds
+      : s.running > 0.5
+        ? P.runFatigue * s.running
+        : -1 / P.recoverRestSeconds;
   }
   s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
   if (!P.fatigueEnabled) {
@@ -118,9 +124,12 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const roll = -side * 0.025;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
+  // Escalando, agachado contra la ladera; cayendo o tirado, a ras del suelo.
+  const climbing = s.climb[0].planted || s.climb[1].planted ? 1 : 0;
+  const down = Math.max(s.lying * 1.25, s.tumble * 1.1, climbing * 0.55);
   const eyeTarget =
-    (s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight) - s.kneel * P.kneelDrop;
-  s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * 3));
+    (s.phase === 'contact' || s.phase === 'engaging' ? P.eyeHeightPushing - push * 0.04 : P.eyeHeight) - s.kneel * P.kneelDrop - down;
+  s.eye += (eyeTarget - s.eye) * (1 - Math.exp(-dt * (s.tumble > 0 ? 10 : 3)));
 
   // Cada latido se siente en la vista cuando el cansancio es alto.
 
@@ -135,6 +144,9 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     s.pos.y + s.eye + bobY + breath - strainDip,
     s.pos.z + fz * fwd + rz * (bobSide + shift),
   );
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5, 'YXZ');
+  // Rodando: la vista da vueltas (cada vez menos al frenar) y se tuerce.
+  const spin = s.tumble > 0 ? s.tumbleSpin : 0;
+  const tumbleRoll = s.tumble > 0 ? Math.sin(s.tumbleSpin * 0.7) * 0.9 : s.lying * 0.35;
+  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5 + spin, s.lookYaw + tremX + shX, roll + shX * 0.5 + tumbleRoll, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 }

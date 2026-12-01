@@ -103,6 +103,7 @@ function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void
 export class ArmRig {
   readonly root = new THREE.Group();
   readonly materials: THREE.MeshStandardMaterial[] = [];
+  private meshes: THREE.SkinnedMesh[] = [];
   private arms: Arm[] = [];
   private rest = new Map<THREE.Bone, THREE.Quaternion>();
 
@@ -127,8 +128,11 @@ export class ArmRig {
       const mesh = o as THREE.SkinnedMesh;
       if (mesh.isSkinnedMesh) {
         mesh.frustumCulled = false; // los huesos se mueven lejos de la caja original
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
+        // Apoyados, la sombra de las manos sale de estos mismos brazos (ver
+        // Hands.ownShadow), y también se oscurecen cuando quedan en sombra.
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.meshes.push(mesh);
         const mat = mesh.material as THREE.MeshStandardMaterial;
         mat.roughness = 0.8;
         mat.metalness = 0;
@@ -299,9 +303,23 @@ float bReach = pow(wWound, 1.6) * wHand * mix(0.12, 0.6, bWhere);
 float wWet = smoothstep(1.0 - bReach, 1.0 - bReach + 0.06, bn);
 float wDried = smoothstep(1.0 - bReach * 1.5, 1.0 - bReach * 1.5 + 0.12, bn) * (1.0 - wWet);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014), wDried * 0.7);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.006, 0.006), wWet);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.006, 0.006), wWet);
+// Muy destrozadas: la piel se levanta y se pela (borde pálido), abajo la
+// carne viva y, en lo peor (yemas, nudillos, palma), asoma el hueso.
+float gDeep = smoothstep(0.55, 1.0, wWound) * wHand;
+float gn2 = wNoise(q * 0.09 + 21.7) * 0.65 + wNoise(q * 0.35 + 4.2) * 0.35;
+float rawReach = gDeep * mix(0.25, 0.7, bWhere);
+float gRaw = smoothstep(1.0 - rawReach, 1.0 - rawReach + 0.05, gn2);
+float gPeel = smoothstep(1.0 - rawReach - 0.08, 1.0 - rawReach - 0.02, gn2) * (1.0 - gRaw);
+float boneReach = smoothstep(0.8, 1.0, wWound) * wHand * mix(0.06, 0.4, max(clamp(vRegion.y, 0.0, 1.0), vPalm * 0.5));
+float gBone = smoothstep(1.0 - boneReach, 1.0 - boneReach + 0.04, wNoise(q * 0.2 + 13.0)) * gRaw;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.66, 0.55), gPeel * 0.8);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.035, 0.045), gRaw);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.7), gBone);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
+roughnessFactor = mix(roughnessFactor, 0.3, wWet);
+roughnessFactor = mix(roughnessFactor, 0.22, gRaw * (1.0 - gBone));
+roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     };
     mat.customProgramCacheKey = () => 'arm-wear';
     mat.needsUpdate = true;
@@ -393,6 +411,11 @@ roughnessFactor = mix(roughnessFactor, 0.3, wWet);`);
     }
     g.setAttribute('aPalm', new THREE.BufferAttribute(palm, 1));
     g.setAttribute('aNail', new THREE.BufferAttribute(nail, 2));
+  }
+
+  /** Si estos brazos hacen sombra (si no, la hacen los del cuerpo). */
+  setCastShadow(on: boolean): void {
+    for (const m of this.meshes) m.castShadow = on;
   }
 
   setTint(r: number, g: number, b: number): void {

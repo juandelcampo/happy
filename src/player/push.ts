@@ -103,7 +103,7 @@ function contactTarget(s: PlayerState, ph: Physics): { x: number; z: number } {
 
 /** Puede agarrar la piedra desde donde está caminando. */
 export function canEngage(s: PlayerState, ph: Physics): boolean {
-  if (s.rockSpeed > 0.3) return false;
+  if (s.rockSpeed > 0.3 || s.tumble > 0 || s.lying > 0.3) return false;
   const t = ph.rock.translation();
   const dx = t.x - s.pos.x, dz = t.z - s.pos.z;
   const dist = Math.hypot(dx, dz);
@@ -128,7 +128,7 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
  * camino, mirándola.
  */
 export function canCatch(s: PlayerState, ph: Physics): boolean {
-  if (s.exhausted || s.rockSpeed < 0.3 || s.rockSpeed > P.catchSpeed) return false;
+  if (s.exhausted || s.tumble > 0 || s.lying > 0.3 || s.rockSpeed < 0.3 || s.rockSpeed > P.catchSpeed) return false;
   const t = ph.rock.translation();
   const v = ph.rock.linvel();
   const hv = Math.hypot(v.x, v.z);
@@ -231,9 +231,13 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   // A/D giran la mirada; el empuje la sigue.
   if (intent.strafe !== 0 && !s.freeLook) s.lookYaw = wrapAngle(s.lookYaw - intent.strafe * P.steerRate * dt);
 
-  // W empuja con las dos manos; clic izquierdo / derecho, con una sola.
-  const left = intent.push || !!intent.handL;
-  const right = intent.push || !!intent.handR;
+  // W empuja con las dos manos. Los clics la giran sobre su eje (para
+  // elegir con qué cara rueda): izquierdo hacia la izquierda, derecho a la
+  // derecha.
+  const left = intent.push;
+  const right = intent.push;
+  const able = !s.exhausted && !s.collapsed && s.kneel < 0.15;
+  s.twist = able ? (intent.handL ? 1 : 0) - (intent.handR ? 1 : 0) : 0;
   if ((left || right) && s.freeLook) s.freeLook = false;
   // De rodillas: tampoco, hasta haberse levantado.
   const wantsPush = (left || right) && !s.exhausted && !s.collapsed && s.kneel < 0.15;
@@ -272,7 +276,7 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   }
 
   // Cuánto se está haciendo de fuerza (para el cuerpo, la cámara y el sonido).
-  const strainNow = (s.forceL + s.forceR) / (2 * Math.max(1, handForceMax(s)));
+  const strainNow = (s.forceL + s.forceR + s.twistForce) / (2 * Math.max(1, handForceMax(s)));
   s.strain += (Math.min(1.5, strainNow) - s.strain) * (1 - Math.exp(-dt * 6));
   s.power += (s.powerNow - s.power) * (1 - Math.exp(-dt * 3));
   // Qué tan duro se trabaja: la fuerza (contra algo trabado no hay
@@ -474,7 +478,13 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
     const ahead = ex * hx + ez * hz;
     const away = Math.max(0, ahead + Math.max(0, ey)) / P.regripDrift;
     const lateral = Math.abs(ex * -hz + ez * hx) / (P.regripDrift * 1.3);
-    const facing = (0.1 - (n.x * -hx + n.z * -hz)) / 0.1 + 1; // > 1 si la cara ya no mira al jugador
+    // La cara donde apoya tiene que mirar al hombro: si la piedra la giró
+    // (hacia arriba o de costado) más de ~60°, la muñeca ya no da.
+    const sh = shoulder(s, side, hx, hz);
+    const tx = sh.x - a.x, ty = sh.y - a.y, tz = sh.z - a.z;
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    const faceDot = (n.x * tx + n.y * ty + n.z * tz) / tl;
+    const facing = (P.wristFace - faceDot) / 0.25 + 1; // > 1 con más de ~60°; > 2 con más de ~78°
     // Si la piedra retrocedió y se llevó el apoyo muy abajo (más de 15 cm
     // debajo de lo más bajo que se apoya una mano), hay que subirla.
     const low = (ph.rock.worldCom().y + P.handAboveCenter - a.y) / 0.15;
@@ -490,7 +500,9 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
       const worse = strain[i] >= strain[1 - i];
       // Y no se levanta una mano mientras la piedra viene hacia atrás.
       const settled = s.rockSpeedAlong > -0.25;
-      if (strain[i] > 1 && other.planted && settled && (worse || !(strain[1 - i] > 1))) {
+      // Salvo con la muñeca ya torcida del todo: esa mano se reacomoda igual.
+      const wristGone = strain[i] > 2;
+      if (strain[i] > 1 && other.planted && (settled || wristGone) && (worse || !(strain[1 - i] > 1))) {
         rockToWorld(ph, g.local, g.from);
         g.planted = false;
         g.move = 0;
@@ -603,6 +615,19 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       else s.forceR = F;
       s.powerNow += F * Math.max(0, vp);
     }
+  }
+
+  // Girarla sobre su eje: las dos manos hacen un par (una empuja, la otra
+  // tira). Tiene que vencer el roce con el suelo; no da más que cierta
+  // velocidad de giro, como un brazo.
+  s.twistForce = 0;
+  if (holding && s.twist !== 0 && (s.grips[0].planted || s.grips[1].planted)) {
+    const wy = w.y * s.twist; // a favor del giro pedido
+    const k = clamp(1 - wy / P.twistMaxSpeed, 0, 1.3);
+    const tau = P.twistTorque * (handForceMax(s) / P.handForce) * k * s.twist;
+    rock.applyTorqueImpulse({ x: 0, y: tau * dt, z: 0 }, true);
+    s.twistForce = Math.abs(tau) / P.twistLever;
+    s.powerNow += Math.abs(tau) * Math.max(0, wy);
   }
 
   // En pendiente, sin nadie sosteniéndola, la piedra quiere bajar:

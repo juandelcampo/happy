@@ -24,7 +24,11 @@ export const P = {
   handAboveCenter: -0.2, // m: las manos buscan apoyo al menos a esta altura respecto del centro de la piedra (negativo: debajo)
   pushAimAbove: 0.2, // m: apoyada debajo del centro, la mano empuja apuntando a esto por encima de él
   regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
+  wristFace: 0, // la cara donde apoya una mano tiene que mirar al hombro al menos esto (coseno: 0 = 90°; la muñeca visible tiene su propio tope)
   regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo
+  twistTorque: 7000, // N·m con que las manos giran la piedra sobre su eje (clics)
+  twistMaxSpeed: 0.9, // rad/s: más rápido, las manos ya no la acompañan
+  twistLever: 0.4, // m: media distancia entre manos (para el esfuerzo de girar)
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
@@ -91,6 +95,17 @@ export const P = {
   leashFree: 30, // m de distancia efectiva sin efectos
   leashLimit: 45, // m: fundido a blanco y regreso a la piedra
   leashRise: 2, // s para que la intensidad suba de 0 a 1 (baja al doble)
+
+  // Sin la piedra, en lo empinado (player/walk.ts).
+  walkMaxDeg: 32, // hasta acá se camina (subiendo, cada vez más lento)
+  slideDeg: 35, // desde acá, sin agarre, se resbala ladera abajo
+  slideFriction: 0.55, // roce al resbalar (mojado, menos)
+  tumbleSpeed: 5.5, // m/s resbalando a partir de los que se cae rodando
+  tumbleDeg: 48, // o cayendo por algo así de empinado
+  climbStep: 0.45, // m que sube cada vez que se levanta escalando
+  climbReach: 0.75, // m más arriba donde clava la mano
+  climbFatigue: 0.012, // cansancio por cada vez que se levanta
+  getUpSeconds: 2, // s para levantarse después de caer
 
   walkSpeed: 1.4,
   runSpeed: 3.5,

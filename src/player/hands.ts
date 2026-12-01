@@ -5,8 +5,18 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
+import { heightAt } from '../world/terrain.ts';
 import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
 import { type PlayerState, clamp, lerp, smoothstep } from './state.ts';
+
+/** Normal del terreno en un punto (para apoyar la mano escalando). */
+function groundNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+  const e = 0.3;
+  return out.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
+}
+
+/** Lo más que se aparta la palma de la dirección del brazo (rad). */
+const WRIST_MAX = (50 * Math.PI) / 180;
 
 /** Del centro de la palma a la punta de los dedos (m). */
 const FINGER_REACH = 0.09;
@@ -58,7 +68,15 @@ export class Hands {
   private tmpP = new THREE.Vector3();
   private tmpD = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
+  private qId = new THREE.Quaternion();
   private lowered = 0; // 0 a la vista, 1 abajo fuera de cuadro
+  /**
+   * Si la sombra de los brazos la hacen estos (apoyados en la piedra o en la
+   * ladera, donde caen justo bajo las manos) o los del cuerpo invisible
+   * (caminando: estos van bajados fuera de cuadro, en una pose que no es la
+   * del cuerpo, y su sombra saldría cortada).
+   */
+  ownShadow = false;
   private skin: THREE.MeshStandardMaterial;
   private tmpQ = new THREE.Quaternion();
   private tmpN = new THREE.Vector3();
@@ -116,8 +134,8 @@ export class Hands {
     forearm.position.set(side * 0.015, -0.11, 0.17);
     palm.add(forearm);
     for (const m of [palmMesh, forearm, thumb, ...fingers]) {
-      m.castShadow = false;
-      m.receiveShadow = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
@@ -228,7 +246,9 @@ export class Hands {
     this.dip = smoothstep(0, 1, looking) * 0.19;
     const targetOpen = s.phase === 'slipping' ? 1 : 0;
     this.open += (targetOpen - this.open) * (1 - Math.exp(-dt * (targetOpen ? 14 : 3)));
-    const targetLow = contact && !s.freeLook ? 0 : s.phase === 'slipping' ? 0.2 : 1;
+    // Escalando la ladera, las manos se ven agarradas al suelo.
+    const climbing = s.phase === 'walking' && (s.climb[0].planted || s.climb[1].planted);
+    const targetLow = (contact || climbing) && !s.freeLook ? 0 : s.phase === 'slipping' ? 0.2 : 1;
     this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? 2.5 : 4)));
 
     const tension = s.pushing ? 1 : 0.3;
@@ -264,7 +284,16 @@ export class Hands {
       // por el aire, separándose un poco, hasta donde se va a apoyar.
       h.touching = false;
       let placed = false;
-      if (contact && this.lowered < 0.5) {
+      const ch = s.climb[i];
+      if (climbing && ch.planted && this.lowered < 0.6) {
+        // Escalando: la mano va (por el aire) a su agarre en el suelo.
+        const e = smoothstep(0, 1, ch.move);
+        this.tmpW.set(ch.from.x, ch.from.y, ch.from.z).lerp(this.tmpD.set(ch.at.x, ch.at.y, ch.at.z), e);
+        groundNormal(ch.at.x, ch.at.z, this.tmpN);
+        this.tmpW.addScaledVector(this.tmpN, SKIN + Math.sin(Math.PI * e) * 0.12);
+        h.touching = ch.move >= 1;
+        placed = true;
+      } else if (contact && this.lowered < 0.5) {
         if (g.planted) {
           this.tmpW.set(g.local.x, g.local.y, g.local.z);
           rock.localToWorld(this.tmpW);
@@ -284,6 +313,15 @@ export class Hands {
         this.tmpP.x += sx;
         this.tmpP.y += sy;
         this.tmpN.applyQuaternion(this.tmpQ.copy(cam.quaternion).invert());
+        // La muñeca no se dobla más de lo que da: la palma se aparta como
+        // mucho WRIST_MAX de la dirección del brazo (de la mano al hombro),
+        // aunque la cara de la piedra esté más torcida.
+        this.tmpD.set(-this.tmpP.x * 0.5, -0.28 - this.tmpP.y, -this.tmpP.z).normalize();
+        const tilt = this.tmpN.angleTo(this.tmpD);
+        if (tilt > WRIST_MAX) {
+          this.tmpQ.setFromUnitVectors(this.tmpD, this.tmpN);
+          this.tmpN.copy(this.tmpD).applyQuaternion(this.qId.identity().slerp(this.tmpQ, WRIST_MAX / tilt));
+        }
         h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
         // Apoyada sigue a la piedra sin demora (si no, se metería en ella).
         if (h.touching) h.at.copy(this.tmpP);
@@ -376,5 +414,8 @@ export class Hands {
       this.rig.setWear(dirt, s.wound, P.skinPale, P.armDirtBase);
     }
     this.group.visible = this.lowered < 0.98 || (this.rig !== null && looking > 0.01);
+    this.ownShadow = this.group.visible && (contact || climbing) && this.lowered < 0.5 && looking < 0.01;
+    this.rig?.setCastShadow(this.ownShadow);
+    for (const h of this.hands) for (const c of h.palm.children) c.castShadow = this.ownShadow;
   }
 }
