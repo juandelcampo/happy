@@ -9,6 +9,7 @@
 const H = 72; // alto del lienzo (px CSS); la línea va al medio
 const ROCK = 24; // diámetro de la piedra
 const MAX_PARTS = 220;
+const PAD = 56; // margen a los lados donde la estela se desvanece (no se corta)
 
 interface Part {
   x: number;
@@ -64,8 +65,10 @@ export class BootMeteor {
       c.width = Math.round(w * dpr);
       c.height = Math.round(H * dpr);
     }
-    // La piedra entera dentro del lienzo, de punta a punta.
-    const x0 = ROCK, span = Math.max(1, w - 2 * ROCK);
+    // La piedra entera dentro del lienzo, de punta a punta, dejando a los
+    // lados un margen donde el humo y las brasas se disuelven.
+    const pad = Math.min(PAD, w * 0.12);
+    const x0 = pad + ROCK, span = Math.max(1, w - 2 * (pad + ROCK));
 
     // El avance: resorte apenas amortiguado, con tope de velocidad.
     const omega = 3, zeta = 0.85;
@@ -109,7 +112,7 @@ export class BootMeteor {
         p.size += 7 * dt;
       }
     }
-    this.parts = this.parts.filter((p) => p.age < p.life && p.x > -20);
+    this.parts = this.parts.filter((p) => p.age < p.life && p.x > -10);
 
     const g = this.ctx;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -198,6 +201,25 @@ export class BootMeteor {
       h.fillRect(0, 0, hs, hs);
       g.drawImage(hot, cx - ROCK / 2, cy - ROCK / 2, ROCK, ROCK);
     }
+
+    // Los bordes se esfuman: la estela se pierde en la noche, sin caja.
+    g.globalCompositeOperation = 'destination-in';
+    const fx = g.createLinearGradient(0, 0, w, 0);
+    const e = Math.min(0.45, (pad + ROCK * 0.5) / w);
+    fx.addColorStop(0, 'rgba(0,0,0,0)');
+    fx.addColorStop(e, 'rgba(0,0,0,1)');
+    fx.addColorStop(1 - e, 'rgba(0,0,0,1)');
+    fx.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fx;
+    g.fillRect(0, 0, w, H);
+    const fy = g.createLinearGradient(0, 0, 0, H);
+    fy.addColorStop(0, 'rgba(0,0,0,0)');
+    fy.addColorStop(0.25, 'rgba(0,0,0,1)');
+    fy.addColorStop(0.75, 'rgba(0,0,0,1)');
+    fy.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = fy;
+    g.fillRect(0, 0, w, H);
+    g.globalCompositeOperation = 'source-over';
   }
 
   dispose(): void {
