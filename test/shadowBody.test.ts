@@ -87,6 +87,10 @@ test('el shader combina la sombra del cuerpo con la del sol (si three cambia el 
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   assert.ok(chunk.includes('min( bodyShadow( directionalShadowMap[ 1 ]'), 'la luz 0 no se oscurece con la sombra del cuerpo');
   assert.equal(chunk.split('bodyShadow(').length - 1, 1, 'parche aplicado más de una vez');
+  // El borde usa la distancia real hasta lo que recibe (la piedra pegada al
+  // pecho no se ve borrosa como el suelo lejano).
+  assert.ok(THREE.ShaderChunk.shadowmap_pars_fragment.includes('depth + up * tanE'));
+  assert.ok(THREE.ShaderChunk.shadowmap_pars_fragment.includes('shadowCoord.z += shadowBias'), 'sin corrección, los brazos visibles se manchan solos');
 });
 
 test('el cuerpo solo está en su capa: ni se ve ni entra al mapa del sol', () => {
@@ -177,4 +181,61 @@ test('extremidades afinadas: el antebrazo es más delgado que el del maniquí', 
   const { sb } = setup(raw); // afina la malla del modelo que recibe
   const after = radius(sb.group);
   assert.ok(after < before * 0.85, `antebrazo ${(after * 100).toFixed(1)} cm vs maniquí ${(before * 100).toFixed(1)} cm`);
+});
+
+test('empujando, el brazo del cuerpo llega a la muñeca visible y la mano de la sombra es la que se ve', () => {
+  // Brazos de primera persona falsos, con nombres como los de su modelo.
+  const arms = new THREE.Group();
+  const bone = (name: string, x: number, y: number, z: number) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    arms.add(b);
+    return b;
+  };
+  const skin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1));
+  skin.castShadow = true;
+  arms.add(skin);
+  for (const [side, x] of [['l', -1], ['r', 1]] as const) {
+    bone(`upperarm_${side}_012`, x * 0.19, 1.25, -0.35);
+    bone(`hand_${side}_034`, x * 0.22, 1.2, -0.85);
+    bone(`middle_01_${side}_056`, x * 0.22, 1.25, -0.95);
+  }
+  arms.updateMatrixWorld(true);
+  const w = setup();
+  const s = standing();
+  s.phase = 'contact';
+  s.bodyYaw = 0;
+  for (let i = 0; i < 90; i++) {
+    w.cam.position.set(0, 1.45, -0.3);
+    w.cam.updateMatrixWorld();
+    w.sb.update(s, w.cam, w.rock, 1 / 60, arms);
+  }
+  w.sb.group.updateMatrixWorld(true);
+  const B = (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+  const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+  for (const side of ['l', 'r']) {
+    const fp = (n: string) => at(arms.children.find((c) => c.name.startsWith(`${n}_${side}_`))!);
+    const gap = at(B[`hand_${side}`]).distanceTo(fp('hand'));
+    assert.ok(gap < 0.02, `mano ${side}: la sombra no llega a la mano (${(gap * 100).toFixed(1)} cm)`);
+    assert.ok(B[`upperarm_${side}`].getWorldScale(new THREE.Vector3()).x > 0.5, `brazo ${side} oculto`);
+    assert.ok(B[`hand_${side}`].scale.x < 0.05, `la mano ${side} del maniquí sigue haciendo sombra`);
+  }
+  // Los brazos visibles: en el mapa del cuerpo (sin dejar de verse) y fuera
+  // del del sol (se aplastan solo para ese).
+  assert.ok(skin.layers.isEnabled(BODY_LAYER) && skin.layers.isEnabled(0));
+  const hook = (cam: THREE.Camera) => {
+    skin.modelViewMatrix.identity();
+    skin.onBeforeShadow(null as never, skin, w.cam, cam, skin.geometry, null as never, null as never);
+    return skin.modelViewMatrix.determinant();
+  };
+  assert.equal(hook(w.sun.shadow.camera), 0, 'la mano entra también al mapa del sol');
+  assert.notEqual(hook(w.sb.light.shadow.camera), 0, 'la mano no entra al mapa del cuerpo');
+  // Los hombros del cuerpo, donde nacen los brazos de primera persona (de costado).
+  const mid = at(B.upperarm_l).add(at(B.upperarm_r)).multiplyScalar(0.5);
+  assert.ok(Math.hypot(mid.x, mid.z + 0.35) < 0.05, `hombros a ${(Math.hypot(mid.x, mid.z + 0.35) * 100).toFixed(0)} cm de los brazos`);
+  // Soltando, la mano del maniquí vuelve.
+  s.phase = 'walking';
+  for (let i = 0; i < 60; i++) w.sb.update(s, w.cam, w.rock, 1 / 60, null);
+  assert.ok(B.hand_l.scale.x > 0.99);
 });

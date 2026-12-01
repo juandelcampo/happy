@@ -556,7 +556,7 @@ async function main(): Promise<void> {
     }
     if (!paused) hands.idle = input.active() ? 0 : hands.idle + sdt;
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
-    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow ? hands.group : null);
     inscriptions.update(camera);
     // La cinemática del final: la cámara deja al jugador y sigue a la piedra.
     const finale = ascent.finale;
