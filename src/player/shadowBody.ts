@@ -138,12 +138,29 @@ function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void
  * hacia `target` conservando hacia dónde se dobla la articulación en la pose
  * actual (la de la animación). `w` mezcla con la pose original.
  */
-function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number): void {
+function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number, stretch = 1): void {
   if (w <= 0.001) return;
   root.getWorldPosition(_a);
   joint.getWorldPosition(_b);
   end.getWorldPosition(_c);
-  const l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c);
+  let l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c);
+  // Si no llega, el brazo se alarga (hasta `stretch` veces) corriendo la
+  // articulación y la punta a lo largo de sus huesos: la mano que se ve puede
+  // estar más lejos del hombro del maniquí de lo que mide su brazo, y la
+  // sombra del brazo quedaba corta, separada de la de la mano.
+  if (stretch > 1) {
+    const want = _t.lerpVectors(_c, target, w).distanceTo(_a) / ((l1 + l2) * 0.999);
+    if (want > 1) {
+      const k = Math.min(want, stretch);
+      joint.position.multiplyScalar(k);
+      end.position.multiplyScalar(k);
+      root.updateMatrixWorld(true);
+      joint.getWorldPosition(_b);
+      end.getWorldPosition(_c);
+      l1 = _a.distanceTo(_b);
+      l2 = _b.distanceTo(_c);
+    }
+  }
   // Hacia dónde se dobla ahora: la articulación respecto de la línea raíz–punta.
   _u.subVectors(_c, _a).normalize();
   const pole = new THREE.Vector3().subVectors(_b, _a);
@@ -168,7 +185,7 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
  * proporciones naturales, con pelo y barba desprolijos, desgarbado y
  * cansado. Lo que más cambia la
  * sombra es la cabeza (el maniquí es calvo y liso); en el cuerpo, volúmenes
- * apenas más anchos que la malla para que hombros, espalda, glúteos y
+ * apenas más anchos que la malla para que hombros, espalda y
  * pantorrillas no sean tubos. Son elipsoides pegados a los huesos que solo
  * hacen sombra. Coordenadas del hueso, en metros del modelo (antes de
  * SCALE): Y a lo largo del hueso; en la cabeza y el tronco Y arriba, Z
@@ -176,13 +193,25 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
  * hacia atrás.
  */
 const VOLUMES: [bone: string, pos: [number, number, number], radii: [number, number, number], tilt?: number][] = [
-  // Trapecios: del cuello baja una pendiente continua hasta el hombro (sin
-  // ella el maniquí tiene hombros de percha). Tilt: giro sobre Z (rad).
-  ['spine_03', [0.1, 0.165, -0.035], [0.08, 0.034, 0.055], -0.37],
-  ['spine_03', [-0.1, 0.165, -0.035], [0.08, 0.034, 0.055], 0.37],
-  ['pelvis', [0, -0.04, -0.035], [0.13, 0.08, 0.07]], // glúteos: apenas (~3 cm fuera de la malla)
+  // (Cuello y hombros: ver NECK_SHOULDERS.)
   ['calf_l', [0, 0.12, 0.025], [0.045, 0.1, 0.05]], // gemelos
   ['calf_r', [0, 0.12, 0.025], [0.045, 0.1, 0.05]],
+];
+
+/**
+ * Cuello y hombros, para que del cuello a los brazos baje una sola curva,
+ * como en una persona (el maniquí tiene cuello de tubo, trapecios cortos y
+ * hombreras con esquina). En coordenadas del modelo en reposo (en T, metros
+ * antes de SCALE, X a la izquierda del personaje, Z adelante); `tilt` gira
+ * sobre Z (rad). Lo del lado izquierdo se espeja al derecho. Cada pieza va
+ * con el hueso que la mueve: el trapecio en dos, una con el tronco y otra
+ * con la clavícula, que sube al levantar los brazos (empujando).
+ */
+const NECK_SHOULDERS: [bone: string, pos: [number, number, number], radii: [number, number, number], tilt: number][] = [
+  ['neck_01', [0, 1.53, -0.025], [0.06, 0.075, 0.058], 0], // cuello, más ancho abajo
+  ['spine_03', [0.065, 1.53, -0.04], [0.095, 0.042, 0.06], -0.6], // trapecio: sube por el cuello...
+  ['clavicle_l', [0.15, 1.475, -0.045], [0.08, 0.04, 0.06], -0.32], // ...y baja hasta el hombro
+  ['upperarm_l', [0.215, 1.44, -0.05], [0.062, 0.06, 0.062], 0], // deltoide: redondo, sin esquina
 ];
 
 /**
@@ -198,6 +227,9 @@ const SLIM: Record<string, number> = {
   thigh_l: 0.93, thigh_r: 0.93,
   calf_l: 0.88, calf_r: 0.88,
 };
+
+/** Altura (m del modelo) de la zona de los glúteos, la línea de la espalda (z) y cuánto se conserva de lo que sale de ella. */
+const GLUTES = { y0: 0.8, y1: 1.06, fade: 0.06, back: -0.088, keep: 0.25 };
 
 function slimMesh(mesh: THREE.SkinnedMesh): void {
   const g = mesh.geometry;
@@ -222,6 +254,14 @@ function slimMesh(mesh: THREE.SkinnedMesh): void {
       acc.addScaledVector(b.applyMatrix4(fromBone[j]), w);
     }
     if (moved) pos.setXYZ(i, acc.x, acc.y, acc.z);
+    else acc.copy(v);
+    // Glúteos casi planos: el maniquí tiene cola de caricatura, que de perfil
+    // salía ~3,5 cm de la línea de la espalda. Lo que sobresale detrás de esa
+    // línea se aplasta hacia ella (en reposo, coordenadas del modelo).
+    const band = THREE.MathUtils.smoothstep(acc.y, GLUTES.y0, GLUTES.y0 + GLUTES.fade) * (1 - THREE.MathUtils.smoothstep(acc.y, GLUTES.y1 - GLUTES.fade, GLUTES.y1));
+    if (band > 0 && acc.z < GLUTES.back) {
+      pos.setXYZ(i, acc.x, acc.y, acc.z + (GLUTES.back - acc.z) * (1 - GLUTES.keep) * band);
+    }
   }
   pos.needsUpdate = true;
 }
@@ -241,6 +281,27 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
     bones[bone].add(m);
   };
   for (const [bone, p, r, tilt] of VOLUMES) add(bone, p, r, tilt);
+  {
+    let model: THREE.Object3D = bones.pelvis;
+    while (model.parent) model = model.parent;
+    model.updateWorldMatrix(false, true);
+    const zq = new THREE.Quaternion();
+    for (const [name, p, r, tilt] of NECK_SHOULDERS) {
+      for (const side of name.endsWith('_l') || p[0] !== 0 ? [1, -1] : [1]) {
+        const bone = bones[side < 0 ? name.replace(/_l$/, '_r') : name];
+        const m = new THREE.Mesh(ball, ghost);
+        m.position.copy(bone.worldToLocal(new THREE.Vector3(p[0] * side, p[1], p[2]).applyMatrix4(model.matrixWorld)));
+        zq.setFromAxisAngle(new THREE.Vector3(0, 0, 1), tilt * side);
+        m.quaternion.copy(bone.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(model.getWorldQuaternion(new THREE.Quaternion())).multiply(zq));
+        m.scale.set(r[0], r[1], r[2]);
+        m.castShadow = true;
+        m.receiveShadow = false;
+        m.frustumCulled = false;
+        m.layers.set(BODY_LAYER);
+        bone.add(m);
+      }
+    }
+  }
   // Pelo desprolijo: mechones de tamaños distintos sobre el cráneo (arriba,
   // costados, nuca; la cara libre), algunos parados o caídos hacia afuera,
   // más largos atrás y sobre las orejas. Repartidos en espiral, con un
@@ -328,7 +389,7 @@ uniform vec3 wristAt[2];
 uniform vec3 wristDir[2];
 bool inHand(int i) {
   vec3 d = vWorldHand - wristAt[i];
-  return dot(d, wristDir[i]) > -0.03 && dot(d, d) < 0.3 * 0.3;
+  return dot(d, wristDir[i]) > -0.02 && dot(d, d) < 0.3 * 0.3;
 }
 void main() {
   if (!inHand(0) && !inHand(1)) discard;`,
@@ -340,7 +401,7 @@ void main() {
 /** Escalando, cuánto se acuesta el cuerpo hacia la normal de la ladera (0..1). */
 const CLIMB_LEAN = 0.6;
 
-const FP_BONES = ['upperarm_l', 'upperarm_r', 'hand_l', 'hand_r', 'middle_01_l', 'middle_01_r'];
+const FP_BONES = ['upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'middle_01_l', 'middle_01_r'];
 
 type Clip = 'idle' | 'walk' | 'jog' | 'sprint' | 'push' | 'kneel';
 const CLIPS: Record<Clip, string> = {
@@ -666,8 +727,17 @@ export class ShadowBody {
       if (fp) {
         fp[`hand_${side}`].getWorldPosition(target);
         this.wrist.at[i].copy(target);
-        fp[`middle_01_${side}`].getWorldPosition(this.wrist.dir[i]).sub(target).normalize();
-        reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], target, this.grip);
+        // El corte, como en una articulación: por la bisectriz entre el
+        // antebrazo y la mano. Perpendicular a la mano, con la muñeca doblada
+        // (la palma contra la piedra) quedaba una cuña de antebrazo en la
+        // sombra, apuntando para otro lado que el brazo del cuerpo.
+        fp[`middle_01_${side}`].getWorldPosition(_m1).sub(target).normalize();
+        fp[`lowerarm_${side}`].getWorldPosition(_m2);
+        _m2.subVectors(target, _m2).normalize();
+        this.wrist.dir[i].addVectors(_m1, _m2);
+        if (this.wrist.dir[i].lengthSq() < 1e-6) this.wrist.dir[i].copy(_m1);
+        this.wrist.dir[i].normalize();
+        reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], target, this.grip, 1.4);
         fp[`middle_01_${side}`].getWorldPosition(_m1).sub(fp[`hand_${side}`].getWorldPosition(_m2));
         B[`middle_01_${side}`].getWorldPosition(_m3).sub(B[`hand_${side}`].getWorldPosition(_m4));
         if (_m1.lengthSq() > 1e-8 && _m3.lengthSq() > 1e-8) {
