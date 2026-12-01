@@ -548,6 +548,12 @@ function letGo(s: PlayerState): void {
   }
 }
 
+/** Lo de cada mano en un paso de física (applyRockForces; sin basura por paso). */
+const hand = [0, 1].map(() => ({
+  on: false, p: { x: 0, y: 0, z: 0 } as V3, e: { x: 0, y: 0, z: 0 } as V3,
+  F: 0, T: 0, vp: 0, vd: 0, lat: 0, c: 0, cap: 0,
+}));
+
 /**
  * Fuerzas sobre la piedra, en cada paso de física. Se usan impulsos
  * (fuerza × dt) para no acumular fuerzas entre pasos.
@@ -585,7 +591,6 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   let twistLoad = 0;
   if (holding && !s.anchored) {
     const fMax = handForceMax(s);
-    const p: V3 = { x: 0, y: 0, z: 0 };
     // Girarla sobre su eje: las manos hacen un par. La del lado hacia donde
     // tiene que ir la cara cercana empuja más, la otra tira hacia sí (o
     // sostiene menos). No hay torque inventado: la piedra gira porque las
@@ -593,10 +598,17 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
     // da su brazo a la velocidad que va ese punto (curva de Hill).
     const twisting = s.twist !== 0;
     const rgtX = -hz, rgtZ = hx; // derecha del empuje
+    // Primero lo de cada mano (dónde está, cuánto sostiene, cuánto le queda
+    // para girar); después el par, igual en las dos (si una da menos, la
+    // otra no puede más: si no, la piedra se iría adelante o atrás).
     for (let i = 0; i < 2; i++) {
+      const h = hand[i];
       const g = s.grips[i];
-      if (!g.planted) continue; // reacomodándose: esa mano no empuja
-      rockToWorld(ph, g.local, p);
+      h.on = g.planted; // reacomodándose: esa mano no empuja
+      h.F = h.T = h.cap = h.c = 0;
+      if (!h.on) continue;
+      rockToWorld(ph, g.local, h.p);
+      const p = h.p;
       // Hacia dónde empuja la mano: a lo largo de la pendiente; pero apoyada
       // por debajo del centro, hacia arriba y adelante, apuntando apenas por
       // encima de él (empujar paralelo desde abajo la haría girar para atrás).
@@ -614,12 +626,16 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
         ey /= el;
         ez /= el;
       }
+      h.e.x = ex;
+      h.e.y = ey;
+      h.e.z = ez;
       // Velocidad de la piedra en ese punto, en la dirección del empuje.
       const rx = p.x - com.x, ry = p.y - com.y, rz = p.z - com.z;
       const vpx = v.x + w.y * rz - w.z * ry;
       const vpy = v.y + w.z * rx - w.x * rz;
       const vpz = v.z + w.x * ry - w.y * rx;
       const vp = vpx * ex + vpy * ey + vpz * ez;
+      h.vp = vp;
       const pushes = i === 0 ? s.pushL : s.pushR;
       const pushMax = fMax * hill(vp);
       let F: number;
@@ -633,21 +649,47 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
         const need = (0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp))) / along;
         F = Math.min(need, pushMax);
       }
+      h.F = Math.max(0, F);
+      // El giro va a lo largo de la pendiente (no apuntando al centro, como
+      // el sostén por debajo de él: así no tendría brazo de palanca). De qué
+      // lado del eje está la mano: empujando ahí, el par sale (visto desde
+      // arriba) a favor del giro si c > 0; si c < 0, esa mano tira.
       if (twisting) {
-        // De qué lado del eje está la mano: empujando ahí, el par sale
-        // (visto desde arriba) a favor del giro si c > 0.
-        const lat = rx * rgtX + rz * rgtZ;
-        const c = Math.sign(s.twist) * Math.sign(lat) * smoothstep(0.02, 0.12, Math.abs(lat));
-        const share = P.twistShare * Math.abs(s.twist);
-        if (c > 0) F = Math.min(pushMax, F + share * pushMax * c);
-        else if (c < 0) F = Math.max(-P.twistPull * fMax * hill(-vp), F + share * fMax * hill(-vp) * c);
-        twistLoad += (F * lat) / (fMax * 0.5);
+        h.lat = rx * rgtX + rz * rgtZ;
+        h.c = Math.sign(s.twist) * Math.sign(h.lat) * smoothstep(0.02, 0.12, Math.abs(h.lat));
+        h.vd = vpx * dx + vpy * dy + vpz * dz;
+        // Lo que le queda al brazo después de sostener (empujando), o lo
+        // que da tirando hacia sí más lo que deja de sostener.
+        if (h.c > 0) h.cap = Math.max(0, fMax * hill(h.vd) - h.F);
+        else if (h.c < 0) h.cap = P.twistPull * fMax * hill(-h.vd) + h.F;
       }
-      if (F === 0) continue;
-      rock.applyImpulseAtPoint({ x: ex * F * dt, y: ey * F * dt, z: ez * F * dt }, p, true);
-      if (i === 0) s.forceL = Math.abs(F);
-      else s.forceR = Math.abs(F);
-      s.powerNow += Math.max(0, F * vp);
+    }
+    if (twisting) {
+      // La mano que tira (o afloja) manda: la que empuja no hace más que
+      // ella, para que la piedra no se vaya adelante. Pero si la que empuja
+      // ya está a fondo (W), la otra afloja igual: gira y avanza menos.
+      const want = P.twistShare * Math.abs(s.twist) * fMax;
+      const pull = hand.find((h) => h.on && h.c < 0);
+      const T = pull ? Math.min(want, pull.cap / -pull.c) : want;
+      for (const h of hand) if (h.on && h.c !== 0) h.T = Math.sign(h.c) * Math.min(T * Math.abs(h.c), h.cap);
+    }
+    for (let i = 0; i < 2; i++) {
+      const h = hand[i];
+      if (!h.on) continue;
+      const { F, T, p, e } = h;
+      if (T !== 0) {
+        rock.applyImpulseAtPoint({ x: dx * T * dt, y: dy * T * dt, z: dz * T * dt }, p, true);
+        s.powerNow += Math.max(0, T * h.vd);
+        twistLoad += (T * h.lat) / (fMax * 0.5);
+      }
+      if (F > 0) {
+        rock.applyImpulseAtPoint({ x: e.x * F * dt, y: e.y * F * dt, z: e.z * F * dt }, p, true);
+        s.powerNow += F * Math.max(0, h.vp);
+      }
+      // Lo que hace el brazo: sostener (o empujar) y girar, juntos.
+      const load = Math.hypot(e.x * F + dx * T, e.y * F + dy * T, e.z * F + dz * T);
+      if (i === 0) s.forceL = load;
+      else s.forceR = load;
     }
   }
   // Cuánto par hacen de verdad las manos (para el cuerpo y la vista).
