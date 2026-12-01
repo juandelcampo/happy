@@ -16,7 +16,7 @@ import { PHYSICS_DT, type Physics } from '../physics.ts';
 import { SURFACE_FOOTING, SURFACE_FRICTION, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt, terrain } from '../world/terrain.ts';
 import { ROCK_AXES } from '../world/rockShape.ts';
 import { weather } from '../world/weather.ts';
-import { type Grip, type Intent, type PlayerState, type EscapeCause, type SimEvent, clamp, lerp, wrapAngle } from './state.ts';
+import { type Grip, type Intent, type PlayerState, type EscapeCause, type SimEvent, clamp, lerp, smoothstep, wrapAngle } from './state.ts';
 
 const G = 9.81;
 const DEG = Math.PI / 180;
@@ -234,11 +234,14 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
 
   // W empuja con las dos manos. Los clics la giran sobre su eje (para
   // elegir con qué cara rueda): izquierdo hacia la izquierda, derecho a la
-  // derecha.
+  // derecha. Lo hacen las manos (ver applyRockForces), y los brazos no
+  // cargan de golpe: el giro crece (y se afloja) de a poco.
   const left = intent.push;
   const right = intent.push;
   const able = !s.exhausted && !s.collapsed && s.kneel < 0.15;
-  s.twist = able ? (intent.handL ? 1 : 0) - (intent.handR ? 1 : 0) : 0;
+  const twistWant = able ? (intent.handL ? 1 : 0) - (intent.handR ? 1 : 0) : 0;
+  s.twist += (twistWant - s.twist) * (1 - Math.exp(-dt / P.twistRise));
+  if (Math.abs(s.twist) < 0.01 && twistWant === 0) s.twist = 0;
   if ((left || right) && s.freeLook) s.freeLook = false;
   // De rodillas: tampoco, hasta haberse levantado.
   const wantsPush = (left || right) && !s.exhausted && !s.collapsed && s.kneel < 0.15;
@@ -277,7 +280,7 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   }
 
   // Cuánto se está haciendo de fuerza (para el cuerpo, la cámara y el sonido).
-  const strainNow = (s.forceL + s.forceR + s.twistForce) / (2 * Math.max(1, handForceMax(s)));
+  const strainNow = (s.forceL + s.forceR) / (2 * Math.max(1, handForceMax(s)));
   s.strain += (Math.min(1.5, strainNow) - s.strain) * (1 - Math.exp(-dt * 6));
   s.power += (s.powerNow - s.power) * (1 - Math.exp(-dt * 3));
   // Qué tan duro se trabaja: la fuerza (contra algo trabado no hay
@@ -289,7 +292,8 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
 
   // Sin empujar, las manos sostienen. Si queda trabada (una piedrita
   // cuesta abajo, o quieta en una pendiente que lo permite), descansan.
-  if (!s.pushing && !s.onLanding) {
+  // Girándola tampoco: las manos están trabajando.
+  if (!s.pushing && twistWant === 0 && !s.onLanding) {
     if (s.anchored) {
       s.anchored = s.rockSpeed < 0.1;
     } else if (s.holdT > 0.3 && s.rockSpeed < 0.04) {
@@ -578,9 +582,17 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
 
   s.forceL = s.forceR = 0;
   s.powerNow = 0;
+  let twistLoad = 0;
   if (holding && !s.anchored) {
     const fMax = handForceMax(s);
     const p: V3 = { x: 0, y: 0, z: 0 };
+    // Girarla sobre su eje: las manos hacen un par. La del lado hacia donde
+    // tiene que ir la cara cercana empuja más, la otra tira hacia sí (o
+    // sostiene menos). No hay torque inventado: la piedra gira porque las
+    // manos la empujan de un lado y la tiran del otro, y cada mano da lo que
+    // da su brazo a la velocidad que va ese punto (curva de Hill).
+    const twisting = s.twist !== 0;
+    const rgtX = -hz, rgtZ = hx; // derecha del empuje
     for (let i = 0; i < 2; i++) {
       const g = s.grips[i];
       if (!g.planted) continue; // reacomodándose: esa mano no empuja
@@ -609,37 +621,37 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       const vpz = v.z + w.x * ry - w.y * rx;
       const vp = vpx * ex + vpy * ey + vpz * ez;
       const pushes = i === 0 ? s.pushL : s.pushR;
+      const pushMax = fMax * hill(vp);
       let F: number;
       if (pushes) {
-        F = fMax * hill(vp);
+        F = pushMax;
       } else {
         // Sostener: lo justo para frenarla, hasta lo que dé el brazo. Si la
         // mano empuja inclinada, hace falta más para frenar a lo largo de la
         // pendiente.
         const along = Math.max(0.35, ex * dx + ey * dy + ez * dz);
         const need = (0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp))) / along;
-        F = Math.min(need, fMax * hill(vp));
+        F = Math.min(need, pushMax);
       }
-      if (F <= 0) continue;
+      if (twisting) {
+        // De qué lado del eje está la mano: empujando ahí, el par sale
+        // (visto desde arriba) a favor del giro si c > 0.
+        const lat = rx * rgtX + rz * rgtZ;
+        const c = Math.sign(s.twist) * Math.sign(lat) * smoothstep(0.02, 0.12, Math.abs(lat));
+        const share = P.twistShare * Math.abs(s.twist);
+        if (c > 0) F = Math.min(pushMax, F + share * pushMax * c);
+        else if (c < 0) F = Math.max(-P.twistPull * fMax * hill(-vp), F + share * fMax * hill(-vp) * c);
+        twistLoad += (F * lat) / (fMax * 0.5);
+      }
+      if (F === 0) continue;
       rock.applyImpulseAtPoint({ x: ex * F * dt, y: ey * F * dt, z: ez * F * dt }, p, true);
-      if (i === 0) s.forceL = F;
-      else s.forceR = F;
-      s.powerNow += F * Math.max(0, vp);
+      if (i === 0) s.forceL = Math.abs(F);
+      else s.forceR = Math.abs(F);
+      s.powerNow += Math.max(0, F * vp);
     }
   }
-
-  // Girarla sobre su eje: las dos manos hacen un par (una empuja, la otra
-  // tira). Tiene que vencer el roce con el suelo; no da más que cierta
-  // velocidad de giro, como un brazo.
-  s.twistForce = 0;
-  if (holding && s.twist !== 0 && (s.grips[0].planted || s.grips[1].planted)) {
-    const wy = w.y * s.twist; // a favor del giro pedido
-    const k = clamp(1 - wy / P.twistMaxSpeed, 0, 1.3);
-    const tau = P.twistTorque * (handForceMax(s) / P.handForce) * k * s.twist;
-    rock.applyTorqueImpulse({ x: 0, y: tau * dt, z: 0 }, true);
-    s.twistForce = Math.abs(tau) / P.twistLever;
-    s.powerNow += Math.abs(tau) * Math.max(0, wy);
-  }
+  // Cuánto par hacen de verdad las manos (para el cuerpo y la vista).
+  s.twistLoad = s.twist !== 0 ? clamp(twistLoad * Math.sign(s.twist), 0, 1) * Math.sign(s.twist) : 0;
 
   // En pendiente, sin nadie sosteniéndola, la piedra quiere bajar:
   // la "piedra desvergonzada" no se queda trabada en una cara plana.

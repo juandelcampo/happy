@@ -480,7 +480,8 @@ export class Hands {
       // lo justo (el resto lo hace la piedra, que se lleva las manos al
       // rodar). Empujando, algo doblado; con toda la fuerza y la piedra
       // trabada, el cuerpo se mete y los codos se doblan más.
-      const pushing = contact && s.pushing ? 1 : 0;
+      // Girándola (clics) los brazos también trabajan: el cuerpo se mete igual.
+      const pushing = contact ? Math.max(s.pushing ? 1 : 0, Math.abs(s.twistLoad)) : 0;
       const load = pushing * smoothstep(0.4, 1, s.strain) * (1 - clamp(s.rockSpeed / 0.25, 0, 1));
       // Y con cada paso, un empujón: el pie apoya, el cuerpo entra hacia la
       // piedra y los codos se doblan; la piedra rueda y se vuelven a

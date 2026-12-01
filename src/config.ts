@@ -26,9 +26,9 @@ export const P = {
   regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
   wristFace: 0, // la cara donde apoya una mano tiene que mirar al hombro al menos esto (coseno: 0 = 90°; la muñeca visible tiene su propio tope)
   regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo
-  twistTorque: 7000, // N·m con que las manos giran la piedra sobre su eje (clics)
-  twistMaxSpeed: 0.9, // rad/s: más rápido, las manos ya no la acompañan
-  twistLever: 0.4, // m: media distancia entre manos (para el esfuerzo de girar)
+  twistShare: 0.9, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
+  twistPull: 0.6, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
+  twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar

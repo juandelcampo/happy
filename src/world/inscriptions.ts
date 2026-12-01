@@ -61,12 +61,11 @@ function carvedTexture(draw: (ctx: CanvasRenderingContext2D, color: string, dx: 
   return t;
 }
 
-/**
- * La del comienzo. Lo que se lee abajo al mirarla: la frase del meme, en
- * inglés (así se reconoce el chiste). PENDIENTE: decidir la versión en
- * castellano.
- */
-const GREEK_SUBTITLE = 'Ah shit, here we go again. Worst place in the world. Rolling heights, boulder country.';
+/** La del comienzo. Lo que se lee abajo al mirarla: la frase del meme. */
+const GREEK_SUBTITLE = L(
+  'Ah, mierda. Acá vamos de nuevo. El peor lugar del mundo: la tierra de las piedras de Loma Rodante.',
+  'Ah shit, here we go again. Worst place in the world. Rolling heights, boulder country.',
+);
 
 const GREEK = ['ΕΣ ΚΟΡΑΚΑΣ · ΑΥΘΙΣ ΑΥ ΠΑΛΙΝ', 'ΚΑΚΙΣΤΟΣ ΤΩΝ ΤΟΠΩΝ', 'ΚΥΛΙΝΔΟΜΕΝΑ ΥΨΗ · ΧΩΡΑ ΛΑΩΝ'];
 

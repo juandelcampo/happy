@@ -115,8 +115,8 @@ export interface PlayerState {
   climbSway: number; // −1..1 suavizado: hacia qué mano carga el cuerpo (la única agarrada)
   prevHandL: boolean; // clics del cuadro anterior (para detectar el clic)
   prevHandR: boolean;
-  twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda
-  twistForce: number; // N que hacen las manos girándola (para el esfuerzo)
+  twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda (suavizado: los brazos cargan de a poco)
+  twistLoad: number; // −1..1: cuánto par hacen de verdad las manos (fracción de la fuerza máxima; para el cuerpo y la vista)
   strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
   power: number; // W que hacen las manos sobre la piedra (suavizado)
   powerNow: number; // ... en el último paso de física
@@ -191,7 +191,7 @@ export function createPlayerState(): PlayerState {
     prevHandL: false,
     prevHandR: false,
     twist: 0,
-    twistForce: 0,
+    twistLoad: 0,
     strain: 0,
     power: 0,
     powerNow: 0,

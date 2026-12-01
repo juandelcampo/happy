@@ -127,8 +127,13 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inContact = s.phase === 'contact' ? 1 : 0;
   const fMax = Math.max(1, P.handForce);
   const side = ((s.forceR - s.forceL) / fMax) * inContact;
-  const shift = side * 0.06;
-  const roll = -side * 0.025;
+  // Girándola, el torso rota con el esfuerzo: el hombro que empuja entra,
+  // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
+  // que empuja.
+  const torso = s.twistLoad * inContact;
+  const shift = side * 0.06 + torso * 0.05;
+  const roll = -side * 0.025 - torso * 0.02;
+  const torsoYaw = torso * 0.06;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
   // Cayendo o tirado, a ras del suelo (la posición rodando la pone `tumbleCam`).
@@ -174,7 +179,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + tremX + shX, roll + shX * 0.5 + climbRoll, 'YXZ');
+  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al
