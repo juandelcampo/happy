@@ -889,6 +889,7 @@ async function main(): Promise<void> {
     post.lens = settings.visionFx ? lens : 0;
     post.white = Math.max(leash.white, skyFire.white);
     post.black = ascent.black;
+    post.iris = finale ? finale.irisAt(renderer.domElement.width / Math.max(1, renderer.domElement.height)) : 9;
     const inSpace = !!finale && finale.inSpace;
     if (inSpace !== spaceShown) {
       spaceShown = inSpace;
@@ -898,6 +899,8 @@ async function main(): Promise<void> {
     else if (finale && inSpace) finale.render(post, renderer.domElement.width, renderer.domElement.height, paused ? 0 : sdt);
     else {
       post.render(world.scene, camera);
+      // El paso al espacio: la Luna aparece sobre la cima, dentro del círculo.
+      finale?.renderOverlay(renderer, renderer.domElement.width, renderer.domElement.height);
       framesDrawn++;
     }
     // Terminó el final: al título.

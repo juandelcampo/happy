@@ -19,16 +19,27 @@ import { glow as sunGlow, mulberry, stars } from './titleScene.ts';
 import { rockVariant } from './world/relics.ts';
 import { onRockModel } from './world/scene.ts';
 
-/** Antes del espacio: la cima se va a negro (s, desde que termina el HA). */
-const PRE = 1.8;
-/** Y el espacio se abre desde negro (s, desde el corte). */
-const OPEN_FROM = 0.3;
-const OPEN_TO = 3.2;
+/** El paso al espacio, como al final de las películas mudas: la cima se
+ *  cierra despacio en un círculo (s, desde que termina el HA) hasta el
+ *  tamaño de la Luna; en la segunda mitad del cierre la Luna va apareciendo
+ *  encima con un fundido (la cima se ve a través hasta que se va). Corte al
+ *  espacio (la misma imagen), se queda un momento así y se abre (s, desde
+ *  el corte). */
+const PRE = 6.8;
+/** Cuándo termina de cerrarse el círculo (s antes del corte). */
+const IRIS_END = 0.3;
+/** El fundido de la Luna: desde cuándo (s antes del corte). */
+const CROSS = 3.6;
+const IRIS_HOLD = 1.1;
+const IRIS_OPEN = 2.8;
+/** La Luna: radio y distancia (u). */
+const MOON_R = 80;
+const MOON_D = 1500;
 /** Cuándo pasa la piedra junto a la cámara, y a qué velocidad (u/s). */
 const PASS_T = 5.5;
 const PASS_V = 7;
 /** Cuándo llega a la atmósfera (s). */
-const ENTER_T = 40;
+const ENTER_T = 36;
 /** La Tierra: radio y la cáscara de la atmósfera (×radio). */
 const EARTH_R = 520;
 const ATM = 1.028;
@@ -256,6 +267,8 @@ export class Finale {
   private rnd = mulberry(77);
   private mp = new THREE.Vector3();
   private shake = 0;
+  private overlay = new THREE.Scene();
+  private moonOver: THREE.Mesh;
 
   constructor(p0: V3) {
     this.pos.set(p0.x, p0.y, p0.z);
@@ -312,15 +325,23 @@ export class Finale {
     // delante de ella, cerca.
     this.look0.set(-0.55, 0.16, -1).normalize();
     const moon = new THREE.Mesh(
-      new THREE.SphereGeometry(80, 64, 48),
+      new THREE.SphereGeometry(MOON_R, 64, 48),
       new THREE.MeshStandardMaterial({
         map: new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/moon_lroc_1k.jpg`, (tx) => (tx.colorSpace = THREE.SRGBColorSpace)),
         roughness: 1,
       }),
     );
-    moon.position.copy(this.look0).multiplyScalar(1500);
+    moon.position.copy(this.look0).multiplyScalar(MOON_D);
     moon.rotation.y = 2.4;
     s.add(moon);
+    // La misma Luna para el fundido encima de la cima (antes del corte).
+    const mm = (moon.material as THREE.MeshStandardMaterial).clone();
+    mm.transparent = true;
+    mm.depthWrite = false;
+    this.moonOver = new THREE.Mesh(moon.geometry, mm);
+    this.moonOver.position.copy(moon.position);
+    this.moonOver.rotation.copy(moon.rotation);
+    this.overlay.add(this.moonOver, key.clone(), fill.clone(), new THREE.HemisphereLight(0x1a2030, 0x0a0605, 0.2));
     this.passP.copy(this.look0).multiplyScalar(7.5).add(new THREE.Vector3(0.3, -0.25, 0));
     this.dir.subVectors(aim, this.passP).normalize();
     // Dónde entra a la atmósfera (rayo contra la esfera).
@@ -351,6 +372,8 @@ export class Finale {
       this.rock = new THREE.Mesh(rockVariant(stage.rock.geometry, 4242, 0.8), mat);
       // Más grande que la nuestra: que se lea al pasar y al alejarse.
       this.rock.scale.setScalar(1.5);
+      // (Transparente desde el principio: se desvanece al consumirse.)
+      mat.transparent = true;
       s.add(this.rock);
     }
     this.at(0, this.prevP);
@@ -419,8 +442,10 @@ export class Finale {
   update(dt: number): void {
     this.t += dt;
     const t = this.t;
-    this.black = t < 0 ? THREE.MathUtils.smoothstep(t, -PRE, -0.2) : 1 - THREE.MathUtils.smoothstep(t, OPEN_FROM, OPEN_TO);
     this.earthUni.uTime.value = t;
+    // Dentro del iris: la cima se oscurece, corte, y la Luna aparece de a poco.
+    // Mientras la Luna aparece, la cima se va a negro (al mismo ritmo).
+    this.black = t < 0 ? THREE.MathUtils.smoothstep(t, -CROSS, -0.15) : 0;
     const p = this.at(t, this.mp);
     if (this.rock) {
       this.rock.position.copy(p);
@@ -442,7 +467,12 @@ export class Finale {
     sm.opacity = Math.min(1, far * 0.95 + k * 1.2) * fade;
     // Consumida: no queda nada (ni la piedra, ni el punto de luz).
     this.spark.visible = fade > 0.002;
-    if (this.rock) this.rock.visible = fade > 0.002;
+    if (this.rock) {
+      // La piedra se va con el fuego, no de golpe.
+      const rm = this.rock.material as THREE.MeshStandardMaterial;
+      rm.opacity = fade;
+      this.rock.visible = fade > 0.002;
+    }
     sm.color.setRGB(1, 1 - 0.35 * k, 1 - 0.65 * k);
     // La estela (en el aire).
     if (k > 0.01 && dt > 0 && t > 0) {
@@ -479,13 +509,61 @@ export class Finale {
   /** La cámara del mundo no se toca (no se ve). */
   camera(_cam: THREE.PerspectiveCamera, _dt: number): void {}
 
+  /** Se acerca despacio a la Luna; cuando pasa la piedra, se abre para seguirla. */
+  private fovAt(t: number): number {
+    return 34 - 9 * THREE.MathUtils.smootherstep(t, 0, PASS_T - 0.3) * (1 - THREE.MathUtils.smootherstep(t, PASS_T - 0.6, PASS_T + 2.5));
+  }
+
+  /** El radio de la Luna en pantalla (en altos de pantalla), a los `t` s. */
+  private moonOnScreen(t: number): number {
+    return Math.tan(Math.asin(MOON_R / MOON_D)) / (2 * Math.tan(THREE.MathUtils.degToRad(this.fovAt(t)) / 2));
+  }
+
+  /** El iris para el posprocesado (radio en altos de pantalla; grande = sin iris). */
+  irisAt(aspect: number): number {
+    const t = this.t;
+    const full = Math.hypot(aspect, 1) / 2 + 0.01;
+    // (Se achica y se agranda parejo a la vista: en escala logarítmica.)
+    const between = (a: number, b: number, u: number) => a * Math.pow(b / a, u);
+    // (Parejo, sin apurarse en el medio: al ritmo del fundido de la Luna.)
+    if (t < 0) return between(full, this.moonOnScreen(0) * 1.02, THREE.MathUtils.smoothstep(t, -PRE, -IRIS_END));
+    const moon = this.moonOnScreen(t) * 1.02;
+    if (t < IRIS_HOLD) return moon;
+    if (t < IRIS_HOLD + IRIS_OPEN) return between(moon, full, THREE.MathUtils.smootherstep(t, IRIS_HOLD, IRIS_HOLD + IRIS_OPEN));
+    return 9;
+  }
+
+  /** Antes del corte, la Luna sobre la cima (con su fundido). Después del mundo. */
+  renderOverlay(renderer: THREE.WebGLRenderer, w: number, h: number): void {
+    const t = this.t;
+    if (t >= 0 || t < -CROSS) return;
+    const a = THREE.MathUtils.smoothstep(t, -CROSS, -0.15);
+    (this.moonOver.material as THREE.MeshStandardMaterial).opacity = a;
+    const cam = this.cam;
+    cam.aspect = w / Math.max(1, h);
+    // La Luna es el círculo: del mismo tamaño, y se achica con él (se la
+    // mira más o menos de cerca); al cerrarse, queda como en la toma.
+    const r = this.irisAt(cam.aspect) / 1.02;
+    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(Math.asin(MOON_R / MOON_D)) / (2 * r)));
+    cam.updateProjectionMatrix();
+    cam.position.set(0, 0, 0);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(this.look0.clone().multiplyScalar(100));
+    cam.updateMatrixWorld();
+    const auto = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(null);
+    renderer.clearDepth();
+    renderer.render(this.overlay, cam);
+    renderer.autoClear = auto;
+  }
+
   /** Dibuja la toma. */
   render(post: Post, w: number, h: number, dt: number): void {
     const cam = this.cam;
     cam.aspect = w / Math.max(1, h);
     // Se acerca despacio a la Luna; cuando pasa la piedra, se abre para seguirla.
-    const tt = this.t;
-    cam.fov = 34 - 9 * THREE.MathUtils.smootherstep(tt, 0, PASS_T - 0.3) * (1 - THREE.MathUtils.smootherstep(tt, PASS_T - 0.6, PASS_T + 2.5));
+    cam.fov = this.fovAt(this.t);
     cam.updateProjectionMatrix();
     const t = this.t;
     const p = this.at(t, this.mp);

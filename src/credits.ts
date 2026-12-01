@@ -38,11 +38,11 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 
 /** Las áreas: qué líneas (de LINES), con qué título, y cuándo (s desde que arranca el tema). */
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
-  { head: null, from: 0, to: 2, at: 8, until: 14.5 },
-  { head: L('música', 'music'), from: 2, to: 6, at: 15.5, until: 22.5 },
-  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 14, at: 23.5, until: 31 },
-  { head: L('sonido', 'sound'), from: 14, to: 21, at: 32, until: 39 },
-  { head: null, from: 21, to: 22, at: 40, until: 46.5 },
+  { head: null, from: 0, to: 2, at: 11.5, until: 17 },
+  { head: L('música', 'music'), from: 2, to: 6, at: 18, until: 24 },
+  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 14, at: 25, until: 32 },
+  { head: L('sonido', 'sound'), from: 14, to: 21, at: 33, until: 40 },
+  { head: null, from: 21, to: 22, at: 41, until: 46.5 },
 ];
 
 export class Credits {

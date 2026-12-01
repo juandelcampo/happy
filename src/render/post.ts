@@ -31,6 +31,7 @@ uniform float faint;
 uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
 uniform float time;
 uniform float aspect;
+uniform float iris;   // radio del círculo (en altos de pantalla); afuera, negro
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -98,6 +99,9 @@ void main() {
   #include <colorspace_fragment>
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
   gl_FragColor.rgb *= 1.0 - black;
+  // El iris (como al final de las películas mudas): negro fuera del círculo.
+  float id = length((vUv - 0.5) * vec2(aspect, 1.0));
+  gl_FragColor.rgb *= 1.0 - smoothstep(iris - 0.0015, iris + 0.0015, id);
 }`;
 
 export class Post {
@@ -105,6 +109,8 @@ export class Post {
   vignette = 0;
   white = 0;
   black = 0;
+  /** Radio del iris en altos de pantalla (grande = sin iris). */
+  iris = 9;
   /** 0..1: la vista se nubla (cansancio). */
   faint = 0;
   /** 0..1: gotas de lluvia sobre la vista. */
@@ -134,6 +140,7 @@ export class Post {
         vignette: { value: 0 },
         white: { value: 0 },
         black: { value: 0 },
+        iris: { value: 9 },
         useMask: { value: 0 },
         faint: { value: 0 },
         lens: { value: 0 },
@@ -189,6 +196,7 @@ export class Post {
     u.vignette.value = this.vignette;
     u.white.value = this.white;
     u.black.value = this.black;
+    u.iris.value = this.iris;
     u.useMask.value = useMask ? 1 : 0;
     u.faint.value = this.faint;
     u.lens.value = this.lens;
