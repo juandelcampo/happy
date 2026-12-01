@@ -17,7 +17,9 @@ rellano, pendiente suave (8°), rellano, pedregal (14°), rellano,
 pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
 **Controles:** mantener W empuja con las dos manos · clic izquierdo o
-derecho empuja con esa mano sola (la piedra gira hacia el otro lado) ·
+derecho la gira sobre su eje (para elegir con qué cara rueda) ·
+sin la piedra, en lo muy empinado se resbala (y se cae rodando si va
+rápido); clic izquierdo y derecho alternados escalan, una mano a la vez ·
 el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
 sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
@@ -46,8 +48,10 @@ Por URL, sin pasar por el selector (se combinan):
 - `?cansancio=0.8` · `?manos=limpias|media|destrozadas`
 - `?hora=0.7` · `?sincansancio` · `?sincorrea`
 - `?intro`: con la presentación completa, como el público
+- `?creditos`: en la cima, y con el primer clic arranca la cinemática del
+  final (en la consola, `__happy.credits()` hace lo mismo)
 
-`nuevo`, `tramo`, `cima`, `cansancio` y `manos` se usan una vez: la URL
+`nuevo`, `tramo`, `cima`, `creditos`, `cansancio` y `manos` se usan una vez: la URL
 queda en `?seguir`, para que la próxima recarga retome lo jugado.
 
 ## Tests
@@ -80,10 +84,15 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `node tools/catch-leash.ts`: atajar la piedra y la correa.
 - `node tools/browser-check.mjs <url> <carpeta>`: prueba en Chrome sin
   pantalla, con capturas (necesita el servidor de desarrollo andando).
+- `node tools/finale-check.ts [semillas]`: la caída del final sin navegador:
+  cuánto se estira, saltos, si llega al comienzo, si atraviesa el suelo.
+- `node tools/finale-shots.mjs <url> <carpeta>`: capturas de la cinemática del
+  final en Chrome sin pantalla (lento: varios minutos).
 
 ## Arquitectura
 
 - `src/world/course.ts`: perfil, alturas y superficies (sin dependencias).
+- `src/world/inscriptions.ts`: lo que dejaron otros que subieron antes, grabado en piedras, con su traducción como subtítulo al mirarlo de cerca. Al comienzo, en griego; sobre las nubes, un grafiti rúnico real de Maeshowe (Orcadas, ~1153; el texto en runas es aproximado: verificarlo con M. P. Barnes, *The Runic Inscriptions of Maeshowe*, 1994); junto al cartel, un grafiti de hoy (provisorio, texto por decidir).
 - `src/player/shadowBody.ts`: la sombra del personaje: un maniquí animado e invisible (lo prepara `node tools/character-model.mjs` desde `assets-src/character/`), con los brazos en los puntos de agarre y los pies sobre el terreno.
 - `src/world/rockShape.ts` y `src/world/rockModel.ts`: forma de la piedra. El casco de la física sale del modelo (`public/models/rock.glb`) y lo genera `node tools/rock-model.mjs`; la malla visible la carga `scene.ts`.
 - `src/physics.ts`: Rapier: heightfield, frenos y la piedra.
@@ -91,6 +100,10 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `src/player/body.ts`: cansancio y cámara.
 - `src/player/walk.ts`: caminar sin la piedra.
 - `src/player/leash.ts`: la correa (no alejarse de la piedra).
+- `src/finale.ts`: la cinemática del final: la caída de la cima al comienzo,
+  calculada de antemano (saltos balísticos, rodadas, golpes contra peñascos
+  y lajas) y estirada en el tiempo para durar lo que el tema; y la cámara
+  que la sigue. `src/credits.ts`: los créditos que suben y la música.
 - `src/render/post.ts`: posprocesado (desaturación salvo la piedra, viñeta, fundido).
 - `src/player/hands.ts`: dónde apoya cada mano (un rayo por mano contra la piedra).
 - `src/player/armRig.ts`: brazos con esqueleto: codo por cinemática inversa, palma contra la piedra, dedos.
@@ -116,6 +129,10 @@ Los brazos que se ven están en esos mismos puntos.
 
 ## Créditos
 
+- Música de los créditos: ["Master of the Universe"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/01_-_Master_of_The_Universe/)
+  de MC Cullah (disco *Be Fear Not Love*), en Free Music Archive, licencia
+  [CC BY-NC-ND 3.0 US](http://creativecommons.org/licenses/by-nc-nd/3.0/us/)
+  (`public/audio/credits_song_Masteroftheuniverse_cullah.ogg`, sin modificar).
 - Brazos: ["Rigged Arms"](https://sketchfab.com/3d-models/rigged-arms-76f4c7ae0b3e4cf9a57613ab991fad06)
   de mrgyarmati, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Se usa el esqueleto original; la pose se calcula en `src/player/armRig.ts`.

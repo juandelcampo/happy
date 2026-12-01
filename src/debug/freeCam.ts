@@ -26,6 +26,15 @@ export class FreeCam {
     this.pitch = this.euler.x;
   }
 
+  /** Para las pruebas: prende la cámara libre en `pos` mirando a `target`. */
+  place(pos: THREE.Vector3, target: THREE.Vector3): void {
+    this.on = true;
+    this.pos.copy(pos);
+    const d = this.v.subVectors(target, pos);
+    this.yaw = Math.atan2(-d.x, -d.z);
+    this.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  }
+
   /** Después de ubicar la cámara del jugador: la pisa. dt real, sin escala. */
   update(camera: THREE.Camera, input: Input, dt: number): void {
     if (!this.on) return;

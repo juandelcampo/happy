@@ -2,16 +2,25 @@
 // piedra que vuelve si cae donde no se puede llegar, y el final.
 //
 // climb → summit (la piedra queda quieta junto al cartel) → sign (HAPPY → HA)
-// → finalRoll (la piedra cae sola; la correa se apaga para siempre)
-// → silence (unos 10 s) → end (fundido a negro).
+// → credits (la piedra se desequilibra y cae hasta el comienzo, con música y
+// créditos; la correa se apaga para siempre; ver finale.ts) → end (fundido a
+// negro con el final del tema).
 
+import * as THREE from 'three';
+import { SONG_SECONDS } from './credits.ts';
+import { Finale, FinalePlanner } from './finale.ts';
 import type { LeashState } from './player/leash.ts';
-import { type Physics, placeRock, useBareTerrain } from './physics.ts';
+import { type Physics, placeRock } from './physics.ts';
 import type { PlayerState } from './player/state.ts';
 import { heightAt, terrain } from './world/terrain.ts';
 import type { Sign } from './world/sign.ts';
 
-export type AscentPhase = 'climb' | 'summit' | 'sign' | 'finalRoll' | 'silence' | 'end';
+export type AscentPhase = 'climb' | 'summit' | 'sign' | 'credits' | 'end';
+
+/** Segundos del fundido a negro, que termina con el tema. */
+const FADE_SECONDS = 4;
+/** La hora más temprana de la caída: la llegada al comienzo, de mañana. */
+const FINALE_MORNING = 0.12;
 
 export class Ascent {
   phase: AscentPhase = 'climb';
@@ -22,7 +31,10 @@ export class Ascent {
   black = 0;
   private stillT = 0;
   private baseY: number;
-  private rollDir = { x: 1, z: 0 };
+  /** La caída final, mientras dura (y quieta en el comienzo, después). */
+  finale: Finale | null = null;
+  private planner = new FinalePlanner();
+  private q = new THREE.Quaternion();
   /** Forzar la hora desde el panel (-1 = automática). */
   forcedTime = -1;
 
@@ -38,14 +50,27 @@ export class Ascent {
 
   /** ¿Sin ningún control (salvo mirar)? */
   get inputLocked(): boolean {
-    return this.phase === 'summit' || this.phase === 'sign' || this.phase === 'end';
+    return this.phase !== 'climb';
+  }
+
+  /** ¿Se está viendo la cinemática del final? */
+  get cinematic(): boolean {
+    return this.finale !== null;
   }
 
   timeOfDay(): number {
     if (this.forcedTime >= 0) return this.forcedTime;
     const T = terrain();
     if (T.fixedTime !== null) return T.fixedTime;
-    const p = T.progressAt(this.maxHeight);
+    // Cayendo, el día se deshace con la altura de la piedra: llega al
+    // comienzo de mañana, con luz para verla quedarse quieta.
+    if (this.finale) return Math.max(FINALE_MORNING, this.tauAt(T.progressAt(this.finale.pos.y - 0.8 - this.baseY), 0));
+    return this.tauAt(T.progressAt(this.maxHeight), this.drift);
+  }
+
+  /** La hora según el avance (0..1), por las claves del terreno. */
+  private tauAt(p: number, drift: number): number {
+    const T = terrain();
     const keys = T.timeKeys ?? [[0, 0], [1, 1]];
     let tau = keys[keys.length - 1][1];
     for (let i = 1; i < keys.length; i++) {
@@ -55,7 +80,7 @@ export class Ascent {
         break;
       }
     }
-    return Math.min(1, tau + this.drift);
+    return Math.min(1, tau + drift);
   }
 
   update(dt: number, s: PlayerState, ph: Physics, leash: LeashState, sign: Sign | null): void {
@@ -92,17 +117,14 @@ export class Ascent {
       const sm = T.summit;
       if (sm && Math.hypot(r.x - sm.x, r.z - sm.z) < sm.r - 5 && s.rockSpeed < 0.6 && s.phase === 'contact') {
         this.go('summit');
-        // Hacia dónde caerá: perpendicular a la llegada, para seguirla con la mirada.
-        const ax = r.x - sm.x, az = r.z - sm.z, al = Math.hypot(ax, az) || 1;
-        this.rollDir = { x: -az / al, z: ax / al };
       }
       return;
     }
 
     if (this.phase === 'summit') {
-      // La piedra queda quieta junto al cartel.
-      const v = ph.rock.linvel();
-      ph.rock.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
+      // La piedra queda quieta junto al cartel (se frena de a poco, también
+      // el giro: frenarla de golpe cada cuadro la hacía saltar).
+      settle(ph, dt);
       s.pushing = false;
       if (this.phaseT > 2) {
         sign?.ignite();
@@ -114,46 +136,49 @@ export class Ascent {
     if (this.phase === 'sign') {
       const v = ph.rock.linvel();
       ph.rock.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
-      if (!sign || sign.done) {
-        // La caída final: sin que el jugador haga nada.
-        this.go('finalRoll');
-        leash.enabled = false;
-        s.phase = 'walking';
-        s.pushing = false;
-        useBareTerrain(ph, true);
-        const m = ph.rock.mass();
-        ph.rock.applyImpulse({ x: this.rollDir.x * m * 1.6, y: m * 0.6, z: this.rollDir.z * m * 1.6 }, true);
-        ph.rock.applyTorqueImpulse({ x: this.rollDir.z * m * 1.2, y: 0, z: -this.rollDir.x * m * 1.2 }, true);
-      }
+      // Mientras el cartel chisporrotea, se van calculando caídas posibles.
+      const q = ph.rock.rotation();
+      this.planner.step(r, this.q.set(q.x, q.y, q.z, q.w));
+      if (!sign || sign.done) this.startCredits(ph, leash, s);
       return;
     }
 
-    if (this.phase === 'finalRoll') {
-      // Que no se frene en la ladera: siempre un poco hacia abajo, hasta perderse.
-      const sm = T.summit!;
-      const d = Math.hypot(r.x - sm.x, r.z - sm.z);
-      const v = ph.rock.linvel();
-      if (Math.hypot(v.x, v.z) < 3) {
-        const m = ph.rock.mass();
-        const ox = (r.x - sm.x) / (d || 1), oz = (r.z - sm.z) / (d || 1);
-        ph.rock.applyImpulse({ x: ox * m * 0.08, y: 0, z: oz * m * 0.08 }, true);
-      }
-      if (d > 260 || this.phaseT > 40) this.go('silence');
-      return;
+    if (this.phase === 'credits' || this.phase === 'end') {
+      // La piedra la mueve la cinemática, no la física.
+      const f = this.finale!;
+      f.update(dt);
+      ph.rock.setTranslation(f.pos, false);
+      ph.rock.setRotation(f.quat, false);
+      ph.rock.setLinvel(f.vel, false);
+      ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      if (this.phase === 'credits' && f.t > SONG_SECONDS - FADE_SECONDS) this.go('end');
+      if (this.phase === 'end') this.black = Math.min(1, this.phaseT / FADE_SECONDS);
     }
+  }
 
-    if (this.phase === 'silence') {
-      if (this.phaseT > 10) this.go('end');
-      return;
-    }
-
-    if (this.phase === 'end') {
-      this.black = Math.min(1, this.phaseT / 4);
-    }
+  /** La caída final: sin que el jugador haga nada. */
+  startCredits(ph: Physics, leash: LeashState, s: PlayerState): void {
+    leash.enabled = false;
+    s.phase = 'walking';
+    s.pushing = false;
+    const r = ph.rock.translation(), q = ph.rock.rotation();
+    const p0 = { x: r.x, y: r.y, z: r.z };
+    this.q.set(q.x, q.y, q.z, q.w);
+    this.finale = new Finale(p0, this.q, this.planner.best(p0, this.q));
+    this.go('credits');
   }
 
   private go(p: AscentPhase): void {
     this.phase = p;
     this.phaseT = 0;
   }
+}
+
+/** Frena la piedra de a poco (desplazamiento y giro), sin pisar la caída. */
+function settle(ph: Physics, dt: number): void {
+  const k = Math.exp(-dt * 3);
+  const v = ph.rock.linvel();
+  ph.rock.setLinvel({ x: v.x * k, y: Math.min(v.y, v.y * k), z: v.z * k }, true);
+  const w = ph.rock.angvel();
+  ph.rock.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true);
 }

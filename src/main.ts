@@ -23,6 +23,7 @@ import {
 import { FreeCam } from './debug/freeCam.ts';
 import { DebugPanel } from './debug/panel.ts';
 import { Input } from './input.ts';
+import { Credits } from './credits.ts';
 import { Screens } from './intro.ts';
 import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
@@ -31,6 +32,7 @@ import { ShadowBody } from './player/shadowBody.ts';
 import { WeatherAudio } from './audio/weatherAudio.ts';
 import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
+import { Inscriptions } from './world/inscriptions.ts';
 import { updateWear } from './player/wear.ts';
 import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
   const canvas = document.createElement('canvas');
   root.appendChild(canvas);
   const screens = new Screens(root);
+  const credits = new Credits(root);
 
   const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   if (touchOnly) {
@@ -77,6 +80,10 @@ async function main(): Promise<void> {
   await initRapier();
   const ph: Physics = createPhysics();
   const world = buildWorld();
+  // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
+  const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
+  world.scene.add(inscriptions.group);
+  inscriptions.addColliders(ph);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
   renderer.setPixelRatio(1);
@@ -123,6 +130,7 @@ async function main(): Promise<void> {
     if (dev.noLeash) leash.enabled = false;
     if (freshAscent) {
       ascent = new Ascent();
+      credits.stop();
       resetWeather();
     }
     updateDerived(s, ph);
@@ -158,6 +166,14 @@ async function main(): Promise<void> {
       }
     : null;
 
+  // Desarrollo: la cinemática del final, sin subir (?creditos o __happy.credits()).
+  const jumpToCredits = toSummit
+    ? () => {
+        toSummit();
+        ascent.startCredits(ph, leash, s);
+      }
+    : null;
+
   // Desarrollo: arrancar donde hace falta probar.
   const restore = (snap: Snapshot) => {
     const back = restoreSnapshot(snap, ph, ascent);
@@ -178,7 +194,7 @@ async function main(): Promise<void> {
     }
   };
   if (dev.landing !== null) goTo({ kind: 'landing', i: dev.landing });
-  else if (dev.summit) goTo({ kind: 'summit' });
+  else if (dev.summit || dev.credits) goTo({ kind: 'summit' });
   else if (dev.resume) goTo({ kind: 'resume' });
   if (!dev.menu) applyTweaks(dev, s, ascent);
   if (import.meta.env.DEV) {
@@ -245,6 +261,7 @@ async function main(): Promise<void> {
     screens.showPause(p, () => input.requestLock());
     audio?.setPaused(p);
     weatherAudio?.setPaused(p);
+    credits.setPaused(p);
   };
   input.onLockChange = (locked) => {
     if (!started) return;
@@ -258,9 +275,14 @@ async function main(): Promise<void> {
     weatherAudio = new WeatherAudio();
     void weatherAudio.resume();
   };
+  let pendingCredits = dev.credits;
   canvas.addEventListener('click', () => {
     if (!started) return;
     startAudio(); // sin presentación, el audio arranca con el primer clic
+    if (pendingCredits) {
+      pendingCredits = false;
+      jumpToCredits?.();
+    }
     if (!input.locked) input.requestLock();
   });
 
@@ -370,16 +392,19 @@ async function main(): Promise<void> {
     }
     updateFatigue(s, dt);
     updateWear(s, events, dt);
-    updateWeather(s.pos.y, dt);
+    // En la cinemática, el clima es el de donde va cayendo la piedra.
+    const cine = ascent.finale;
+    updateWeather(cine ? cine.pos.y : s.pos.y, dt);
 
     // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
     s.leash = leash.intensity;
 
     // Física a paso fijo, con el pedazo de terreno alrededor de la piedra.
-    updatePatch(ph);
+    // En la cinemática la piedra la mueve finale.ts: sin física.
+    if (!cine) updatePatch(ph);
     acc = Math.min(acc + dt, PHYSICS_DT * 4);
-    while (acc >= PHYSICS_DT) {
+    while (!cine && acc >= PHYSICS_DT) {
       applyRockForces(s, ph);
       ph.world.step();
       acc -= PHYSICS_DT;
@@ -395,6 +420,14 @@ async function main(): Promise<void> {
     rockFeel.frame();
 
     ascent.update(dt, s, ph, leash, world.sign);
+    // Se desequilibra: arranca el tema y suben los créditos (una vez).
+    if (ascent.finale) credits.start();
+    // En la cinemática no se oye el cuerpo del jugador.
+    if (audio) audio.quietBody = !!ascent.finale;
+    // Los golpes de la caída, oídos desde la cámara.
+    const fin = ascent.finale;
+    if (fin && audio)
+      for (const h of fin.takeHits()) audio.rockHit(h.strength, h.air, fin.pos.distanceTo(camera.position), h.surface);
 
     for (const e of events) {
       if (!audio) break;
@@ -403,6 +436,11 @@ async function main(): Promise<void> {
       else if (e.type === 'exhausted') audio.exhausted();
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'knocked') audio.knocked();
+      else if (e.type === 'hit') {
+        // Cayendo: golpes contra el suelo y las rocas.
+        audio.knocked();
+        if (e.strength > 0.7) audio.exhausted();
+      } else if (e.type === 'climbGrip') audio.handPlant(s.climbLast < 0 ? 0 : s.climbLast, s.dirt[0], s.wound[0], 0);
       else if (e.type === 'collapse') {
         audio.knocked();
         audio.exhausted();
@@ -416,19 +454,22 @@ async function main(): Promise<void> {
     const rh = t.y - heightAt(t.x, t.z);
     if (dt > 0) rockLift.rise += ((rh - rockLift.h) / dt - rockLift.rise) * Math.min(1, dt / 0.15);
     rockLift.h = rh;
+    // En la cinemática: rodando o en el aire, según el plan.
+    const finSpeed = fin ? fin.vel.length() : 0;
+    const finGround = fin && fin.grounded ? 1 : 0;
     audio?.update(
       {
-        rockSpeed: s.rockSpeed,
-        rockSpin: Math.hypot(rw.x, rw.y, rw.z),
-        rockRadius: rockFeel.lever,
-        rockSlip: rockFeel.slip,
-        rockContact: rockFeel.contact,
-        rockLoad: rockFeel.load,
+        rockSpeed: fin ? finSpeed : s.rockSpeed,
+        rockSpin: fin ? finSpeed / 0.8 : Math.hypot(rw.x, rw.y, rw.z),
+        rockRadius: fin ? 0.8 : rockFeel.lever,
+        rockSlip: fin ? 0 : rockFeel.slip,
+        rockContact: fin ? finGround : rockFeel.contact,
+        rockLoad: fin ? finGround : rockFeel.load,
         rockHeight: rh,
         rockRise: rockLift.rise,
         rockSurface: surfaceAt(t.x, t.z),
-        rockGrounded: rockFeel.contact > 0,
-        rockDistance: Math.hypot(t.x - s.pos.x, t.z - s.pos.z),
+        rockGrounded: fin ? finGround > 0 : rockFeel.contact > 0,
+        rockDistance: fin ? fin.pos.distanceTo(camera.position) : Math.hypot(t.x - s.pos.x, t.z - s.pos.z),
         strain: s.phase === 'contact' ? s.strain : 0,
         fatigue: s.fatigue,
         heartPhase: s.heartPhase,
@@ -451,7 +492,8 @@ async function main(): Promise<void> {
       handWas[i] = planted;
     }
     // Ambiente según la hora y lo alto que está.
-    audio?.setWorld(ascent.timeOfDay(), terrain().progressAt(heightAt(s.pos.x, s.pos.z) - heightAt(T.start.x, T.start.z)));
+    const earY = fin ? fin.pos.y - 0.8 : heightAt(s.pos.x, s.pos.z);
+    audio?.setWorld(ascent.timeOfDay(), terrain().progressAt(earY - heightAt(T.start.x, T.start.z)));
     audio?.setCloud(world.inCloud);
     audio?.setHum(world.sign?.hum ?? 0);
     screens.updateHint(s.pushedDistance);
@@ -514,7 +556,14 @@ async function main(): Promise<void> {
     }
     if (!paused) hands.idle = input.active() ? 0 : hands.idle + sdt;
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
-    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow);
+    inscriptions.update(camera);
+    // La cinemática del final: la cámara deja al jugador y sigue a la piedra.
+    const finale = ascent.finale;
+    // Los brazos se van cuando la cámara deja los ojos (la sombra queda arriba).
+    if (finale && finale.t > 1) hands.group.visible = false;
+    if (finale && !freeCam.on) finale.camera(camera, paused ? 0 : sdt);
+    if (!paused) credits.update(sdt);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
@@ -524,11 +573,11 @@ async function main(): Promise<void> {
     post.desat = 0.9 * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.
     const beat = P.fatigueEnabled ? heartPulse(s.heartPhase) * smoothstep(0.5, 1, s.fatigue) * (s.exhausted ? 0.35 : 0.2) : 0;
-    post.vignette = Math.max(0.65 * leash.intensity, beat);
+    post.vignette = finale ? 0 : Math.max(0.65 * leash.intensity, beat);
     // Cansado, la vista se nubla como cuando baja la presión: en las
     // flojeras, más con el cansancio alto, y del todo agotado; late con el
     // corazón. Vuelve despacio.
-    const faintWant = P.fatigueEnabled
+    const faintWant = P.fatigueEnabled && !finale
       ? Math.min(0.75, smoothstep(0.7, 1, s.fatigue) * 0.3 + s.weak * 0.3 + (s.exhausted ? 0.3 : 0)) *
         (0.85 + 0.3 * heartPulse(s.heartPhase))
       : 0;
@@ -537,7 +586,7 @@ async function main(): Promise<void> {
     post.faint = faint;
     // Gotas sobre la vista: aparecen con la lluvia (más mirando hacia arriba)
     // y tardan en secarse cuando para.
-    const lensWant = weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
+    const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
     lens += (lensWant - lens) * (1 - Math.exp(-fdt * (lensWant > lens ? 0.8 : 0.12)));
     post.lens = lens;
     post.white = leash.white;
@@ -557,11 +606,19 @@ async function main(): Promise<void> {
       rock: () => ph.rock.translation(),
       teleport,
       toSummit,
+      /** Directo a la cinemática del final (desde la cima). */
+      credits: () => jumpToCredits?.(),
       elbows: () => hands.elbows,
       lookNow: () => hands.lookNow(),
       lookInfo: () => hands.lookInfo(),
       weather: () => weather(),
       params: P,
+      /** Cámara libre en (x, y, z) mirando a (tx, ty, tz). */
+      look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
+        freeCam.place(new THREE.Vector3(x, y, z), new THREE.Vector3(tx, ty, tz));
+        updateBadge();
+      },
+      ruins: () => T.ruins ?? [],
     };
 }
 

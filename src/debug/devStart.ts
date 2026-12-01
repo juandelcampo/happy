@@ -40,11 +40,13 @@ export interface DevOptions extends DevTweaks {
   intro: boolean;
   landing: number | null; // índice 0-based
   summit: boolean;
+  /** Directo a la cinemática del final (con el primer clic, que prende el audio). */
+  credits: boolean;
 }
 
 export function devOptions(): DevOptions {
   const off: DevOptions = {
-    menu: false, resume: false, intro: true, landing: null, summit: false, fatigue: null,
+    menu: false, resume: false, intro: true, landing: null, summit: false, credits: false, fatigue: null,
     hands: null, hour: null, noFatigue: false, noLeash: false,
   };
   if (!import.meta.env.DEV) return off;
@@ -63,6 +65,7 @@ export function devOptions(): DevOptions {
     intro: q.has('intro'),
     landing: tramo !== null ? Math.max(0, Math.round(tramo) - 1) : null,
     summit: q.has('cima'),
+    credits: q.has('creditos'),
     fatigue: num('cansancio'),
     hands: manos === 'limpias' || manos === 'media' || manos === 'destrozadas' ? manos : null,
     hour: num('hora'),
@@ -70,12 +73,12 @@ export function devOptions(): DevOptions {
     noLeash: q.has('sincorrea'),
   };
   // Pedir un lugar explícito gana sobre retomar.
-  if (o.landing !== null || o.summit) o.resume = false;
-  o.menu = !o.intro && !['nuevo', 'tramo', 'cima', 'seguir'].some((k) => q.has(k));
+  if (o.landing !== null || o.summit || o.credits) o.resume = false;
+  o.menu = !o.intro && !['nuevo', 'tramo', 'cima', 'creditos', 'seguir'].some((k) => q.has(k));
   // Los puntos de partida se usan una vez: se sacan de la URL para que la
   // próxima recarga (por ejemplo, al guardar código) retome lo jugado. Los
   // modos (hora, sincansancio, sincorrea, intro, rampa) quedan.
-  const once = ['nuevo', 'tramo', 'cima', 'cansancio', 'manos'];
+  const once = ['nuevo', 'tramo', 'cima', 'creditos', 'cansancio', 'manos'];
   if (once.some((k) => q.has(k))) {
     for (const k of once) q.delete(k);
     // Sin selector en la próxima recarga tampoco: se sigue jugando.

@@ -70,6 +70,8 @@ export class ProtoAudio {
   private ambient: BiquadFilterNode;
   private paused = false;
   private silence = 0;
+  /** Sin corazón, respiración ni quejidos (la cinemática del final). */
+  quietBody = false;
   private leashK = 0;
   private cloudK = 0;
   private humGain: GainNode;
@@ -1234,7 +1236,7 @@ export class ProtoAudio {
   update(f: AudioFrame, dt: number): void {
     const now = this.ctx.currentTime;
     // El corazón: un latido cada vez que la fase vuelve a empezar.
-    if (f.heartPhase < this.lastHeart) this.heartbeat(f.fatigue, f.exhausted, f.heartAbove);
+    if (f.heartPhase < this.lastHeart && !this.quietBody) this.heartbeat(f.fatigue, f.exhausted, f.heartAbove);
     this.lastHeart = f.heartPhase;
     const att = 1 / (1 + f.rockDistance / 8);
     this.rockRoll(f, att, dt);
@@ -1245,6 +1247,9 @@ export class ProtoAudio {
       if (this.movingTime > 0.6) this.settle(att, f.rockSurface);
       this.movingTime = 0;
     } else if (f.rockContact < 0.5) this.movingTime = 0;
+
+    // En la cinemática del final no se oye el cuerpo: la cámara está lejos.
+    if (this.quietBody) return;
 
     // Arrancar a empujar: un quejido al hacer fuerza, si venía sin empujar.
     if (f.pushing) {
