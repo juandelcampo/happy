@@ -186,10 +186,10 @@ Los brazos que se ven están en esos mismos puntos.
 
 - Música de los créditos: ["Master of the Universe"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/01_-_Master_of_The_Universe/)
   de MC Cullah (disco *Be Fear Not Love*), en Free Music Archive, licencia
-  [CC BY-NC-ND 3.0 US](http://creativecommons.org/licenses/by-nc-nd/3.0/us/)
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
   (`public/audio/credits_song_Masteroftheuniverse_cullah.ogg`, sin modificar).
 - Música de la subida, también de MC Cullah (*Be Fear Not Love*, Free Music Archive,
-  [CC BY-NC-ND 3.0 US](http://creativecommons.org/licenses/by-nc-nd/3.0/us/), sin modificar):
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), sin modificar):
   ["The Pouring Rain"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/10_-_The_Pouring_Rain/),
   un rato después de que empieza a llover (`public/audio/cullah_the_pouring_rain.ogg`), y
   ["Through Another Man's Eyes"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/02_-_Through_Another_Mans_Eyes/),
