@@ -1,17 +1,12 @@
-// La música de la subida, por zonas, una vez cada tema:
-// - "The Pouring Rain" de MC Cullah, un rato después de que empieza a llover;
-// - "Through Another Man's Eyes" de MC Cullah, al salir de las nubes y ver la
-//   noche por primera vez (si todavía suena el de la lluvia, se apaga).
+// La música de la subida: "Through Another Man's Eyes" de MC Cullah, una
+// vez, al salir de las nubes y ver la noche por primera vez. Mientras llueve
+// no suena música: solo la lluvia.
 // Con el final (los créditos tienen su tema) se apaga lo que suene.
 
 const BASE = `${import.meta.env.BASE_URL}audio/`;
-const RAIN_SONG = `${BASE}cullah_the_pouring_rain.ogg`;
 const NIGHT_SONG = `${BASE}after_clouds_when_in_the_night-cullah_through_another_mans_eyes.ogg`;
 /** Lo fuerte que suenan con el volumen al máximo (debajo del ambiente). */
 const LEVEL = 0.5;
-/** Lluvia desde la que cuenta que "empezó a llover", y cuánto después entra el tema (s). */
-const RAIN_FROM = 0.35;
-const RAIN_DELAY = 25;
 /** Metros sobre el techo de las nubes para dar por salido. */
 const ABOVE = 3;
 
@@ -59,13 +54,9 @@ class Track {
 }
 
 export class ZoneMusic {
-  private rain = new Track(RAIN_SONG, 6);
   private night = new Track(NIGHT_SONG, 4);
   private volume = 1;
   private paused = false;
-  /** Segundos desde que empezó a llover (−1: todavía no). */
-  private rainT = -1;
-  private rainDone = false;
   /** Se vio el techo de las nubes desde abajo (al cargar arriba no suena). */
   private belowTop = false;
   private nightDone = false;
@@ -73,10 +64,8 @@ export class ZoneMusic {
 
   /** Al reiniciar la subida: todo de nuevo. */
   reset(): void {
-    this.rain.stop();
     this.night.stop();
-    this.rainT = -1;
-    this.rainDone = this.nightDone = this.belowTop = this.ended = false;
+    this.nightDone = this.belowTop = this.ended = false;
   }
 
   /** Volumen del jugador (opciones), 0..1. */
@@ -86,39 +75,25 @@ export class ZoneMusic {
 
   setPaused(p: boolean): void {
     this.paused = p;
-    this.rain.setPaused(p);
     this.night.setPaused(p);
   }
 
   /**
-   * Por cuadro, con el tiempo del juego. `h`: altura del jugador; `rain`: la
-   * lluvia (0..1); `cloudTop`: el techo de la capa de nubes (null sin nubes);
+   * Por cuadro, con el tiempo del juego. `h`: altura del jugador; `cloudTop`: el techo de la capa de nubes (null sin nubes);
    * `inCloud`: cuánto está adentro de la nube; `finale`: la cinemática.
    */
-  update(dt: number, h: number, rain: number, cloudTop: number | null, inCloud: number, finale: boolean): void {
+  update(dt: number, h: number, cloudTop: number | null, inCloud: number, finale: boolean): void {
     if (finale && !this.ended) {
       this.ended = true;
-      this.rain.fadeOut(3);
       this.night.fadeOut(3);
     }
     if (!this.ended && cloudTop !== null) {
-      if (!this.rainDone) {
-        if (this.rainT < 0 && rain > RAIN_FROM) this.rainT = 0;
-        if (this.rainT >= 0) this.rainT += dt;
-        if (this.rainT >= RAIN_DELAY) {
-          this.rainDone = true;
-          this.rain.start(this.paused);
-        }
-      }
       if (h < cloudTop) this.belowTop = true;
       if (this.belowTop && !this.nightDone && h > cloudTop + ABOVE && inCloud < 0.05) {
         this.nightDone = true;
-        this.rainDone = true; // si no llegó a sonar, ya no
-        this.rain.fadeOut(5);
         this.night.start(this.paused);
       }
     }
-    this.rain.update(dt, this.volume);
     this.night.update(dt, this.volume);
   }
 }

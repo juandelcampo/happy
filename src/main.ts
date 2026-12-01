@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   /** El mundo no se oye (en el espacio y de vuelta en el título). */
   let worldMuted = false;
   const credits = new Credits(root);
-  // Los temas de la subida: con la lluvia y al salir de las nubes.
+  // El tema de la subida: al salir de las nubes.
   const zoneMusic = new ZoneMusic();
 
   const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -860,7 +860,7 @@ async function main(): Promise<void> {
     if (!paused) skyFire.update(sdt, camera, renderer.domElement.height);
     if (!paused) credits.update(sdt);
     if (started && !paused)
-      zoneMusic.update(sdt, s.pos.y, weather().rain, terrain().clouds?.top ?? null, world.inCloud, !!finale);
+      zoneMusic.update(sdt, s.pos.y, terrain().clouds?.top ?? null, world.inCloud, !!finale);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
