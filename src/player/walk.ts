@@ -6,7 +6,7 @@
 // - Resbalando muy rápido, o por algo muy empinado, cae rodando: el cuerpo
 //   rueda ladera abajo (la vista gira con él), rebota, se golpea con el
 //   terreno y las rocas. Al frenar queda tirado de espaldas y se levanta
-//   despacio.
+//   despacio. Rodando ya más despacio, un clic clava una mano y frena.
 // - Escalar: en lo muy empinado se sube y se baja con las manos (climb.ts).
 
 import * as THREE from 'three';
@@ -30,10 +30,15 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.prevHandL = !!intent.handL;
   s.prevHandR = !!intent.handR;
 
-  // Cayendo y rodando.
+  // Cayendo y rodando. Ya más despacio y en el suelo, un clic clava esa
+  // mano para frenar (si llega a agarrarse, frena; si viene rápido, raspa).
   if (s.tumble > 0) {
-    tumble(s, ph, g, dt, events);
-    return;
+    const sv = Math.hypot(s.slide.x, s.slide.z);
+    if ((clickL || clickR) && sv < 3.5 && s.hop <= 0.02) arrest(s);
+    else {
+      tumble(s, ph, g, dt, events);
+      return;
+    }
   }
 
   // Tirado en el suelo (después de caer): se acomoda de espaldas y se levanta despacio.
@@ -69,7 +74,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
     s.pos.y = heightAt(nx, nz);
     s.running = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
-    if (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2)) {
+    const grabbing = s.climb.some((h) => h.shown && h.move < 1);
+    if (!grabbing && (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2))) {
       startTumble(s, events);
       return;
     }
@@ -156,7 +162,8 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   s.slide.z += g.downZ * a * dt;
   // Roce extra en el suelo: sin esto en lo plano nunca frena.
   if (!air) {
-    const f = Math.exp(-dt * (g.deg < P.slideDeg ? 1.2 : 0.15));
+    // El cuerpo no es una rueda: cada vuelta raspa y frena bastante.
+    const f = Math.exp(-dt * (g.deg < P.slideDeg ? 1.5 : 0.45));
     s.slide.x *= f;
     s.slide.z *= f;
   }
@@ -234,7 +241,10 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   s.pos.y = heightAt(cx, cz);
   // Frenó en algo más plano y está en el suelo: queda tirado. La vista
   // queda donde estaba y de ahí se acomoda (settle).
-  if (sv < 0.8 && g.deg < P.slideDeg && !air && s.hopV <= 0) {
+  // Trabado contra algo (casi quieto un rato aunque sea empinado): también.
+  s.tumbleStill = sv < 0.5 && !air ? s.tumbleStill + dt : 0;
+  if (!air && s.hopV <= 0 && ((sv < 0.8 && g.deg < P.slideDeg) || s.tumbleStill > 1.2)) {
+    s.tumbleStill = 0;
     s.tumble = 0;
     s.slide.x = s.slide.z = 0;
     s.tw = { x: 0, y: 0, z: 0 };
@@ -246,6 +256,22 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
     else s.lookYaw = Math.atan2(g.downX, g.downZ) + Math.PI;
     s.pitch = 0.15;
   }
+}
+
+/**
+ * Deja de rodar para agarrarse: la mirada pasa a ser hacia donde quedó
+ * mirando el cuerpo (solo se endereza la cabeza, no salta la vista).
+ */
+function arrest(s: PlayerState): void {
+  _q.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w);
+  _v.set(0, 0, -1).applyQuaternion(_q);
+  if (Math.hypot(_v.x, _v.z) > 0.05) s.lookYaw = Math.atan2(-_v.x, -_v.z);
+  s.pitch = clamp(Math.asin(clamp(_v.y, -1, 1)), -1.3, 1.3);
+  s.tumble = 0;
+  s.lying = 0;
+  s.hop = 0;
+  s.tw = { x: 0, y: 0, z: 0 };
+  s.tumbleStill = 0;
 }
 
 /** Tirado: el cuerpo se acomoda de espaldas, mirando el cielo, algo de costado. */

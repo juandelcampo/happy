@@ -23,6 +23,7 @@ void main() {
 const frag = /* glsl */ `
 uniform sampler2D map;
 uniform vec3 color;
+uniform vec3 haze;
 uniform vec2 drift;
 uniform float scale;
 uniform float thresh;
@@ -38,6 +39,8 @@ void main() {
   // Lejos, más denso (se mira de costado): el mar se cierra hacia el horizonte.
   a = min(1.0, a * (1.0 + smoothstep(150.0, 900.0, vDist) * 1.5));
   vec3 c = color * (0.86 + 0.22 * n);
+  // Hacia el horizonte se funde con el cielo (sin un borde recto).
+  c = mix(c, haze, smoothstep(250.0, 2200.0, vDist));
   gl_FragColor = vec4(c, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -62,6 +65,7 @@ export class CloudSea {
         uniforms: {
           map: { value: tex },
           color: { value: new THREE.Color(1, 1, 1) },
+          haze: { value: new THREE.Color() },
           drift: { value: new THREE.Vector2(i * 0.37, i * 0.61) },
           scale: { value: 70 + i * 9 },
           thresh: { value: i === 0 ? -1 : 0.25 + f * 0.3 },
@@ -84,8 +88,8 @@ export class CloudSea {
     }
   }
 
-  /** Por cuadro. `tint`: color de las nubes según la hora. */
-  update(cam: THREE.Camera, tint: THREE.Color, dt: number): void {
+  /** Por cuadro. `tint`: color de las nubes según la hora; `haze`: el del horizonte. */
+  update(cam: THREE.Camera, tint: THREE.Color, haze: THREE.Color, dt: number): void {
     this.t += dt;
     const camY = cam.position.y;
     for (const L of this.layers) {
@@ -97,6 +101,7 @@ export class CloudSea {
       L.mesh.position.z = cam.position.z;
       const u = L.mat.uniforms;
       (u.color.value as THREE.Color).copy(tint);
+      (u.haze.value as THREE.Color).copy(haze);
       (u.drift.value as THREE.Vector2).addScaledVector(L.speed, dt);
       u.opacity.value = L.base * show;
     }

@@ -104,6 +104,7 @@ export interface PlayerState {
   tw: { x: number; y: number; z: number };
   hop: number; // m sobre el suelo (rebotando al rodar)
   hopV: number; // m/s
+  tumbleStill: number; // s rodando casi quieto (trabado)
   lying: number; // 0..1: tirado en el suelo (después de caer), levantándose
   climb: [ClimbHand, ClimbHand]; // manos escalando (izquierda, derecha)
   climbT: number; // 0..1 suavizado: cuánto está escalando (cámara, manos, sombra)
@@ -177,6 +178,7 @@ export function createPlayerState(): PlayerState {
     tw: { x: 0, y: 0, z: 0 },
     hop: 0,
     hopV: 0,
+    tumbleStill: 0,
     lying: 0,
     climb: [createClimbHand(), createClimbHand()],
     climbT: 0,

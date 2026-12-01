@@ -214,7 +214,7 @@ canvas {
   transform: scaleX(1);
 }
 
-.foot {
+.screen-foot {
   position: absolute;
   left: max(16px, 8vw);
   right: max(16px, 8vw);
@@ -228,12 +228,12 @@ canvas {
   pointer-events: none;
 }
 
-.title .foot {
+.title .screen-foot {
   opacity: 0;
   transition: opacity 2s ease 1.5s;
 }
 
-.title.open .foot {
+.title.open .screen-foot {
   opacity: 0.4;
 }
 
@@ -249,6 +249,46 @@ canvas {
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: #f4f1ea;
+}
+
+.main-menu .link.hidden {
+  display: none;
+}
+
+.main-menu .link {
+  text-align: left;
+}
+
+/* Con subtítulo (continuar): la línea a la altura del primer renglón. */
+.main-menu .link:has(.sub)::before {
+  top: calc(6px + 0.6em);
+}
+
+.main-menu .link .sub {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.12em;
+  text-transform: none;
+  opacity: 0.6;
+}
+
+/* Aviso de punto de control: abajo a la derecha, chico, se va solo. */
+.saved {
+  position: absolute;
+  right: max(16px, 3vw);
+  bottom: 24px;
+  z-index: 6;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #f4f1ea;
+  opacity: 0.55;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  transition: opacity 1.2s ease;
+  pointer-events: none;
 }
 
 /* La pista del juego no se superpone con la de la pausa. */
@@ -498,13 +538,20 @@ canvas {
   user-select: none;
 }
 
-.boot-by {
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0.32em;
+.boot-title {
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: clamp(34px, 5vw, 64px);
+  line-height: 1;
+  letter-spacing: 0.2em;
+  /* El espaciado de la última letra no la corre del centro. */
+  margin-right: -0.2em;
   text-transform: uppercase;
-  opacity: 0.75;
-  animation: boot-in 2s ease both;
+  color: #f4f1ea;
+  animation: boot-in 2.5s ease both;
+}
+
+.boot-note:empty {
+  display: none;
 }
 
 .boot-note {

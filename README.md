@@ -23,15 +23,25 @@ rápido) · escalar: cada clic (izquierdo o derecho) lleva esa mano a donde
 se mira, hasta donde llega el brazo (mirando arriba agarra arriba, mirando
 abajo, abajo); W tira del cuerpo hacia las manos, S lo baja hasta quedar
 colgado, A/D de costado; con una sola mano cuesta más y no se suelta la
-única que sostiene ·
+única que sostiene · rodando, cuando ya va más despacio, un clic clava
+una mano y frena ·
 el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
 sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
 ataja · Esc pausa.
 
-**Título:** la escena en vivo con una cámara lenta alrededor de la piedra;
+**Título:** primero carga todo detrás de una pantalla con HAPPY y una línea
+de progreso ("clic para continuar"); después, la piedra girando en el espacio
+como un meteorito ([src/titleScene.ts](src/titleScene.ts));
 empezar · opciones · créditos (↑ ↓ y Enter, o el mouse). Música:
 "I Got A Plan To Rule The World" de MC Cullah, que se apaga al empezar.
+
+**Progreso:** cada rellano es un punto de control. Al llegar se guarda en el
+navegador (rellano, altura máxima y manos; aviso "guardado" abajo a la
+derecha) y en el título aparece "continuar"; "nueva partida" pide confirmar.
+Se borra al llegar a la cima, cuando la piedra cae hasta el comienzo. Solo en
+el recorrido del público (no en el selector de desarrollo); ver
+[src/progress.ts](src/progress.ts).
 
 **Opciones** (desde el título y la pausa, en pestañas; Q/E cambian; idioma español/inglés, por defecto el del navegador ([src/i18n.ts](src/i18n.ts)); se guardan en el navegador,
 [src/settings.ts](src/settings.ts)): volumen general, de efectos y de música ·
@@ -61,7 +71,9 @@ Por URL, sin pasar por el selector (se combinan):
 - `?seguir`: retoma directo · `?nuevo`: de cero · `?tramo=3` · `?cima`
 - `?cansancio=0.8` · `?manos=limpias|media|destrozadas`
 - `?hora=0.7` · `?sincansancio` · `?sincorrea`
-- `?intro`: con la presentación completa, como el público
+- `?intro`: con la presentación completa, como el público (carga, título y
+  menú, desde la base; en el selector, **P**). Para volver al selector, sacar
+  `?intro` de la URL
 - `?creditos`: en la cima, y con el primer clic arranca la cinemática del
   final (en la consola, `__happy.credits()` hace lo mismo)
 
@@ -102,6 +114,11 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
   cuánto se estira, saltos, si llega al comienzo, si atraviesa el suelo.
 - `node tools/finale-shots.mjs <url> <carpeta>`: capturas de la cinemática del
   final en Chrome sin pantalla (lento: varios minutos).
+- `node tools/climb-check.ts`: escalar sin navegador en una ladera de ~50°:
+  cuánto sube y baja cada ciclo, el cansancio, la caída rodando (sin saltos
+  de la vista) y frenarla clavando una mano.
+- `node tools/climb-shots.mjs <carpeta>`: capturas de escalar y rodar en Chrome
+  sin pantalla (usa `__happy.climbClick(i)`, un clic de mano sin mouse tomado).
 
 ## Arquitectura
 
@@ -169,6 +186,9 @@ Los brazos que se ven están en esos mismos puntos.
   [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Texturas reducidas a 512 px.
 - Suelo: ["Rocky Trail 02"](https://polyhaven.com/a/rocky_trail_02) de Amal Kumar y
   ["Snow 02"](https://polyhaven.com/a/snow_02) de Rob Tuytel, en Poly Haven, CC0.
+- Luna: mapa de color del [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) de NASA
+  (Scientific Visualization Studio, con datos del Lunar Reconnaissance Orbiter),
+  dominio público (`public/textures/moon_lroc_1k.jpg`).
 
 Los originales descargados quedan en `assets-src/` (fuera de git). Las
 texturas de los GLB de `public/models/` están reencodadas en JPEG para que

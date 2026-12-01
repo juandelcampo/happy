@@ -211,7 +211,7 @@ export function buildWorld(): World3D {
         far = 32 * Math.pow(far / 32, 1 - k);
         if (cloudSea) {
           cloudTint.copy(sky.horizonColor()).multiplyScalar(0.55).addScalar(0.18 * (1 - st.night) + 0.05);
-          cloudSea.update(cam, cloudTint, dt);
+          cloudSea.update(cam, cloudTint, fogCol, dt);
         }
       }
       fog.color.copy(fogCol);
@@ -221,6 +221,7 @@ export function buildWorld(): World3D {
       scene.background = fogCol;
       world.exposure = st.exposure;
 
+      ground.tick();
       lodTimer -= dt;
       if (lodTimer <= 0) {
         lodTimer = 0.25;

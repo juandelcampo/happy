@@ -75,6 +75,8 @@ export class Hands {
   private lookN = new THREE.Vector3();
   /** Cuánto se adelanta el cuerpo hacia la piedra (m); lo aplica la cámara. */
   lean = 0;
+  /** 0..1: cuánto acompañan los codos el ritmo de los pasos (empujando y avanzando). */
+  private strideFlex = 0;
   /** Escalando: cuánto se estira el cuerpo ladera arriba para que lleguen las manos (m); lo aplica la cámara. */
   climbLean = 0;
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
@@ -480,9 +482,16 @@ export class Hands {
       // trabada, el cuerpo se mete y los codos se doblan más.
       const pushing = contact && s.pushing ? 1 : 0;
       const load = pushing * smoothstep(0.4, 1, s.strain) * (1 - clamp(s.rockSpeed / 0.25, 0, 1));
-      const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load;
-      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.22) * (1 - looking) : 0;
-      this.lean += (want - this.lean) * (1 - Math.exp(-dt * 6));
+      // Y con cada paso, un empujón: el pie apoya, el cuerpo entra hacia la
+      // piedra y los codos se doblan; la piedra rueda y se vuelven a
+      // estirar. Solo si avanza de verdad (quieto, el paso no corre).
+      const striding = pushing * smoothstep(0.03, 0.15, s.rockSpeed);
+      this.strideFlex += (striding - this.strideFlex) * (1 - Math.exp(-dt * 4));
+      const beat = Math.sin(s.stepPhase) ** 2;
+      const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load - 0.09 * this.strideFlex * beat;
+      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.26) * (1 - looking) : 0;
+      // Más rápido empujando, para que el vaivén del paso no se borre.
+      this.lean += (want - this.lean) * (1 - Math.exp(-dt * lerp(6, 10, this.strideFlex)));
       // Escalando: el cuerpo se estira (o se encoge) ladera arriba para que
       // las manos en la ladera lleguen con el brazo apenas doblado.
       const use = [0, 1].map((k) => climbing && s.climb[k].shown);

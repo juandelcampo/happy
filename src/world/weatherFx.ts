@@ -82,6 +82,11 @@ export class WeatherFx {
       const u = it.mat.userData.wet as { value: number } | undefined;
       if (u) {
         u.value = w.wet;
+        // Los arroyitos: con lluvia fuerte y el suelo ya cargado de agua.
+        const r = it.mat.userData.runoff as { value: number } | undefined;
+        if (r) r.value = THREE.MathUtils.smoothstep(w.rain, 0.3, 0.8) * THREE.MathUtils.smoothstep(w.wet, 0.15, 0.5);
+        const t = it.mat.userData.time as { value: number } | undefined;
+        if (t) t.value = w.time;
         continue;
       }
       it.mat.color.copy(it.color).multiplyScalar(1 - 0.3 * w.wet);

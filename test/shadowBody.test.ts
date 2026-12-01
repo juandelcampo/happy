@@ -239,3 +239,37 @@ test('empujando, el brazo del cuerpo llega a la muñeca visible y la mano de la 
   for (let i = 0; i < 60; i++) w.sb.update(s, w.cam, w.rock, 1 / 60, null);
   assert.ok(B.hand_l.scale.x > 0.99);
 });
+
+test('rodando o tirado, la sombra del cuerpo se esconde (sin apagar la luz) y vuelve al levantarse', () => {
+  const w = setup();
+  const s = standing();
+  const root = w.sb.group.children.find((c) => !(c as THREE.Light).isLight && c.type !== 'Object3D')!;
+  for (const [field, value] of [['tumble', 1], ['lying', 1]] as const) {
+    s[field] = value;
+    run(w, s, 5);
+    assert.equal(root.visible, false, `${field}: el cuerpo sigue haciendo sombra`);
+    assert.equal(w.sb.light.castShadow, true, `${field}: apagar la luz recompila todos los shaders`);
+    s[field] = 0;
+    run(w, s, 5);
+    assert.equal(root.visible, true, `${field}: no vuelve`);
+  }
+});
+
+test('escalando, el cuerpo se inclina contra la ladera', () => {
+  const w = setup();
+  const s = standing(0.5, 0);
+  // Ladera de frente (mira a -Z): la normal sale hacia arriba y hacia el jugador (+Z).
+  s.climbN = { x: 0, y: Math.cos(0.8), z: Math.sin(0.8) };
+  s.climbT = 1;
+  run(w, s);
+  const B = (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+  const head = B.Head.getWorldPosition(new THREE.Vector3());
+  const pelvis = B.pelvis.getWorldPosition(new THREE.Vector3());
+  // Inclinado hacia la ladera: la cabeza queda por delante de la cadera (−Z),
+  // bastante más que parado.
+  const lean = pelvis.z - head.z;
+  s.climbT = 0;
+  run(w, s);
+  const head0 = B.Head.getWorldPosition(new THREE.Vector3()), pelvis0 = B.pelvis.getWorldPosition(new THREE.Vector3());
+  assert.ok(lean > pelvis0.z - head0.z + 0.2, `inclinación ${(lean * 100).toFixed(0)} cm vs parado ${((pelvis0.z - head0.z) * 100).toFixed(0)} cm`);
+});

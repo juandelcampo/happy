@@ -20,6 +20,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('árboles muertos', 'dead trees'), 'waffen2009', 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), 'Quaternius', 'Universal Animation Library · CC0'],
   [L('el suelo', 'the ground'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
+  [L('la luna', 'the moon'), 'NASA · LRO · CGI Moon Kit', L('dominio público', 'public domain')],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
   [L('quejidos', 'groans'), 'DeqstersLab', 'Freesound · CC0'],
   [L('lluvia', 'rain'), 'vibe_crc', 'Freesound · CC0'],

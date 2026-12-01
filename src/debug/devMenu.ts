@@ -1,7 +1,7 @@
 // Selector de tramo al arrancar (solo en desarrollo). Elegir es también el
 // clic que el navegador pide para el audio y el mouse.
 //
-// Teclas: Enter sigue donde estaba (o la base) · 0 la base · 1–9 cada tramo
+// Teclas: Enter sigue donde estaba (o la base) · P la presentación · 0 la base · 1–9 cada tramo
 // · C la cima.
 
 import { type DevTweaks, type HandsPreset, type Moment, saveTweaks, savedTweaks } from './devStart.ts';
@@ -92,6 +92,14 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
     const first = info.canResume
       ? btn(box, 'Seguir donde estaba', '↵', { kind: 'resume' }, 'main')
       : btn(box, 'Desde la base', '↵', { kind: 'start' }, 'main');
+    // Como el público: carga, título, opciones (recarga con ?intro).
+    const toIntro = () => location.assign(`${location.pathname}?intro`);
+    const intro = document.createElement('button');
+    intro.className = 'main';
+    intro.style.marginTop = '6px';
+    intro.innerHTML = '<kbd>P</kbd><span>Presentación (carga, título y menú, como el público)</span>';
+    intro.onclick = toIntro;
+    box.appendChild(intro);
 
     h('h3', 'Ir a');
     const sectors = document.createElement('div');
@@ -183,7 +191,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
 
     const foot = document.createElement('p');
     foot.className = 'foot';
-    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · <a href="?intro">ver con la presentación</a>`;
+    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · la presentación también con <b>?intro</b> en la URL`;
     box.appendChild(foot);
 
     const readTweaks = (): DevTweaks => ({
@@ -203,6 +211,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       else if (n === 0) done({ kind: 'start' });
       else if (n >= 1 && n <= info.landings.length) done({ kind: 'landing', i: n - 1 });
       else if (e.code === 'KeyC' && info.summit) done({ kind: 'summit' });
+      else if (e.code === 'KeyP') toIntro();
       else return;
       e.preventDefault();
       e.stopPropagation();

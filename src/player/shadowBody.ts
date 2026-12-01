@@ -306,6 +306,9 @@ function turnWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): vo
   rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, angle));
 }
 
+/** Escalando, cuánto se acuesta el cuerpo hacia la normal de la ladera (0..1). */
+const CLIMB_LEAN = 0.6;
+
 const FP_BONES = ['upperarm_l', 'upperarm_r', 'hand_l', 'hand_r', 'middle_01_l', 'middle_01_r'];
 
 type Clip = 'idle' | 'walk' | 'jog' | 'sprint' | 'push' | 'kneel';
@@ -412,6 +415,16 @@ export class ShadowBody {
       this.light.castShadow = false;
       return;
     }
+    // Rodando o tirado, un cuerpo parado haciendo sombra queda raro: se
+    // esconde. (La luz sigue prendida: apagarla recompilaría los shaders.)
+    const down = s.tumble > 0 || s.lying > 0.5;
+    rig.root.visible = !down;
+    if (down) {
+      rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
+      this.lastPos = null;
+      this.followSun(rig.root.position);
+      return;
+    }
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const yaw = contact ? s.bodyYaw : s.lookYaw;
 
@@ -453,7 +466,19 @@ export class ShadowBody {
     // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
     rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
     this.keepFeetOutOfView(s, cam, rig.root.position);
-    rig.root.rotation.set(0, yaw + Math.PI, 0);
+    // Escalando, el cuerpo se inclina hacia la ladera (la normal sale hacia
+    // afuera: se usa espejada, hacia adentro), parte del camino desde la
+    // vertical.
+    _qw.setFromAxisAngle(_m1.set(0, 1, 0), yaw + Math.PI);
+    if (s.climbT > 0.001) {
+      _m2.set(-s.climbN.x, s.climbN.y, -s.climbN.z);
+      if (_m2.lengthSq() > 1e-6) {
+        _m2.normalize().lerp(_m1, 1 - CLIMB_LEAN).normalize();
+        _q.setFromUnitVectors(_m1, _m2);
+        _qw.premultiply(_qp.identity().slerp(_q, THREE.MathUtils.clamp(s.climbT, 0, 1)));
+      }
+    }
+    rig.root.quaternion.copy(_qw);
     rig.root.updateMatrixWorld(true);
     const B = rig.bones;
 

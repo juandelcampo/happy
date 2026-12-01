@@ -26,7 +26,8 @@ import { Input } from './input.ts';
 import { Credits } from './credits.ts';
 import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
-import { TITLE_TIME, TitleScene } from './titleScene.ts';
+import { TitleScene } from './titleScene.ts';
+import { clearCheckpoint, landingLabel, readCheckpoint, saveCheckpoint } from './progress.ts';
 import { SHADOW_SIZES, onSettings, settings } from './settings.ts';
 import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, stepPhysics, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
@@ -65,6 +66,8 @@ async function main(): Promise<void> {
   const canvas = document.createElement('canvas');
   root.appendChild(canvas);
   const screens = new Screens(root);
+  /** El título en pantalla: se dibuja su escena (la piedra en el espacio) en lugar del juego. */
+  let titleShown = false;
   const credits = new Credits(root);
 
   const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -119,8 +122,10 @@ async function main(): Promise<void> {
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const rw = Math.max(1, Math.floor(w * P.renderScale));
-    const rh = Math.max(1, Math.floor(h * P.renderScale));
+    // El título es solo una piedra: a resolución completa.
+    const k = titleShown ? Math.min(devicePixelRatio || 1, 2) : P.renderScale;
+    const rw = Math.max(1, Math.floor(w * k));
+    const rh = Math.max(1, Math.floor(h * k));
     renderer.setSize(rw, rh, false);
     post.setSize(rw, rh);
     camera.aspect = w / h;
@@ -162,7 +167,6 @@ async function main(): Promise<void> {
   const input = new Input(canvas);
   let audio: ProtoAudio | null = null;
   let started = false;
-  let onTitle = false;
   let paused = false;
   let fps = 30;
 
@@ -334,12 +338,24 @@ async function main(): Promise<void> {
     if (!input.locked) input.requestLock();
   });
 
-  // El título: sobre las nubes, al atardecer (titleScene.ts). Sin brazos ni
-  // sombra del cuerpo (no hay nadie todavía).
-  const titleScene = new TitleScene(world.scene, world.rock, T, (() => {
-    const t = ph.rock.translation();
-    return t.y - heightAt(t.x, t.z);
-  })());
+  // El título: la piedra girando en el espacio (titleScene.ts).
+  const titleScene = new TitleScene(world.rock);
+
+  // Puntos de control: los rellanos (progress.ts). Solo en el recorrido del
+  // público: en desarrollo, saltar de tramo no pisa lo guardado.
+  const saveProgress = dev.intro && !dev.menu;
+  let savedLanding = -1;
+  const checkpoint = saveProgress ? readCheckpoint(T.name) : null;
+  const resumeCheckpoint = () => {
+    if (!checkpoint || !T.landings[checkpoint.landing]) return;
+    teleport(checkpoint.landing);
+    ascent.maxHeight = Math.max(ascent.maxHeight, checkpoint.maxHeight);
+    ascent.drift = checkpoint.drift;
+    s.dirt = [...checkpoint.dirt];
+    s.wound = [...checkpoint.wound];
+    s.scar = [...checkpoint.scar];
+    savedLanding = checkpoint.landing;
+  };
   let framesDrawn = 0;
 
   if (dev.menu) {
@@ -366,10 +382,9 @@ async function main(): Promise<void> {
       started = true;
     });
   } else if (dev.intro) {
-    onTitle = true;
     void (async () => {
-      // Detrás del negro: que baje todo y se dibujen unos cuadros de la
-      // escena del título (compila los materiales y arma el suelo cercano).
+      // Detrás del negro: que baje todo y se dibujen unos cuadros del juego
+      // (compila los materiales y arma el suelo cercano para cuando se empiece).
       const t0 = performance.now();
       while (performance.now() - t0 < 60000) {
         const k = assets.total ? assets.loaded / assets.total : 0;
@@ -377,26 +392,36 @@ async function main(): Promise<void> {
         if (assets.loaded === assets.total && performance.now() - assets.lastChange > 500) break;
         await nextFrame();
       }
-      const f0 = framesDrawn;
-      while (framesDrawn - f0 < 45) {
-        screens.bootProgress(0.85 + 0.15 * ((framesDrawn - f0) / 45));
+      // 20 cuadros, o 8 s en una máquina lenta (no quedarse en la barra).
+      const f0 = framesDrawn, w0 = performance.now();
+      while (framesDrawn - f0 < 20 && performance.now() - w0 < 8000) {
+        screens.bootProgress(0.85 + 0.15 * Math.max((framesDrawn - f0) / 20, (performance.now() - w0) / 8000));
         await nextFrame();
       }
+      // Un cuadro de la escena del título (compila sus materiales).
+      titleScene.render(renderer, 0);
       await screens.bootReady();
       introMusic?.start();
+      titleShown = true;
+      resize();
+      screens.setContinue(checkpoint && T.landings[checkpoint.landing] ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing) : null);
       screens.ready();
       // "Empezar" es el clic que prende el audio y toma el puntero; después,
       // negro, y vuelve la imagen desde los ojos.
-      await screens.waitForStart();
+      const choice = await screens.waitForStart();
       startAudio();
       input.requestLock();
       introMusic?.fadeOut(7);
       await screens.leaveTitle();
-      onTitle = false;
-      titleScene.hide();
-      shadowBody.group.visible = true;
+      // En el negro: al rellano guardado, o de cero.
+      if (choice === 'continue') resumeCheckpoint();
+      else if (checkpoint) clearCheckpoint();
+      titleShown = false;
+      resize();
       screens.fadeIn(4);
-      screens.showHint();
+      // La pista de controles, solo la primera vez.
+      if (choice === 'new') screens.showHint();
+      else screens.skipHint();
       started = true;
     })();
   } else {
@@ -428,6 +453,8 @@ async function main(): Promise<void> {
     if (resetHold > 5) {
       resetHold = 0;
       placeAt(T.start.x, T.start.z, true);
+      if (saveProgress) clearCheckpoint();
+      savedLanding = -1;
     }
 
     const W = input.isDown('KeyW') || input.isDown('ArrowUp');
@@ -506,6 +533,25 @@ async function main(): Promise<void> {
     rockFeel.frame();
 
     ascent.update(dt, s, ph, leash, world.sign);
+    // Punto de control: la piedra llegó a otro rellano.
+    if (saveProgress && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
+      savedLanding = ascent.lastLanding;
+      saveCheckpoint({
+        terrain: T.name,
+        landing: ascent.lastLanding,
+        maxHeight: ascent.maxHeight,
+        drift: ascent.drift,
+        dirt: [...s.dirt],
+        wound: [...s.wound],
+        scar: [...s.scar],
+      });
+      screens.flashSaved();
+    }
+    // Llegó arriba y la piedra cae hasta el comienzo: se vuelve a empezar.
+    if (saveProgress && ascent.finale && savedLanding !== -2) {
+      clearCheckpoint();
+      savedLanding = -2;
+    }
     // Se desequilibra: arranca el tema y suben los créditos (una vez).
     if (ascent.finale) credits.start();
     // En la cinemática no se oye el cuerpo del jugador.
@@ -644,11 +690,7 @@ async function main(): Promise<void> {
     if (!paused) hands.idle = input.active() ? 0 : hands.idle + sdt;
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
     shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow ? hands.group : null);
-    if (onTitle) {
-      titleScene.update(camera, time);
-      hands.group.visible = false;
-      shadowBody.group.visible = false;
-    } else inscriptions.update(camera);
+    inscriptions.update(camera);
     // La cinemática del final: la cámara deja al jugador y sigue a la piedra.
     const finale = ascent.finale;
     // Los brazos se van cuando la cámara deja los ojos (la sombra queda arriba).
@@ -657,7 +699,7 @@ async function main(): Promise<void> {
     if (!paused) credits.update(sdt);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
-    world.update(camera, onTitle && titleScene.ok ? TITLE_TIME : ascent.timeOfDay(), paused ? 0 : sdt);
+    world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
     weatherAudio?.update(weather());
     renderer.toneMappingExposure = world.exposure * settings.brightness;
@@ -682,8 +724,11 @@ async function main(): Promise<void> {
     post.lens = settings.visionFx ? lens : 0;
     post.white = leash.white;
     post.black = ascent.black;
-    post.render(world.scene, camera);
-    framesDrawn++;
+    if (titleShown) titleScene.render(renderer, now / 1000);
+    else {
+      post.render(world.scene, camera);
+      framesDrawn++;
+    }
     debug.update();
     input.endFrame();
   };

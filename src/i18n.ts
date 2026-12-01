@@ -29,8 +29,16 @@ let current: Lang | null = null;
 /** Pone el texto y lo cambia cuando cambia el idioma. */
 export function bind<E extends HTMLElement>(el: E, x: Text | string): E {
   el.textContent = t(x);
+  // Atar de nuevo el mismo elemento reemplaza su texto (no se acumulan).
+  unbind(el);
   if (typeof x !== 'string') bound.push({ el, x });
   return el;
+}
+
+/** Deja de cambiarlo con el idioma (por ejemplo, si se arma por dentro con otros elementos). */
+export function unbind(el: HTMLElement): void {
+  const i = bound.findIndex((b) => b.el === el);
+  if (i >= 0) bound.splice(i, 1);
 }
 
 /** Llama cada vez que cambia el idioma (no ya). */
@@ -42,7 +50,7 @@ onSettings((s) => {
   if (s.lang === current) return;
   const first = current === null;
   current = s.lang;
-  document.documentElement.lang = s.lang;
+  if (typeof document !== 'undefined') document.documentElement.lang = s.lang; // sin navegador (pruebas), no hay documento
   if (first) return;
   for (const b of bound) b.el.textContent = t(b.x);
   for (const fn of listeners) fn();

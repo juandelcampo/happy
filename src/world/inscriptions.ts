@@ -130,6 +130,15 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 13,
   },
   {
+    at: 223,
+    greek: ['ΟΥΤΟΣ Ο ΛΙΘΟΣ', 'ΟΥ ΣΟΣ ΕΣΤΙΝ'],
+    sub: L('Esta no es tu piedra.', 'This is not your stone.'),
+    pose: 'upright',
+    size: 1,
+    wear: 0.36,
+    seed: 37,
+  },
+  {
     at: 266,
     greek: ['ΒΟΥΛΟΙΜΗΝ ΑΝ', 'ΜΗ ΩΘΕΙΝ'],
     sub: L('Preferiría no empujar.', 'I would prefer not to push.'),
@@ -269,6 +278,8 @@ interface Face {
   away: THREE.Vector3;
   /** Giro del texto sobre la cara (rad). */
   roll: number;
+  /** Ancho del texto (m): lo que da la cara plana, entre estos dos. */
+  minW: number;
   maxW: number;
   map: THREE.Texture;
   paint: boolean;
@@ -334,6 +345,7 @@ export class Inscriptions {
           center,
           away: toStart.clone().negate(),
           roll: 0,
+          minW: 0.5,
           maxW: 2.4,
           map: greekTexture(GREEK, 0.38),
           paint: false,
@@ -463,7 +475,9 @@ export class Inscriptions {
       center,
       away: new THREE.Vector3(nx, 0, nz),
       roll,
-      maxW: 1.7 * size,
+      // La laja es rugosa: aunque la cara plana sea chica, que se lea.
+      minW: 1.15 * size,
+      maxW: 1.6 * size,
       map,
       paint,
       decal: null,
@@ -521,7 +535,7 @@ export class Inscriptions {
     const wl = reach(side.clone().negate()), wr = reach(side), hd = reach(up.clone().negate()), hu = reach(up);
     // Centrado en la cara, con un margen; el texto es el doble de ancho que de alto.
     const at = sp.at.clone().addScaledVector(side, (wr - wl) / 2).addScaledVector(up, (hu - hd) / 2);
-    const w = Math.min(f.maxW, Math.max(0.5, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2)));
+    const w = Math.min(f.maxW, Math.max(f.minW, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2)));
     const rot = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, n));
     f.decal = engrave(f.mesh, at, rot, w, w / 2, f.map, f.paint);
     this.group.add(f.decal);

@@ -4,10 +4,10 @@
 // Primero una pre-pantalla (boot): todo se carga y se dibuja en segundo plano,
 // detrás del negro, con una línea de progreso. Cuando está, "clic para
 // continuar": ese gesto deja sonar la música. Recién ahí se abre el título,
-// sobre la escena en vivo (titleScene.ts), ya completa.
+// sobre la piedra girando en el espacio (titleScene.ts), ya completa.
 
 import { LINES } from './credits.ts';
-import { L, bind } from './i18n.ts';
+import { L, type Text, bind, unbind } from './i18n.ts';
 import { Options } from './options.ts';
 import { Menu, focusQuiet, link } from './ui.ts';
 import { uiUnlock } from './uiSound.ts';
@@ -30,10 +30,17 @@ export class Screens {
   private onResume: (() => void) | null = null;
   private fade: HTMLDivElement;
   private hint: HTMLDivElement;
+  private saved: HTMLDivElement;
+  private savedTimer = 0;
   private hintShown = false;
   private hintDone = false;
   private isReady = false;
-  private startResolve: (() => void) | null = null;
+  private startResolve: ((choice: 'continue' | 'new') => void) | null = null;
+  private continueBtn: HTMLButtonElement;
+  private continueSub: HTMLElement;
+  private startBtn: HTMLButtonElement;
+  private hasSave = false;
+  private confirmNew = false;
 
   constructor(root: HTMLElement) {
     const overlay = () => this.options.isOpen || this.credits.isOpen;
@@ -42,10 +49,24 @@ export class Screens {
     el(this.title, 'shade', '');
     el(this.title, 'brand', `<h1>Happy</h1>`);
     this.titleMenu = new Menu(this.title, 'main-menu hidden', () => this.isReady && !!this.startResolve && !overlay());
-    this.titleMenu.add(L('empezar', 'start'), () => this.start());
+    // Continuar (si hay un rellano guardado), con el rellano debajo.
+    this.continueBtn = this.titleMenu.add('', () => this.start('continue'));
+    unbind(this.continueBtn);
+    this.continueBtn.textContent = '';
+    this.continueBtn.appendChild(bind(document.createElement('span'), L('continuar', 'continue')));
+    this.continueSub = this.continueBtn.appendChild(document.createElement('span'));
+    this.continueSub.className = 'sub';
+    this.continueBtn.classList.add('hidden');
+    this.startBtn = this.titleMenu.add(L('empezar', 'start'), () => this.newGame());
+    // Pedir confirmación se deshace al irse de la opción.
+    this.startBtn.addEventListener('blur', () => {
+      if (!this.confirmNew) return;
+      this.confirmNew = false;
+      bind(this.startBtn, L('nueva partida', 'new game'));
+    });
     this.titleMenu.add(L('opciones', 'options'), () => this.openOver(this.title, (cb) => this.options.open(cb)));
     this.titleMenu.add(L('créditos', 'credits'), () => this.openOver(this.title, (cb) => this.credits.open(cb)));
-    const tf = el(this.title, 'foot', `<span></span><span>v${__VERSION__}</span>`);
+    const tf = el(this.title, 'screen-foot', `<span></span><span>v${__VERSION__}</span>`);
     bind(tf.firstElementChild as HTMLElement, L('↑ ↓ elegir · Enter aceptar', '↑ ↓ select · Enter confirm'));
 
     this.pause = el(root, 'screen pause menu-screen hidden', '');
@@ -54,18 +75,18 @@ export class Screens {
     this.pauseMenu = new Menu(this.pause, 'main-menu', () => !!this.onResume && !overlay());
     this.pauseMenu.add(L('continuar', 'resume'), () => this.onResume?.());
     this.pauseMenu.add(L('opciones', 'options'), () => this.openOver(this.pause, (cb) => this.options.open(cb)));
-    bind(el(el(this.pause, 'foot', ''), '', ''), CONTROLS);
+    bind(el(el(this.pause, 'screen-foot', ''), '', ''), CONTROLS);
 
     this.options = new Options(root);
     this.credits = new CreditsPanel(root);
     this.fade = el(root, 'fade', '');
 
     this.boot = el(root, 'boot', '');
-    const card = el(this.boot, 'boot-card', '');
-    bind(el(card, 'boot-by', ''), L('un juego de Juan Pablo Cascini', 'a game by Juan Pablo Cascini'));
-    this.bootNote = bind(el(card, 'boot-note', ''), L('se juega mejor con auriculares', 'best played with headphones'));
+    const card = el(this.boot, 'boot-card', '<div class="boot-title">Happy</div>');
+    this.bootNote = el(card, 'boot-note', '');
     this.bootBar = el(el(this.boot, 'boot-track', ''), 'boot-bar', '');
     this.hint = bind(el(root, 'hint hidden', ''), CONTROLS);
+    this.saved = bind(el(root, 'saved hidden', ''), L('guardado', 'saved'));
 
   }
 
@@ -78,11 +99,29 @@ export class Screens {
     });
   }
 
-  private start(): void {
+  private start(choice: 'continue' | 'new'): void {
     const go = this.startResolve;
     if (!go) return;
     this.startResolve = null;
-    go();
+    go(choice);
+  }
+
+  /** Con algo guardado, empezar de nuevo pide un segundo clic. */
+  private newGame(): void {
+    if (!this.hasSave || this.confirmNew) {
+      this.start('new');
+      return;
+    }
+    this.confirmNew = true;
+    bind(this.startBtn, L('¿seguro? se pierde lo subido', 'sure? your progress will be lost'));
+  }
+
+  /** Hay un rellano guardado: "continuar" primero, y "empezar" pasa a "nueva partida". */
+  setContinue(where: Text | null): void {
+    this.hasSave = !!where;
+    this.continueBtn.classList.toggle('hidden', !where);
+    if (where) bind(this.continueSub, where);
+    bind(this.startBtn, where ? L('nueva partida', 'new game') : L('empezar', 'start'));
   }
 
   /** Cuánto se cargó (0..1). */
@@ -126,8 +165,8 @@ export class Screens {
     }, 900);
   }
 
-  /** Espera "empezar" (ese clic hace falta para el audio y el puntero). */
-  waitForStart(): Promise<void> {
+  /** Espera "continuar" o "empezar" (ese clic hace falta para el audio y el puntero). */
+  waitForStart(): Promise<'continue' | 'new'> {
     return new Promise((resolve) => (this.startResolve = resolve));
   }
 
@@ -164,10 +203,22 @@ export class Screens {
     } else if (!was) this.pauseMenu.focusFirst();
   }
 
+  /** Un aviso chico al llegar a un rellano (punto de control). */
+  flashSaved(): void {
+    this.saved.classList.remove('hidden');
+    clearTimeout(this.savedTimer);
+    this.savedTimer = window.setTimeout(() => this.saved.classList.add('hidden'), 2800);
+  }
+
   showHint(): void {
     if (this.hintShown) return;
     this.hintShown = true;
     setTimeout(() => this.hint.classList.remove('hidden'), 2500);
+  }
+
+  /** Sin pista (se retoma una partida: ya se sabe jugar). */
+  skipHint(): void {
+    this.hintShown = this.hintDone = true;
   }
 
   /** La pista desaparece tras los primeros metros empujados y no vuelve. */

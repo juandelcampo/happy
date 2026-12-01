@@ -1,0 +1,67 @@
+// El progreso: los rellanos son puntos de control. Al llegar a uno se guarda
+// en el navegador cuál fue, la altura máxima (de ella sale la hora) y cómo
+// están las manos. "Continuar" en el título arranca ahí, descansado. Al llegar
+// a la cima y caer la piedra, se borra: se vuelve a empezar desde abajo.
+
+import { L, type Text } from './i18n.ts';
+
+export interface Checkpoint {
+  v: 1;
+  terrain: string;
+  landing: number; // 0-based
+  maxHeight: number;
+  drift: number;
+  dirt: [number, number];
+  wound: [number, number];
+  scar: [number, number];
+  at: number; // Date.now()
+}
+
+const KEY = 'happy.progress';
+
+export function readCheckpoint(terrain: string): Checkpoint | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const c = JSON.parse(raw) as Checkpoint;
+    const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x));
+    if (c.v !== 1 || c.terrain !== terrain || !Number.isInteger(c.landing) || c.landing < 0) return null;
+    if (!Number.isFinite(c.maxHeight) || !pair(c.dirt) || !pair(c.wound) || !pair(c.scar)) return null;
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCheckpoint(c: Omit<Checkpoint, 'v' | 'at'>): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, at: Date.now(), ...c }));
+  } catch {
+    /* sin almacenamiento: no se guarda */
+  }
+}
+
+export function clearCheckpoint(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* nada */
+  }
+}
+
+// Los sectores de la montaña (mountain.ts ZONES), para nombrar el rellano.
+const SECTORS: Record<string, string> = {
+  'La base': 'The foot',
+  'La ladera': 'The slope',
+  'Los escalones': 'The steps',
+  'Las nubes': 'The clouds',
+  'Sobre las nubes': 'Above the clouds',
+};
+
+/** «rellano 9 · los escalones» / «landing 9 · the steps», a partir del nombre del rellano. */
+export function landingLabel(name: string, i: number): Text {
+  const sector = name.split(' · ')[1] ?? '';
+  const es = sector ? `rellano ${i + 1} · ${sector.toLowerCase()}` : `rellano ${i + 1}`;
+  const en = sector ? `landing ${i + 1} · ${(SECTORS[sector] ?? sector).toLowerCase()}` : `landing ${i + 1}`;
+  return L(es, en);
+}

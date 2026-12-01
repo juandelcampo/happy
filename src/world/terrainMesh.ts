@@ -3,6 +3,7 @@
 // baja por debajo del borde para tapar grietas entre niveles de detalle.
 
 import * as THREE from 'three';
+import { runoffAt, runoffReady, runoffStep } from './runoff.ts';
 import { terrain } from './terrain.ts';
 
 const CHUNK = 64;
@@ -25,6 +26,7 @@ export class TerrainMesh {
   private chunks: Chunk[] = [];
   private material: THREE.MeshStandardMaterial;
   private queue: Chunk[] = [];
+  private runoffDone = false;
 
   constructor() {
     this.material = groundMaterial();
@@ -50,6 +52,23 @@ export class TerrainMesh {
     for (let i = 0; i < budget && this.queue.length; i++) this.build(this.queue.shift()!);
   }
 
+  /**
+   * Por cuadro: avanza el mapa de escurrimiento (unos ms) y, cuando está
+   * listo, les pone el agua a los bloques que ya estaban armados.
+   */
+  tick(): void {
+    if (this.runoffDone) return;
+    if (!runoffStep(1.5)) return;
+    this.runoffDone = true;
+    for (const c of this.chunks) {
+      const g = c.mesh?.geometry;
+      if (!g) continue;
+      const pos = g.attributes.position, flow = g.attributes.flow as THREE.BufferAttribute;
+      for (let i = 0; i < flow.count; i++) flow.setX(i, runoffAt(pos.getX(i), pos.getZ(i)));
+      flow.needsUpdate = true;
+    }
+  }
+
   /** Arma todo de una vez (al cargar). */
   buildAll(cx: number, cz: number): void {
     this.update(cx, cz, 0);
@@ -72,6 +91,8 @@ export class TerrainMesh {
     const col = new Float32Array((gridCount + skirtCount) * 3);
     const uv = new Float32Array((gridCount + skirtCount) * 2);
     const snow = new Float32Array(gridCount + skirtCount);
+    const flow = new Float32Array(gridCount + skirtCount);
+    const water = runoffReady();
     const rgb: [number, number, number] = [0, 0, 0];
     const e = Math.max(0.5, step * 0.5);
     for (let iz = 0; iz < rows; iz++) {
@@ -89,6 +110,7 @@ export class TerrainMesh {
         T.colorAt(x, z, slope, rgb);
         const sn = T.snowAt ? T.snowAt(x, z, slope) : 0;
         snow[i] = sn;
+        if (water) flow[i] = runoffAt(x, z);
         col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
         col[i * 3 + 1] = rgb[1] + (SNOW_TINT[1] - rgb[1]) * sn;
         col[i * 3 + 2] = rgb[2] + (SNOW_TINT[2] - rgb[2]) * sn;
@@ -114,6 +136,7 @@ export class TerrainMesh {
       for (let q = 0; q < 3; q++) { nor[si * 3 + q] = nor[bi * 3 + q]; col[si * 3 + q] = col[bi * 3 + q] * 0.8; }
       uv[si * 2] = uv[bi * 2]; uv[si * 2 + 1] = uv[bi * 2 + 1];
       snow[si] = snow[bi];
+      flow[si] = flow[bi];
     });
     for (let k = 0; k < border.length; k++) {
       const a = border[k], bnext = border[(k + 1) % border.length];
@@ -126,6 +149,7 @@ export class TerrainMesh {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setAttribute('snow', new THREE.BufferAttribute(snow, 1));
+    geo.setAttribute('flow', new THREE.BufferAttribute(flow, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     if (c.mesh) {
@@ -199,21 +223,28 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   // Mojado (0..1), lo pone WeatherFx: el suelo se oscurece como la arena.
   const wet = { value: 0 };
   mat.userData.wet = wet;
+  // Agua que corre por las canaletas (0..1, según la lluvia) y el reloj.
+  const runoff = { value: 0 };
+  const time = { value: 0 };
+  mat.userData.runoff = runoff;
+  mat.userData.time = time;
   const snowMap = tex('snow_02_diff.jpg', true);
   const snowNormal = tex('snow_02_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.snowMap = { value: snowMap };
     sh.uniforms.snowNormal = { value: snowNormal };
     sh.uniforms.wet = wet;
+    sh.uniforms.runoff = runoff;
+    sh.uniforms.waterTime = time;
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nvarying float vSnow;\nvarying float vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nvarying float vSnow;\nvarying float vUp;\nfloat wetK = 0.0;\nfloat puddle = 0.0;',
+        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -234,15 +265,41 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         vec3 sat = mix(vec3(lum), diffuseColor.rgb, 1.25);
         diffuseColor.rgb = mix(diffuseColor.rgb, sat * 0.5, wetK);
         puddle = smoothstep(0.55, 0.85, wet) * smoothstep(0.985, 0.998, vUp) * smoothstep(0.85, 0.6, dot(tNear, vec3(0.3, 0.6, 0.1)) / 0.34 * patchW) * (1.0 - vSnow);
-        diffuseColor.rgb *= 1.0 - 0.35 * puddle;`,
+        diffuseColor.rgb *= 1.0 - 0.35 * puddle;
+        // Arroyitos: con lluvia fuerte se llenan primero las canaletas que
+        // juntan más agua y después las chicas. El borde serpentea (ruido de
+        // la textura) y el agua corre cuesta abajo (vDown: la normal acostada).
+        if (runoff > 0.001 && vFlow > 0.05) {
+          vec2 wp = vMapUv * ${UV_METERS.toFixed(2)};
+          vec2 dn = vDown / max(length(vDown), 0.06);
+          vec2 pn = vec2(-dn.y, dn.x);
+          float edge = (texture2D(map, wp * 0.09 + vec2(0.5, 0.2)).g / 0.17 - 1.0) * 0.12;
+          // Dónde hay agua; adentro, un hilo central solo en las canaletas
+          // grandes y, alrededor, hilos finos trenzados a lo largo de la corriente.
+          float level = 1.0 - runoff * 0.7;
+          float f = vFlow + edge;
+          float zone = smoothstep(level, level + 0.06, f);
+          float core = smoothstep(level + 0.27, level + 0.33, f);
+          float braid = texture2D(map, vec2(dot(wp, pn) * 0.9, dot(wp, dn) * 0.07)).g / 0.17;
+          float threads = smoothstep(0.95, 1.15, braid + (f - level) * 1.2);
+          water = max(core, zone * threads) * (1.0 - vSnow);
+          float sp = 0.9 + 1.6 * clamp(length(vDown), 0.0, 1.0);
+          ripple = texture2D(map, vec2(dot(wp, pn) * 0.45, dot(wp, dn) * 0.12 - waterTime * 0.35 * sp)).g / 0.17;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3, water);
+        }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);\nroughnessFactor = mix(roughnessFactor, 0.06, water);',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        // El agua refleja algo del cielo (el color de la niebla) y brilla donde corre.
+        '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * (0.07 + 0.16 * ripple * ripple);\n#endif',
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), puddle * 0.85);',
+        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(puddle * 0.85, water * 0.75));',
       );
   };
   return mat;

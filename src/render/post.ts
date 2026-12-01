@@ -115,8 +115,12 @@ export class Post {
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private mat: THREE.ShaderMaterial;
+  // Sin propiedades de parámetro (`private renderer` en el constructor):
+  // Node no las entiende, y las pruebas sin navegador llegan a este archivo.
+  private renderer: THREE.WebGLRenderer;
 
-  constructor(private renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.renderer = renderer;
     this.main = this.makeTarget(true);
     this.rockOnly = this.makeTarget(false);
     this.mat = new THREE.ShaderMaterial({

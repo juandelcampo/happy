@@ -61,7 +61,8 @@ export function devOptions(): DevOptions {
   const manos = q.get('manos');
   const o: DevOptions = {
     menu: false,
-    resume: !q.has('nuevo'),
+    // Con la presentación, desde la base como el público (salvo ?seguir).
+    resume: !q.has('nuevo') && !(q.has('intro') && !q.has('seguir')),
     intro: q.has('intro'),
     landing: tramo !== null ? Math.max(0, Math.round(tramo) - 1) : null,
     summit: q.has('cima'),
