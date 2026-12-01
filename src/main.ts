@@ -25,7 +25,7 @@ import { DebugPanel } from './debug/panel.ts';
 import { Input } from './input.ts';
 import { Credits } from './credits.ts';
 import { Screens } from './intro.ts';
-import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, updatePatch } from './physics.ts';
+import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, stepPhysics, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
 import { ShadowBody } from './player/shadowBody.ts';
@@ -406,7 +406,7 @@ async function main(): Promise<void> {
     acc = Math.min(acc + dt, PHYSICS_DT * 4);
     while (!cine && acc >= PHYSICS_DT) {
       applyRockForces(s, ph);
-      ph.world.step();
+      stepPhysics(ph);
       acc -= PHYSICS_DT;
       // Golpes de la piedra, leídos de los contactos reales.
       const hit = rockFeel.step(rockContacts(ph), P.rockMass, PHYSICS_DT, ph.pebbleHandles);

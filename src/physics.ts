@@ -29,6 +29,8 @@ export interface Physics {
   /** Handles de las piedritas, para reconocerlas en los contactos. */
   pebbleHandles: Set<number>;
   pebbleCenter: { x: number; z: number };
+  /** Fuerzas de contacto del último stepPhysics (las lee rockContacts). */
+  events: RAPIER.EventQueue;
 }
 
 let ready: Promise<void> | null = null;
@@ -142,7 +144,9 @@ export function createPhysics(): Physics {
     .setMassProperties(m, ROCK_COM, inertia, { x: 0, y: 0, z: 0, w: 1 })
     .setFriction(P.rockFriction)
     .setFrictionCombineRule(R.CoefficientCombineRule.Min)
-    .setRestitution(0.1);
+    .setRestitution(0.1)
+    .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS)
+    .setContactForceEventThreshold(0);
   const rockCollider = world.createCollider(colDesc, rock);
 
   const cx = Math.round(start.x / PATCH_SNAP) * PATCH_SNAP;
@@ -158,6 +162,7 @@ export function createPhysics(): Physics {
     pebbles: [],
     pebbleHandles: new Set(),
     pebbleCenter: { x: 1e9, z: 1e9 },
+    events: new R.EventQueue(true),
   };
   updatePatch(ph);
   return ph;
@@ -183,41 +188,68 @@ export interface RockContact {
   touching: Set<number>;
 }
 
-/** Lee los contactos de la piedra después de un paso de física. */
+/** Un paso de física que registra las fuerzas de contacto (para rockContacts). */
+export function stepPhysics(ph: Physics): void {
+  ph.world.step(ph.events);
+}
+
+/** Lee los contactos de la piedra después de un paso dado con stepPhysics.
+ *
+ *  La carga sale de los eventos de fuerza de contacto, no de
+ *  contactImpulse(): contra el heightfield del terreno Rapier devuelve
+ *  impulso 0 en todos los puntos (solo las piedritas y los frenos daban
+ *  algo), y sin piedritas debajo la piedra parecía estar en el aire: el
+ *  crujido se apagaba aunque siguiera rodando. */
 export function rockContacts(ph: Physics): RockContact {
   const rc = ph.rockCollider;
+  const force = new Map<number, number>();
+  ph.events.drainContactForceEvents((e) => {
+    const other = e.collider1() === rc.handle ? e.collider2() : e.collider1();
+    force.set(other, (force.get(other) ?? 0) + e.totalForceMagnitude());
+  });
   const v = ph.rock.linvel();
   const w = ph.rock.angvel();
   const c = ph.rock.worldCom();
-  let impulse = 0, slip = 0, lever = 0;
+  let impulse = 0, slip = 0, lever = 0, weighed = 0;
   const touching = new Set<number>();
   const o = rc.translation();
   const q = rc.rotation();
-  ph.world.contactPairsWith(rc, (other) => {
+  for (const [h, f] of force) {
+    if (!(f > 0)) continue;
+    const imp = f * PHYSICS_DT;
+    touching.add(h);
+    impulse += imp;
+    const other = ph.world.getCollider(h);
+    if (!other) continue;
+    // Puntos de apoyo: los que tocan de verdad (no los predichos a unos
+    // centímetros), todos con el mismo peso dentro del par.
+    let s = 0, l = 0, k = 0;
     ph.world.contactPair(rc, other, (m, flipped) => {
       const n = m.numContacts();
       for (let i = 0; i < n; i++) {
-        const imp = m.contactImpulse(i);
-        if (imp <= 0) continue;
+        if (m.contactDist(i) > 0.01) continue;
         // El punto en coordenadas de la piedra, llevado al mundo.
-        const l = flipped ? m.localContactPoint2(i) : m.localContactPoint1(i);
-        if (!l) continue;
-        const p = rotate(q, l);
-        touching.add(other.handle);
+        const lp = flipped ? m.localContactPoint2(i) : m.localContactPoint1(i);
+        if (!lp) continue;
+        const p = rotate(q, lp);
         const rx = p.x + o.x - c.x, ry = p.y + o.y - c.y, rz = p.z + o.z - c.z;
         // Velocidad del punto de la piedra que toca: v + ω × r.
         const px = v.x + w.y * rz - w.z * ry;
         const py = v.y + w.z * rx - w.x * rz;
         const pz = v.z + w.x * ry - w.y * rx;
-        impulse += imp;
-        slip += Math.hypot(px, py, pz) * imp;
-        lever += Math.hypot(rx, ry, rz) * imp;
+        s += Math.hypot(px, py, pz);
+        l += Math.hypot(rx, ry, rz);
+        k++;
       }
     });
-  });
-  if (impulse > 0) {
-    slip /= impulse;
-    lever /= impulse;
+    if (!k) continue;
+    slip += (s / k) * imp;
+    lever += (l / k) * imp;
+    weighed += imp;
+  }
+  if (weighed > 0) {
+    slip /= weighed;
+    lever /= weighed;
   }
   return { impulse, slip, lever, touching };
 }

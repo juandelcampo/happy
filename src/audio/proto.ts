@@ -63,6 +63,11 @@ export class ProtoAudio {
   private clicks: ClickBank;
   private crackleT = Infinity;
   private sandT = Infinity;
+  /** Granos pendientes por destino; se mezclan juntos en flushGrains(). */
+  private grains = new Map<AudioNode, { at: number; buf: AudioBuffer; rate: number; gain: number }[]>();
+  private grainFlush = false;
+  /** Un panner fijo por mano (antes uno nuevo por cada apoyo). */
+  private handPans: StereoPannerNode[] = [];
   private windGain: GainNode;
   private nextBreath = 0;
   private breathIn = true;
@@ -155,11 +160,12 @@ export class ProtoAudio {
     this.rockPan.panningModel = 'HRTF';
     this.rockPan.distanceModel = 'linear';
     this.rockPan.rolloffFactor = 0; // el volumen por distancia lo llevamos a mano
-    // Todo lo de la piedra más opaco: estante de agudos −8 dB desde 2 kHz.
+    // Todo lo de la piedra más opaco: estante de agudos −12 dB desde 1,2 kHz
+    // (con −8 dB desde 2 kHz el ripio sonaba demasiado brillante).
     const dull = this.ctx.createBiquadFilter();
     dull.type = 'highshelf';
-    dull.frequency.value = 2000;
-    dull.gain.value = -8;
+    dull.frequency.value = 1200;
+    dull.gain.value = -12;
     this.rockIn.connect(dull).connect(this.rockAir).connect(this.rockPan).connect(this.master);
     this.rockWet = this.ctx.createGain();
     this.rockWet.gain.value = 0;
@@ -339,13 +345,8 @@ export class ProtoAudio {
     const bank = this.clicks.sand;
     while (this.sandT < end) {
       if (this.sandT >= now) {
-        const src = this.ctx.createBufferSource();
-        src.buffer = bank[Math.floor(Math.random() * bank.length)];
-        src.playbackRate.value = 0.85 + Math.random() * 0.3;
-        const g = this.ctx.createGain();
-        g.gain.value = amp * (0.4 + Math.random() * 0.6);
-        src.connect(g).connect(this.rockIn);
-        src.start(this.sandT);
+        const buf = bank[Math.floor(Math.random() * bank.length)];
+        this.grain(this.sandT, buf, 0.85 + Math.random() * 0.3, amp * (0.4 + Math.random() * 0.6), this.rockIn);
       }
       this.sandT += -Math.log(1 - Math.random()) / rate;
     }
@@ -355,12 +356,8 @@ export class ProtoAudio {
   private avalanche(at: number, n: number, spread: number, amp: number, surface: string): void {
     // Arenilla que se escurre con el golpe.
     for (let i = 0; i < n * 2; i++) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
-      const g = this.ctx.createGain();
-      g.gain.value = amp * 0.25 * (0.4 + Math.random() * 0.6);
-      src.connect(g).connect(this.rockIn);
-      src.start(at + Math.random() * spread * 2.5);
+      const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
+      this.grain(at + Math.random() * spread * 2.5, buf, 1, amp * 0.25 * (0.4 + Math.random() * 0.6), this.rockIn);
     }
     for (let i = 0; i < n; i++) {
       const t = at + Math.pow(Math.random(), 1.5) * spread;
@@ -379,14 +376,9 @@ export class ProtoAudio {
       : a > 0.1 && r < 0.5 ? this.clicks.big
       : this.clicks.small;
     const buf = bank[Math.floor(Math.random() * bank.length)];
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
     // Tierra: más sordo; roca: un poco más seco y agudo.
-    src.playbackRate.value = (surface === 'rock' ? 1.1 : surface === 'gravel' ? 1 : 0.8) * (0.9 + Math.random() * 0.2);
-    const g = this.ctx.createGain();
-    g.gain.value = Math.min(a, 1.2);
-    src.connect(g).connect(this.rockIn);
-    src.start(at);
+    const rate = (surface === 'rock' ? 1.1 : surface === 'gravel' ? 1 : 0.8) * (0.9 + Math.random() * 0.2);
+    this.grain(at, buf, rate, Math.min(a, 1.2), this.rockIn);
     if (!chain) return;
     if (bank === this.clicks.chunk && Math.random() < 0.3) {
       // Un cascote que se suelta y rebota: clac... clac.. clac.clac
@@ -548,9 +540,12 @@ export class ProtoAudio {
 
   /** Destino de un sonido de mano: un poco hacia su lado. */
   private handOut(side: number): AudioNode {
-    const p = this.ctx.createStereoPanner();
-    p.pan.value = side === 0 ? -0.45 : 0.45;
-    p.connect(this.master);
+    let p = this.handPans[side];
+    if (!p) {
+      p = this.handPans[side] = this.ctx.createStereoPanner();
+      p.pan.value = side === 0 ? -0.45 : 0.45;
+      p.connect(this.master);
+    }
     return p;
   }
 
@@ -585,13 +580,55 @@ export class ProtoAudio {
   /** Un granito de tierra o arena. */
   private grit(at: number, gain: number, out: AudioNode): void {
     const bank = Math.random() < 0.5 ? this.clicks.sand : this.clicks.small;
-    const src = this.ctx.createBufferSource();
-    src.buffer = bank[Math.floor(Math.random() * bank.length)];
-    src.playbackRate.value = 0.9 + Math.random() * 0.4;
-    const g = this.ctx.createGain();
-    g.gain.value = gain * (0.4 + Math.random() * 0.6);
-    src.connect(g).connect(out);
-    src.start(at);
+    this.grain(at, bank[Math.floor(Math.random() * bank.length)], 0.9 + Math.random() * 0.4, gain * (0.4 + Math.random() * 0.6), out);
+  }
+
+  /** Un grano (chasquido de milisegundos) a mezclar. No crea nodos: los
+   *  granos de una misma tanda se suman en JS a un solo buffer (flushGrains).
+   *  Con un nodo por grano eran cientos por segundo empujando, y el hilo de
+   *  audio no daba abasto: se cortaba todo (pasos, respiración), sobre todo
+   *  girando la piedra, que suma golpes con avalancha. */
+  private grain(at: number, buf: AudioBuffer, rate: number, gain: number, out: AudioNode): void {
+    let list = this.grains.get(out);
+    if (!list) this.grains.set(out, (list = []));
+    list.push({ at, buf, rate, gain });
+    if (!this.grainFlush) {
+      this.grainFlush = true;
+      // Al terminar la tarea actual (el cuadro): todo lo de este cuadro junto.
+      queueMicrotask(() => this.flushGrains());
+    }
+  }
+
+  /** Mezcla los granos pendientes: un buffer y un nodo por destino. */
+  private flushGrains(): void {
+    this.grainFlush = false;
+    const sr = this.ctx.sampleRate;
+    const now = this.ctx.currentTime;
+    for (const [out, list] of this.grains) {
+      let t0 = Infinity, t1 = 0;
+      for (const g of list) {
+        g.at = Math.max(g.at, now);
+        t0 = Math.min(t0, g.at);
+        t1 = Math.max(t1, g.at + g.buf.duration / g.rate);
+      }
+      const b = this.ctx.createBuffer(1, Math.ceil((t1 - t0) * sr) + 2, sr);
+      const d = b.getChannelData(0);
+      for (const g of list) {
+        const src = g.buf.getChannelData(0);
+        const off = Math.round((g.at - t0) * sr);
+        // Cambio de velocidad con interpolación lineal, como playbackRate.
+        const n = Math.min(Math.floor((src.length - 1) / g.rate), d.length - off);
+        for (let i = 0; i < n; i++) {
+          const x = i * g.rate, j = x | 0;
+          d[off + i] += g.gain * (src[j] + (src[j + 1] - src[j]) * (x - j));
+        }
+      }
+      const s = this.ctx.createBufferSource();
+      s.buffer = b;
+      s.connect(out);
+      s.start(t0);
+    }
+    this.grains.clear();
   }
 
   // ── Ambiente ───────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 // Un cuadro del juego sin navegador, igual que el loop de main.ts: contacto,
 // resbalón o caminata; cansancio, manos, correa y física a paso fijo.
-import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, updatePatch } from '../src/physics.ts';
+import { RockFeel, type RockHit } from '../src/audio/rockFeel.ts';
+import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, stepPhysics, updatePatch } from '../src/physics.ts';
 import { updateFatigue } from '../src/player/body.ts';
 import { type LeashState, createLeash, updateLeash } from '../src/player/leash.ts';
 import {
@@ -22,6 +23,10 @@ export interface Sim {
   t: number;
   /** Veces que la correa devolvió al jugador a la piedra. */
   leashReturns: number;
+  /** Lo que el audio lee de los contactos de la piedra, como en main.ts. */
+  feel: RockFeel;
+  /** Golpes leídos (tiempo de la simulación y golpe). */
+  hits: { t: number; hit: RockHit }[];
 }
 
 let ready: Promise<void> | null = null;
@@ -45,7 +50,7 @@ export function simAtRock(x: number, z: number, opts: { leash?: boolean; ph?: Ph
   placeRock(ph, x, z);
   const s = createPlayerState();
   s.pos = { x, y: heightAt(x, z - 1.2), z: z - 1.2 };
-  return { ph, s, leash: opts.leash ? createLeash() : null, acc: 0, t: 0, leashReturns: 0 };
+  return { ph, s, leash: opts.leash ? createLeash() : null, acc: 0, t: 0, leashReturns: 0, feel: new RockFeel(), hits: [] };
 }
 
 /** Piedra asentada en (rx, rz) y el jugador caminando en (x, z), mirando a `yaw`. */
@@ -91,9 +96,12 @@ export function frame(sim: Sim, intent: Intent): SimEvent[] {
   sim.acc = Math.min(sim.acc + dt, PHYSICS_DT * 4);
   while (sim.acc >= PHYSICS_DT) {
     applyRockForces(s, ph);
-    ph.world.step();
+    stepPhysics(ph);
     sim.acc -= PHYSICS_DT;
+    const hit = sim.feel.step(rockContacts(ph), ph.rock.mass(), PHYSICS_DT, ph.pebbleHandles);
+    if (hit) sim.hits.push({ t: sim.t, hit });
   }
+  sim.feel.frame();
   return ev;
 }
 

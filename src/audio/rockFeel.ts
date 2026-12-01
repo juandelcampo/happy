@@ -54,7 +54,9 @@ export class RockFeel {
       this.lever = c.lever;
       if (this.air > 0.06 && load > 0.8) {
         hit = { strength: load, landing: true, air: this.air };
-      } else if (load - this.avgLoad > 0.35 && this.cooldown <= 0) {
+      } else if (load - this.avgLoad > 1 && this.cooldown <= 0) {
+        // Umbral alto: la carga contra el terreno es ruidosa (el casco rueda
+        // de arista en arista); solo los picos claros son un golpe.
         hit = { strength: load - this.avgLoad, landing: false, air: 0 };
       }
       this.avgLoad += (load - this.avgLoad) * (dt / 0.2);
