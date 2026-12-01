@@ -26,7 +26,7 @@ import { Input } from './input.ts';
 import { Arrival } from './arrival.ts';
 import { Credits } from './credits.ts';
 import { setFinaleStage } from './finale.ts';
-import { SkyFire, heatOf } from './meteor.ts';
+import { SkyFire } from './meteor.ts';
 import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
 import { ZoneMusic } from './zoneMusic.ts';
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
     placeAt(T.start.x, T.start.z, true);
     onArrived = arrived;
     arrivalCam = true;
-    arrival = new Arrival(root, skyFire, world.rock, heatOf(world.rock.material as THREE.MeshStandardMaterial), rest, restQ, {
+    arrival = new Arrival(root, skyFire, world.rock, null, rest, restQ, {
       onCrater: () => {
         setCrater(1);
         showCrater();
