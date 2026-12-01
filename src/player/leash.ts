@@ -5,6 +5,10 @@
 // Distancia efectiva = √(horizontal² + (2 × altura por encima de la piedra)²).
 // Acercarse nunca se castiga: la intensidad solo crece si la distancia
 // efectiva aumenta; si no, baja al doble de velocidad.
+//
+// Al empezar el jugador está lejos (la piedra cae del cielo a unos metros):
+// la correa se arma con holgura desde donde está, y la holgura solo se
+// achica. Lo único cómodo es ir hacia la piedra.
 
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
@@ -22,11 +26,23 @@ export interface LeashState {
   phase: WhiteoutPhase;
   phaseT: number;
   rockStill: boolean;
+  /** m de más sin efectos (se achica al acercarse; 0 = la correa de siempre). */
+  slack: number;
 }
 
 export function createLeash(): LeashState {
-  return { enabled: true, distance: 0, intensity: 0, atMaxT: 0, white: 0, phase: 'none', phaseT: 0, rockStill: true };
+  return { enabled: true, distance: 0, intensity: 0, atMaxT: 0, white: 0, phase: 'none', phaseT: 0, rockStill: true, slack: 0 };
 }
+
+/** Prende la correa desde donde está el jugador (lejos de la piedra). */
+export function armLeash(l: LeashState, s: PlayerState, ph: Physics): void {
+  l.enabled = true;
+  l.distance = effectiveDistance(s, ph);
+  l.slack = Math.max(0, l.distance - P.leashFree);
+}
+
+/** Con holgura, el margen hasta el blanco es corto: alejarse se siente enseguida. */
+const SLACK_BAND = 9;
 
 /** Distancia efectiva jugador–piedra. */
 export function effectiveDistance(s: PlayerState, ph: Physics): number {
@@ -82,12 +98,16 @@ export function updateLeash(l: LeashState, s: PlayerState, ph: Physics, dt: numb
     return false;
   }
 
-  const target = Math.min(1, Math.max(0, (d - P.leashFree) / (P.leashLimit - P.leashFree)));
+  // La holgura solo se achica (acercarse la gasta).
+  if (l.slack > 0) l.slack = Math.min(l.slack, Math.max(0, d - P.leashFree));
+  const free = P.leashFree + l.slack;
+  const limit = l.slack > 0 ? free + SLACK_BAND : P.leashLimit;
+  const target = Math.min(1, Math.max(0, (d - free) / (limit - free)));
   if (growing) l.intensity = Math.min(target, l.intensity + dt / P.leashRise);
   else l.intensity = Math.max(0, l.intensity - (2 * dt) / P.leashRise);
 
   l.atMaxT = l.intensity > 0.98 && growing ? l.atMaxT + dt : Math.max(0, l.atMaxT - dt);
-  if (d > P.leashLimit || l.atMaxT > 4) {
+  if (d > limit || l.atMaxT > 4) {
     l.phase = 'out';
     l.phaseT = 0;
     l.atMaxT = 0;

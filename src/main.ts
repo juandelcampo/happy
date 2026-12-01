@@ -42,7 +42,7 @@ import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
 import { Inscriptions } from './world/inscriptions.ts';
 import { updateWear } from './player/wear.ts';
-import { createLeash, leashLocked, updateLeash } from './player/leash.ts';
+import { armLeash, createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
   applyRockForces,
@@ -59,7 +59,7 @@ import { type Intent, type SimEvent, createPlayerState, smoothstep } from './pla
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
-import { setCrater } from './world/crater.ts';
+import { craterSite, setCrater } from './world/crater.ts';
 import { Relics } from './world/relics.ts';
 import { buildWorld } from './world/scene.ts';
 import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
@@ -74,6 +74,10 @@ async function main(): Promise<void> {
   const screens = new Screens(root);
   /** El título en pantalla: se dibuja su escena (la piedra en el espacio) en lugar del juego. */
   let titleShown = false;
+  /** El final en el espacio: se dibuja su escena en lugar del juego. */
+  let spaceShown = false;
+  /** El mundo no se oye (en el espacio y de vuelta en el título). */
+  let worldMuted = false;
   const credits = new Credits(root);
   // Los temas de la subida: con la lluvia y al salir de las nubes.
   const zoneMusic = new ZoneMusic();
@@ -85,7 +89,7 @@ async function main(): Promise<void> {
   }
 
   // La música del título (suena desde el clic de la pre-pantalla).
-  const introMusic = dev.intro && !dev.menu ? new IntroMusic() : null;
+  let introMusic = dev.intro && !dev.menu ? new IntroMusic() : null;
   introMusic?.setVolume(settings.volume * settings.music);
 
   // Lo que se baja (modelos, texturas): para la línea de progreso y para
@@ -124,7 +128,7 @@ async function main(): Promise<void> {
   world.scene.add(flashLight);
   const skyFire = new SkyFire(flashLight);
   world.scene.add(skyFire.group);
-  setFinaleStage({ scene: world.scene, fx: skyFire, rock: world.rock });
+  setFinaleStage({ rock: world.rock });
   screens.bootProgress(0.4);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
@@ -140,8 +144,8 @@ async function main(): Promise<void> {
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // El título es solo una piedra: a resolución completa.
-    const k = titleShown ? Math.min(devicePixelRatio || 1, 2) : P.renderScale;
+    // El título es solo una piedra (y el final, el espacio): a resolución completa.
+    const k = titleShown || spaceShown ? Math.min(devicePixelRatio || 1, 2) : P.renderScale;
     const rw = Math.max(1, Math.floor(w * k));
     const rh = Math.max(1, Math.floor(h * k));
     renderer.setSize(rw, rh, false);
@@ -184,12 +188,11 @@ async function main(): Promise<void> {
   };
   placeAt(T.start.x, T.start.z, true);
 
-  // La presentación: la piedra cae del cielo (arrival.ts). Mientras dura,
-  // la cámara es de la toma y el jugador no está (ni manos ni sombra).
+  // La presentación: la piedra cae del cielo (arrival.ts), con el jugador
+  // ya caminando a unos metros. Hasta que cae, la piedra está apagada (sin
+  // física, sin chocar) y no se la puede empujar; la correa, tampoco.
   let arrival: Arrival | null = null;
-  let arrivalCam = false;
-  let onArrived: (() => void) | null = null;
-  const beginArrival = (arrived: () => void) => {
+  const beginArrival = () => {
     arrival?.dispose();
     skyFire.clear();
     // Dónde y cómo queda la piedra, con el cráter (como la deja la física).
@@ -204,19 +207,50 @@ async function main(): Promise<void> {
     world.ground.rebuildNear(T.start.x, T.start.z, 20);
     world.refreshPebbles();
     placeAt(T.start.x, T.start.z, true);
-    onArrived = arrived;
-    arrivalCam = true;
-    arrival = new Arrival(root, skyFire, world.rock, null, rest, restQ, {
+    ph.rock.setEnabled(false);
+    leash.enabled = false;
+    // El jugador, a unos metros, de costado.
+    const c = craterSite();
+    const u = c ? new THREE.Vector3(c.ux, 0, c.uz) : new THREE.Vector3(0, 0, 1);
+    // (De ese lado se llega a la piedra caminando, sin los bordes empinados
+    // de la meseta: 75° del eje, a 34 m.)
+    const th = Math.atan2(u.z, u.x) - (75 * Math.PI) / 180;
+    const spawn = rest.clone().add(new THREE.Vector3(Math.cos(th) * 34, 0, Math.sin(th) * 34));
+    s.phase = 'walking';
+    s.pos = { x: spawn.x, y: heightAt(spawn.x, spawn.z), z: spawn.z };
+    // Mirando entre la piedra y la montaña (de ahí va a venir).
+    const toSite = new THREE.Vector3(rest.x - spawn.x, 0, rest.z - spawn.z).normalize();
+    const look = toSite.add(u.clone().multiplyScalar(-0.6)).normalize();
+    s.lookYaw = s.bodyYaw = s.pushYaw = Math.atan2(-look.x, -look.z);
+    s.pitch = 0.12;
+    arrival = new Arrival(root, skyFire, world.rock, rest, restQ, u, {
+      onImpact: () => {
+        // Cerca, sacude; si estaba justo ahí, lo tira a un costado.
+        const d = Math.hypot(s.pos.x - rest.x, s.pos.z - rest.z);
+        s.shake = Math.max(s.shake, THREE.MathUtils.clamp(1.4 - d / 45, 0.15, 1));
+        if (d < 4.5) {
+          const k = 4.5 / Math.max(d, 0.01);
+          s.pos.x = rest.x + (s.pos.x - rest.x) * k + (d < 0.01 ? 4.5 : 0);
+          s.pos.z = rest.z + (s.pos.z - rest.z) * k;
+          s.pos.y = heightAt(s.pos.x, s.pos.z);
+          audio?.knocked();
+        }
+      },
       onCrater: () => {
         setCrater(1);
         showCrater();
         world.refreshPebbles();
-        placeAt(T.start.x, T.start.z, true);
       },
-      onCover: () => {
-        arrivalCam = false;
-        onArrived?.();
-        onArrived = null;
+      onRock: () => {
+        // La física con el suelo nuevo, y la piedra apoyada como se calculó.
+        ph.rock.setEnabled(true);
+        ph.rock.setTranslation(rest, true);
+        ph.rock.setRotation(restQ, true);
+        ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        updatePatch(ph, true);
+        if (!dev.noLeash) armLeash(leash, s, ph);
+        screens.showHint();
       },
     });
   };
@@ -342,9 +376,10 @@ async function main(): Promise<void> {
   // Opciones del jugador: se aplican ya y cada vez que cambian. Después del
   // panel de depuración, que carga sus parámetros guardados (resolución y fps
   // también se tocan desde ahí).
-  const applyVolumes = () => {
-    audio?.setVolume(settings.volume * settings.sfx);
-    weatherAudio?.setVolume(settings.volume * settings.sfx);
+  const applyVolumes = (tau = 0.05) => {
+    const heard = worldMuted ? 0 : 1;
+    audio?.setVolume(settings.volume * settings.sfx * heard, tau);
+    weatherAudio?.setVolume(settings.volume * settings.sfx * heard, tau);
     credits.setVolume(settings.volume * settings.music);
     zoneMusic.setVolume(settings.volume * settings.music);
     introMusic?.setVolume(settings.volume * settings.music);
@@ -404,7 +439,7 @@ async function main(): Promise<void> {
   // público: en desarrollo, saltar de tramo no pisa lo guardado.
   const saveProgress = dev.intro && !dev.menu;
   let savedLanding = -1;
-  const checkpoint = saveProgress ? readCheckpoint(T.name) : null;
+  let checkpoint = saveProgress ? readCheckpoint(T.name) : null;
   const resumeCheckpoint = () => {
     if (!checkpoint || !T.landings[checkpoint.landing]) return;
     teleport(checkpoint.landing);
@@ -416,6 +451,62 @@ async function main(): Promise<void> {
     savedLanding = checkpoint.landing;
   };
   let framesDrawn = 0;
+
+  /** El título: elegir, y al juego (de cero o desde el rellano guardado). */
+  const runTitle = async () => {
+    checkpoint = saveProgress ? readCheckpoint(T.name) : null;
+    titleShown = true;
+    resize();
+    screens.setContinue(checkpoint && T.landings[checkpoint.landing] ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing) : null);
+    screens.ready();
+    // "Empezar" es el clic que prende el audio y toma el puntero; después,
+    // negro, y vuelve la imagen desde los ojos.
+    const choice = await screens.waitForStart();
+    startAudio();
+    input.requestLock();
+    introMusic?.fadeOut(7);
+    await screens.leaveTitle();
+    worldMuted = false;
+    applyVolumes();
+    // En el negro: al rellano guardado, o de cero.
+    if (choice === 'continue') resumeCheckpoint();
+    else if (checkpoint) clearCheckpoint();
+    titleShown = false;
+    resize();
+    if (choice === 'new') {
+      // De cero: se camina de noche y al rato la piedra cae del cielo; la
+      // pista de controles aparece cuando está en el suelo.
+      beginArrival();
+      started = true;
+      screens.fadeIn(3);
+      return;
+    }
+    screens.fadeIn(4);
+    screens.skipHint();
+    started = true;
+  };
+
+  /** Terminó el final (negro): de vuelta al título, todo de cero. */
+  const backToTitle = () => {
+    started = false;
+    credits.stop();
+    if (document.pointerLockElement) document.exitPointerLock();
+    screens.backToTitle();
+    arrival?.dispose();
+    arrival = null;
+    placeAt(T.start.x, T.start.z, true);
+    savedLanding = -1;
+    spaceShown = false;
+    worldMuted = true;
+    applyVolumes();
+    // El título vuelve con su música (también si se llegó sin pasar por él).
+    if (!introMusic) {
+      introMusic = new IntroMusic();
+      introMusic.setVolume(settings.volume * settings.music);
+      introMusic.start();
+    } else introMusic.restart();
+    void runTitle();
+  };
 
   if (dev.menu) {
     // Desarrollo: elegir dónde arrancar; el clic de elegir prende audio y mouse.
@@ -461,40 +552,13 @@ async function main(): Promise<void> {
       titleScene.render(renderer, 0);
       await screens.bootReady();
       introMusic?.start();
-      titleShown = true;
-      resize();
-      screens.setContinue(checkpoint && T.landings[checkpoint.landing] ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing) : null);
-      screens.ready();
-      // "Empezar" es el clic que prende el audio y toma el puntero; después,
-      // negro, y vuelve la imagen desde los ojos.
-      const choice = await screens.waitForStart();
-      startAudio();
-      input.requestLock();
-      introMusic?.fadeOut(7);
-      await screens.leaveTitle();
-      // En el negro: al rellano guardado, o de cero.
-      if (choice === 'continue') resumeCheckpoint();
-      else if (checkpoint) clearCheckpoint();
-      titleShown = false;
-      resize();
-      if (choice === 'new') {
-        // De cero: la piedra cae del cielo; con el polvo, a los ojos del
-        // jugador, y la pista de controles (solo la primera vez).
-        beginArrival(() => {
-          screens.showHint();
-          started = true;
-        });
-        screens.fadeIn(2.5);
-        return;
-      }
-      screens.fadeIn(4);
-      screens.skipHint();
-      started = true;
+      await runTitle();
     })();
   } else if (dev.arrival) {
     // Desarrollo: la presentación sin título (un clic prende audio y mouse).
     screens.skip();
-    beginArrival(() => (started = true));
+    beginArrival();
+    started = true;
     canvas.addEventListener('click', () => {
       startAudio();
       if (!input.locked) input.requestLock();
@@ -549,6 +613,8 @@ async function main(): Promise<void> {
           handR: input.isDown('Mouse2') || fakeClick === 1,
         };
     if (first) fakeClick = -1;
+    // Antes de que caiga la piedra no hay nada que empujar.
+    if (arrival && !arrival.rockReady) intent.push = intent.handL = intent.handR = intent.leave = false;
 
     if (first && !freeCam.on && !leashLocked(leash) && ascent.phase !== 'end') {
       const k = settings.sensitivity;
@@ -629,8 +695,15 @@ async function main(): Promise<void> {
       clearCheckpoint();
       savedLanding = -2;
     }
-    // Se desequilibra: arranca el tema y suben los créditos (una vez).
-    if (ascent.finale) credits.start();
+    // El corte al espacio: arranca el tema con los créditos, y el mundo se calla.
+    if (ascent.finale) {
+      credits.start();
+      if (!worldMuted) {
+        // Se apaga con el fundido a negro de la cima.
+        worldMuted = true;
+        applyVolumes(0.5);
+      }
+    }
     // En la cinemática no se oye el cuerpo del jugador.
     if (audio) audio.quietBody = !!ascent.finale;
     // Los golpes de la caída, oídos desde la cámara.
@@ -776,7 +849,7 @@ async function main(): Promise<void> {
     if (finale && finale.t > 1) hands.group.visible = false;
     if (finale && !freeCam.on) finale.camera(camera, paused ? 0 : sdt);
     finale?.sound(audio, camera);
-    // La presentación: la toma, y después el polvo y el humo de la piedra.
+    // La presentación: la piedra que cae, el polvo y el humo.
     if (arrival) {
       if (!paused) arrival.update(sdt, camera, audio);
       if (arrival.done) {
@@ -784,8 +857,6 @@ async function main(): Promise<void> {
         arrival = null;
       }
     }
-    hands.group.visible &&= !arrivalCam;
-    shadowBody.group.visible = !arrivalCam;
     if (!paused) skyFire.update(sdt, camera, renderer.domElement.height);
     if (!paused) credits.update(sdt);
     if (started && !paused)
@@ -818,11 +889,19 @@ async function main(): Promise<void> {
     post.lens = settings.visionFx ? lens : 0;
     post.white = Math.max(leash.white, skyFire.white);
     post.black = ascent.black;
+    const inSpace = !!finale && finale.inSpace;
+    if (inSpace !== spaceShown) {
+      spaceShown = inSpace;
+      resize();
+    }
     if (titleShown) titleScene.render(renderer, now / 1000);
+    else if (finale && inSpace) finale.render(post, renderer.domElement.width, renderer.domElement.height, paused ? 0 : sdt);
     else {
       post.render(world.scene, camera);
       framesDrawn++;
     }
+    // Terminó el final: al título.
+    if (started && ascent.finished) backToTitle();
     debug.update();
     input.endFrame();
   };
@@ -839,12 +918,14 @@ async function main(): Promise<void> {
       toSummit,
       /** Directo a la cinemática del final (desde la cima). */
       credits: () => jumpToCredits?.(),
-      /** La presentación: la piedra cae del cielo. */
-      arrival: () => {
-        started = false;
-        beginArrival(() => (started = true));
+      /** Saltar a un momento del final (s desde el corte). */
+      finaleSeek: (t: number) => {
+        ascent.finale?.seek(t);
+        credits.seek(t);
       },
-      arrivalInfo: () => (arrival ? { t: arrival.t, since: arrival.since, cam: arrivalCam } : null),
+      /** La presentación: la piedra cae del cielo. */
+      arrival: () => beginArrival(),
+      arrivalInfo: () => (arrival ? { t: arrival.t, since: arrival.since, ready: arrival.rockReady } : null),
       /** Velocidad del tiempo (como F4), para las capturas sin GPU. */
       timeScale: (v: number) => setTimeScale(v),
       elbows: () => hands.elbows,

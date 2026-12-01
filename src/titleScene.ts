@@ -137,7 +137,7 @@ function chipGeometry(): THREE.BufferGeometry {
 }
 
 /** Estrellas: puntos de distinto brillo y algún tono, lejos. */
-function stars(): THREE.Points {
+export function stars(): THREE.Points {
   const N = 2600;
   const rand = mulberry(11);
   const pos = new Float32Array(N * 3);
@@ -157,7 +157,7 @@ function stars(): THREE.Points {
 }
 
 /** El resplandor del sol que no se ve: entra por el borde de arriba a la derecha. */
-function glow(): THREE.Sprite {
+export function glow(): THREE.Sprite {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 256;
   const ctx = cv.getContext('2d')!;
@@ -175,7 +175,7 @@ function glow(): THREE.Sprite {
   return sp;
 }
 
-function mulberry(seed: number): () => number {
+export function mulberry(seed: number): () => number {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;

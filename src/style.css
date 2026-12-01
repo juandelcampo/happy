@@ -573,7 +573,9 @@ canvas {
   position: absolute;
   left: 50%;
   bottom: calc(16vh - 36px);
-  width: min(380px, 70vw);
+  /* La pista mide lo de siempre; los 56px de cada lado son para que la
+     estela se esfume (bootMeteor.ts, PAD). */
+  width: min(492px, 100vw);
   height: 72px;
   transform: translateX(-50%);
   transition: opacity 1s ease;
@@ -641,7 +643,7 @@ canvas {
   pointer-events: none;
 }
 
-/* Créditos: suben sobre la caída de la piedra. */
+/* Créditos del final: en el espacio, por áreas, a la izquierda (como el menú). */
 .credits {
   position: absolute;
   inset: 0;
@@ -649,48 +651,145 @@ canvas {
   pointer-events: none;
   z-index: 7;
   transition: opacity 2s ease;
+  color: #f4f1ea;
+  text-shadow: 0 0 18px rgba(0, 0, 0, 0.8);
 }
 
-.credits-reel {
+.credits::before {
+  content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.2) 34%, rgba(0, 0, 0, 0) 55%);
+}
+
+.credit-card {
+  position: absolute;
+  left: max(16px, 8vw);
+  right: max(16px, 8vw);
+  bottom: 18vh;
+  max-width: min(640px, 100%);
+}
+
+.credit-head {
+  font-size: 13px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.5em;
+  opacity: 0;
+  transition: opacity 1.4s ease, letter-spacing 2.4s cubic-bezier(0.2, 0.6, 0.2, 1);
+}
+
+.credit-head::after {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 14px 0 26px;
+  width: 0;
+  background: linear-gradient(90deg, rgba(244, 241, 234, 0.6), rgba(244, 241, 234, 0));
+  transition: width 2.2s ease 0.3s;
+}
+
+.credit-card.on .credit-head {
+  opacity: 0.6;
+  letter-spacing: 0.3em;
+}
+
+.credit-card.on .credit-head::after {
+  width: min(360px, 60vw);
+}
+
+.credit-rows {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 46px;
-  padding: 0 16px;
-  text-align: center;
-  color: #f4f1ea;
-  text-shadow: 0 0 10px rgba(0, 0, 0, 0.75), 0 0 2px rgba(0, 0, 0, 0.9);
-  will-change: transform;
+  gap: 18px;
+}
+
+.credit-rows.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 40px;
+}
+
+@media (max-width: 720px) {
+  .credit-rows.two {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 
 .credit {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  opacity: 0;
+  filter: blur(5px);
+  transform: translateX(-14px);
+  transition:
+    opacity 1.6s ease,
+    filter 1.8s ease,
+    transform 2.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.credit-card.on .credit {
+  opacity: 1;
+  filter: blur(0);
+  transform: none;
+  transition-delay: calc(0.5s + var(--i, 0) * 160ms);
+}
+
+.credit-card.off .credit,
+.credit-card.off .credit-head {
+  opacity: 0;
+  filter: blur(4px);
+  transition: opacity 1.2s ease, filter 1.2s ease;
+  transition-delay: 0s;
+}
+
+/* Al irse se queda donde estaba (sin volver a la posición de entrada). */
+.credit-card.off .credit {
+  transform: none;
+}
+
+.credit-card.off .credit-head {
+  letter-spacing: 0.3em;
+}
+
+.credit-card.off .credit-head::after {
+  width: min(360px, 60vw);
+  opacity: 0;
+  transition: opacity 1.2s ease;
 }
 
 .credit .role {
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  opacity: 0.6;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  opacity: 0.55;
 }
 
 .credit .name {
-  font-size: 22px;
+  font-size: 19px;
   letter-spacing: 0.03em;
 }
 
 .credit .note {
-  font-size: 12px;
-  opacity: 0.5;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  opacity: 0.45;
 }
 
 .credit.title .name {
-  font-size: 40px;
-  letter-spacing: 0.12em;
-  margin-bottom: 30px;
+  font-size: clamp(44px, 7vw, 96px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+}
+
+.credit.title {
+  transform: none;
+  letter-spacing: 0.45em;
+  transition:
+    opacity 3s ease,
+    filter 3.5s ease;
 }

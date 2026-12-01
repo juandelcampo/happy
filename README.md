@@ -220,6 +220,9 @@ Los brazos que se ven están en esos mismos puntos.
 - Luna: mapa de color del [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) de NASA
   (Scientific Visualization Studio, con datos del Lunar Reconnaissance Orbiter),
   dominio público (`public/textures/moon_lroc_1k.jpg`).
+- La Tierra (final): "Blue Marble 2002" de NASA (Earth Observatory), dominio
+  público, vía [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Blue_Marble_2002.png),
+  reducida a 3840 × 1920 (`public/textures/earth_nasa_4k.jpg`).
 
 Los originales descargados quedan en `assets-src/` (fuera de git). Las
 texturas de los GLB de `public/models/` están reencodadas en JPEG para que

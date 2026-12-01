@@ -8,6 +8,8 @@
 //   terreno y las rocas. Al frenar queda tirado de espaldas y se levanta
 //   despacio. Rodando ya más despacio, un clic clava una mano y frena.
 // - Escalar: en lo muy empinado se sube y se baja con las manos (climb.ts).
+// - Alrededor del comienzo (donde cae la piedra) los bordes de la meseta se
+//   suben caminando: ahí todavía no se sabe escalar.
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
@@ -21,6 +23,13 @@ import { type Intent, type PlayerState, type SimEvent, clamp } from './state.ts'
 
 const DEG = Math.PI / 180;
 const G = 9.81;
+
+/** Grados de más que se caminan (y sin resbalar) cerca del comienzo. */
+function startEase(x: number, z: number): number {
+  const S = terrain().start;
+  const d = Math.hypot(x - S.x, z - S.z);
+  return 14 * (1 - clamp((d - 40) / 20, 0, 1));
+}
 
 export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
   s.pitch = clamp(s.pitch, -1.3, 1.3);
@@ -56,7 +65,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const wet = weather().wet;
   const mu = P.slideFriction * (1 - 0.4 * wet);
   const th = g.deg * DEG;
-  if (!hanging && g.deg > P.slideDeg) {
+  const ease = startEase(s.pos.x, s.pos.z);
+  if (!hanging && g.deg > P.slideDeg + ease) {
     const a = G * (Math.sin(th) - mu * Math.cos(th));
     s.slide.x += g.downX * Math.max(0.6, a) * dt;
     s.slide.z += g.downZ * Math.max(0.6, a) * dt;
@@ -84,7 +94,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   if (hanging) return; // colgado de las manos: se avanza con ellas
 
   // Caminar.
-  const steep = g.deg > P.walkMaxDeg;
+  const steep = g.deg > P.walkMaxDeg + ease;
   const fx = -Math.sin(s.lookYaw), fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw), rz = -Math.sin(s.lookYaw);
   let wx = fx * intent.fwd + rx * intent.strafe;
@@ -100,7 +110,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const probe = 0.4;
   const h0 = heightAt(s.pos.x, s.pos.z);
   const grade = (heightAt(s.pos.x + wx * probe, s.pos.z + wz * probe) - h0) / probe;
-  const maxGrade = Math.tan(P.walkMaxDeg * DEG);
+  const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
   if (grade > maxGrade) {
     // Demasiado empinado hacia donde va: no se traba, sigue la ladera de
     // costado (se le saca lo que sube).
@@ -283,8 +293,11 @@ function settle(s: PlayerState, dt: number): void {
 }
 /** No atravesar la piedra ni los frenos. */
 function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, number] {
-  const t = ph.rock.translation();
-  [nx, nz] = pushOut(nx, nz, t.x, t.z, 1.15);
+  // (Apagada: todavía no cayó del cielo.)
+  if (ph.rock.isEnabled()) {
+    const t = ph.rock.translation();
+    [nx, nz] = pushOut(nx, nz, t.x, t.z, 1.15);
+  }
   for (const b of BLOCKERS) [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r);
   for (const o of terrain().obstacles) {
     if (Math.abs(o.x - nx) > 6 || Math.abs(o.z - nz) > 6) continue;

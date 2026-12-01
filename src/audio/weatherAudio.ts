@@ -106,8 +106,8 @@ export class WeatherAudio {
   }
 
   /** Volumen del jugador (opciones), 0..1. */
-  setVolume(v: number): void {
-    this.out.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, 0.05);
+  setVolume(v: number, tau = 0.05): void {
+    this.out.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, tau);
   }
 
   setPaused(p: boolean): void {

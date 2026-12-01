@@ -1173,9 +1173,9 @@ export class ProtoAudio {
   }
 
   /** Volumen del jugador (opciones), 0..1. */
-  setVolume(v: number): void {
+  setVolume(v: number, tau = 0.05): void {
     this.volume = v;
-    this.applyMaster(0.05);
+    this.applyMaster(tau);
   }
 
   private applyMaster(tau: number): void {

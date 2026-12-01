@@ -181,6 +181,17 @@ export class Screens {
     return new Promise((r) => setTimeout(r, 1600));
   }
 
+  /** Al terminar el final: el título otra vez, desde negro (después, ready()). */
+  backToTitle(): void {
+    this.fade.style.transition = 'none';
+    this.fade.style.opacity = '1';
+    this.hint.classList.add('hidden');
+    this.isReady = false;
+    this.title.classList.remove('hidden', 'leaving', 'open');
+    this.titleMenu.el.classList.add('hidden');
+    void this.title.offsetWidth; // que las animaciones del título vuelvan a correr
+  }
+
   /** Sin presentación (desarrollo): ni título, ni fundido, ni pista. */
   skip(): void {
     this.boot.remove();

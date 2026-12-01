@@ -1,70 +1,64 @@
-// La presentación: la piedra cae del cielo en el comienzo del camino.
+// La presentación: la piedra cae del cielo en el comienzo del camino, con
+// el jugador ya en el juego.
 //
-// Una sola toma desde el llano, a unos 37 m, mirando la montaña al
-// amanecer: aparece un punto en el cielo, crece, ruge y cae. Destello, el
-// polvo sale rasante y tapa la vista. Bajo el polvo aparece el cráter y la
-// cámara pasa a los ojos del jugador, que está con las manos en la piedra;
-// el polvo se asienta y la piedra humea.
+// Se empieza a unos metros del lugar, de noche, sin piedra, y se puede
+// caminar. Al rato la noche se enciende: aparece un punto en el cielo sobre
+// la montaña, crece, ruge y cae con su estela. Destello, el polvo sale
+// rasante, aparece el cráter y la piedra queda humeando. Recién ahí se prende
+// la correa (con holgura desde donde esté el jugador): lo único cómodo es ir
+// hacia la piedra.
+//
+// No toca la cámara: es la del jugador. Lo que cambia en el mundo lo hace
+// main.ts con los ganchos.
 
 import * as THREE from 'three';
 import type { ProtoAudio } from './audio/proto.ts';
-import { type Heat, Meteor, type SkyFire, entryPoint } from './meteor.ts';
-import { craterSite } from './world/crater.ts';
-import { heightAt } from './world/terrain.ts';
+import { Meteor, SKID_TIME, type SkyFire, entryPoint } from './meteor.ts';
 
-/** Cuándo aparece en el cielo y cuánto vuela (s). */
-const APPEAR = 1.6;
-const FLIGHT = 8.5;
-/** Después del golpe: cuándo aparece el cráter, cuándo el polvo tapa todo, y cuánto tarda en asentarse. */
-const CRATER_AT = 0.25;
-const COVER_AT = 2.1;
-const SETTLE = 5.5;
+/** Cuándo aparece en el cielo (desde que se empieza a jugar) y cuánto vuela (s). */
+const APPEAR = 14;
+const FLIGHT = 9;
+/** Después del golpe: cuándo aparece el cráter, cuándo la piedra pasa a la física (después de
+ *  seguir de largo unos metros), y cuándo se termina. */
+const CRATER_AT = 0.2;
+const ROCK_AT = SKID_TIME + 0.1;
+const DONE_AT = 12;
 
 export interface ArrivalHooks {
-  /** En el polvo: prender el cráter y apoyar la piedra (física) en él. */
+  /** El golpe: cerca, sacudón (y apartar al jugador si estaba justo ahí). */
+  onImpact(): void;
+  /** Bajo el polvo: prender el cráter (el suelo que se ve). */
   onCrater(): void;
-  /** El polvo tapa todo: la cámara vuelve al jugador. */
-  onCover(): void;
+  /** La piedra pasa a la física, apoyada en el cráter; se prende la correa. */
+  onRock(): void;
 }
 
 export class Arrival {
   t = 0;
   readonly meteor: Meteor;
   private impactT = APPEAR + FLIGHT;
-  private camPos = new THREE.Vector3();
-  private look = new THREE.Vector3();
-  private lookWant = new THREE.Vector3();
-  private shake = 0;
   private veil: HTMLDivElement;
+  private impactDone = false;
   private craterDone = false;
-  private coverDone = false;
+  private rockDone = false;
   private boomDone = false;
   private site: THREE.Vector3;
-  private entry: THREE.Vector3;
-  private q = new THREE.Quaternion();
 
   constructor(
     root: HTMLElement,
     fx: SkyFire,
     rock: THREE.Object3D,
-    heat: Heat | null,
     /** Dónde queda la piedra (centro), ya calculado por la física. */
     rest: THREE.Vector3,
     restQuat: THREE.Quaternion,
+    /** Hacia dónde va (horizontal): viene del lado opuesto, de la montaña. */
+    u: THREE.Vector3,
     private hooks: ArrivalHooks,
   ) {
-    const c = craterSite();
-    const u = c ? new THREE.Vector3(c.ux, 0, c.uz) : new THREE.Vector3(0, 0, 1);
     this.site = rest.clone();
-    // Viene del lado de la montaña, bajando.
-    this.entry = entryPoint(rest, u.clone().negate(), 640, 0.95);
-    this.meteor = new Meteor({ from: this.entry, to: rest, flight: FLIGHT, rock, heat, fx, flashWhite: 0.9, restQuat, seed: 7 });
-    // Desde el llano, un poco de costado: la montaña detrás de la caída.
-    const side = new THREE.Vector3(-u.z, 0, u.x);
-    this.camPos.copy(rest).addScaledVector(u, 33).addScaledVector(side, -16);
-    this.camPos.y = heightAt(this.camPos.x, this.camPos.z) + 1.65;
-    this.look.copy(this.entry);
-    // El polvo que tapa la vista.
+    const entry = entryPoint(rest, u.clone().negate(), 640, 0.95);
+    this.meteor = new Meteor({ from: entry, to: rest, flight: FLIGHT, rock, fx, flashWhite: 0.35, restQuat, seed: 7, skid: 3.4 });
+    // Cerca, el polvo tapa la vista un rato.
     this.veil = document.createElement('div');
     Object.assign(this.veil.style, {
       position: 'absolute',
@@ -77,19 +71,23 @@ export class Arrival {
     root.appendChild(this.veil);
   }
 
-  /** ¿La cámara es de la toma? (hasta que el polvo tapa todo). */
-  get holdsCamera(): boolean {
-    return !this.coverDone;
+  /** ¿Ya está la piedra en el suelo, en la física? (se puede empujar). */
+  get rockReady(): boolean {
+    return this.rockDone;
   }
 
-  /** ¿Terminó todo (polvo asentado)? El humo de la piedra sigue en el meteoro. */
   get done(): boolean {
-    return this.t > this.impactT + COVER_AT + SETTLE;
+    return this.since > DONE_AT;
   }
 
   /** Segundos desde el golpe (negativo antes). */
   get since(): number {
     return this.t - this.impactT;
+  }
+
+  /** Dónde cae. */
+  get at(): THREE.Vector3 {
+    return this.site;
   }
 
   update(dt: number, cam: THREE.PerspectiveCamera, audio: ProtoAudio | null): void {
@@ -98,7 +96,7 @@ export class Arrival {
     const since = this.since;
     if (this.t >= APPEAR) m.update(dt, cam);
     else {
-      // Todavía no: la piedra (de la física) no se ve.
+      // Todavía no: la piedra no está.
       m.o.rock.position.set(0, -1000, 0);
       m.o.rock.updateMatrixWorld();
     }
@@ -114,44 +112,29 @@ export class Arrival {
           this.boomDone = true;
           audio.skyImpact(cam.position.distanceTo(this.site));
         }
-        audio.skyFire(0, 0, Math.max(0, 1 - since / 4), Math.min(1, m.o.heat ? m.o.heat.veins.value : 0));
+        const near = Math.max(0, 1 - cam.position.distanceTo(this.site) / 30);
+        audio.skyFire(0, 0, Math.max(0, 1 - since / 4), near * m.hot);
       }
     }
-    if (since >= 0 && this.shake === 0 && !this.craterDone) this.shake = 1;
 
-    // El cráter aparece bajo el polvo; el polvo tapa todo y la cámara vuelve al jugador.
-    if (!this.craterDone && since >= CRATER_AT) {
+    // Un gancho por cuadro: que el trabajo del golpe no caiga todo junto.
+    if (!this.impactDone && m.landed) {
+      this.impactDone = true;
+      this.hooks.onImpact();
+    } else if (!this.craterDone && since >= CRATER_AT) {
       this.craterDone = true;
       this.hooks.onCrater();
-    }
-    if (!this.coverDone && since >= COVER_AT) {
-      this.coverDone = true;
+    } else if (this.craterDone && !this.rockDone && since >= ROCK_AT) {
+      // (Hasta acá la mueve el meteoro: golpe, rebote, y frena arando.)
+      this.rockDone = true;
       m.release();
-      this.hooks.onCover();
+      this.hooks.onRock();
     }
-    const veil = since < 0.8 ? 0 : since < COVER_AT ? THREE.MathUtils.smootherstep(since, 0.8, COVER_AT) : 1 - THREE.MathUtils.smootherstep(since, COVER_AT + 0.3, COVER_AT + SETTLE);
-    this.veil.style.opacity = String(veil);
 
-    if (this.coverDone) return;
-    // La toma: mira el cielo sobre la montaña; cuando aparece, la sigue, y
-    // al acercarse se queda con el lugar del golpe en cuadro.
-    const u = Math.min(1, Math.max(0, (this.t - APPEAR) / FLIGHT));
-    const ahead = m.at(m.t + 0.25);
-    const ground = this.site.clone().add(new THREE.Vector3(0, 1.5, 0));
-    if (this.t < APPEAR) this.lookWant.copy(this.entry);
-    else if (!m.landed) this.lookWant.lerpVectors(ahead, ground, THREE.MathUtils.smoothstep(u, 0.55, 1) * 0.6);
-    else this.lookWant.copy(ground);
-    this.look.lerp(this.lookWant, 1 - Math.exp(-dt * (m.landed ? 3 : 2.2)));
-    // Se acerca apenas, como quien da un paso.
-    cam.position.copy(this.camPos).addScaledVector(new THREE.Vector3().subVectors(this.site, this.camPos).setY(0).normalize(), 2.5 * THREE.MathUtils.smoothstep(this.t, 0, this.impactT));
-    cam.lookAt(this.look);
-    if (this.shake > 0) {
-      const s = this.shake ** 2 * 0.05;
-      this.q.setFromEuler(new THREE.Euler((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 0.5));
-      cam.quaternion.multiply(this.q);
-      this.shake = Math.max(0, this.shake - dt / 1.6);
-    }
-    cam.updateMatrixWorld();
+    // El polvo tapa la vista solo si se está cerca.
+    const near = THREE.MathUtils.clamp(1.25 - cam.position.distanceTo(this.site) / 28, 0, 0.92);
+    const veil = since < 0.5 ? 0 : since < 1.6 ? THREE.MathUtils.smootherstep(since, 0.5, 1.6) : 1 - THREE.MathUtils.smootherstep(since, 2.5, 8);
+    this.veil.style.opacity = String(veil * near);
   }
 
   dispose(): void {

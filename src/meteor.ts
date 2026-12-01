@@ -2,10 +2,10 @@
 // (finale.ts), siempre en el mismo lugar, el comienzo del camino.
 //
 // Meteor: el vuelo (recta del cielo al suelo, girando) y todo lo que se ve:
-// la piedra al rojo (la cara de adelante, y después vetas que se enfrían),
-// el resplandor que la hace visible de lejos, la estela de fuego y humo, el
-// destello del impacto, el polvo, los cascotes encendidos y el humo que
-// queda saliendo de la piedra.
+// el resplandor que la hace visible de lejos y que enciende la noche, la
+// estela de fuego y humo, el destello del impacto, el polvo, los cascotes
+// encendidos y el humo que queda saliendo de la piedra. La piedra en sí no
+// cambia (es la del juego, tal cual).
 //
 // No es física: la piedra la mueve esto, y al llegar se apoya donde la física
 // la dejaría (el comienzo, en el cráter).
@@ -13,96 +13,6 @@
 import * as THREE from 'three';
 import { Puffs } from './render/puffs.ts';
 import { heightAt } from './world/terrain.ts';
-
-// ---------------------------------------------------------------------------
-// El calor en el material de la piedra
-
-export interface Heat {
-  /** Al rojo entera (vuelo), con la cara de adelante más. 0..3 */
-  glow: { value: number };
-  /** Vetas encendidas que se van apagando (después del golpe). 0..2 */
-  veins: { value: number };
-  /** Hacia dónde va (mundo): la cara de adelante es la más caliente. */
-  lead: { value: THREE.Vector3 };
-}
-
-const heated = new WeakMap<THREE.Material, Heat>();
-
-/** Grietas de una costra que se enfría: los bordes de celdas de Voronoi
- *  (unos 20 cm), cortados a tramos por un ruido grande. 0..1 sobre la línea. */
-const CRACKS_GLSL = /* glsl */ `
-uniform float uGlow;
-uniform float uVeins;
-uniform vec3 uLead;
-varying vec3 vHeatPos;
-varying vec3 vHeatN;
-vec3 heatHash(vec3 p) {
-  p = vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)));
-  return fract(sin(p) * 43758.5453);
-}
-float heatEdge(vec3 p) {
-  vec3 b = floor(p), f = fract(p);
-  float d1 = 8.0, d2 = 8.0;
-  for (int i = -1; i <= 1; i++)
-    for (int j = -1; j <= 1; j++)
-      for (int k = -1; k <= 1; k++) {
-        vec3 g = vec3(float(i), float(j), float(k));
-        vec3 r = g + heatHash(b + g) - f;
-        float d = dot(r, r);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
-  return sqrt(d2) - sqrt(d1);
-}
-float heatCracks(vec3 p) {
-  float e = heatEdge(p * 4.6 + 3.1);
-  float fine = heatEdge(p * 11.0 - 7.3);
-  // Tramos: no todas las grietas están abiertas.
-  float open = smoothstep(0.25, 0.6, heatHash(floor(p * 2.3 + 0.5)).x * 0.6 + 0.4 * (0.5 + 0.5 * sin(p.x * 5.0 + p.y * 3.0 - p.z * 4.0)));
-  float c = (1.0 - smoothstep(0.02, 0.16, e)) * open;
-  c = max(c, (1.0 - smoothstep(0.0, 0.08, fine)) * open * 0.4);
-  return c;
-}
-`;
-
-/** Le agrega el calor a un material de la piedra (una vez por material). */
-export function heatOf(mat: THREE.MeshStandardMaterial): Heat {
-  const had = heated.get(mat);
-  if (had) return had;
-  const h: Heat = { glow: { value: 0 }, veins: { value: 0 }, lead: { value: new THREE.Vector3(0, -1, 0) } };
-  heated.set(mat, h);
-  // (Sin encadenar: un material clonado de uno ya calentado puede traer su
-  // onBeforeCompile, y declarar todo dos veces no compila.)
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uGlow = h.glow;
-    sh.uniforms.uVeins = h.veins;
-    sh.uniforms.uLead = h.lead;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHeatPos;\nvarying vec3 vHeatN;')
-      .replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nvHeatPos = position;\nvHeatN = normalize(mat3(modelMatrix) * objectNormal);',
-      );
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + CRACKS_GLSL)
-      .replace(
-        '#include <emissivemap_fragment>',
-        /* glsl */ `#include <emissivemap_fragment>
-        {
-          vec3 p = vHeatPos;
-          float lead = max(0.0, dot(normalize(vHeatN), uLead));
-          float vein = heatCracks(p);
-          vec3 hot = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.72, 0.38), clamp(uGlow - 1.2, 0.0, 1.0));
-          totalEmissiveRadiance += hot * uGlow * (0.15 + 0.85 * pow(lead, 1.5) + vein * 0.5);
-          // Al enfriarse: de naranja a rojo oscuro, y las grietas finas se apagan primero.
-          vec3 ember = mix(vec3(0.5, 0.03, 0.0), vec3(1.0, 0.32, 0.04), clamp(uVeins, 0.0, 1.0));
-          totalEmissiveRadiance += ember * uVeins * vein * smoothstep(0.0, 0.6, vein + uVeins * 0.5 - 0.3);
-        }`,
-      );
-  };
-  mat.customProgramCacheKey = () => 'heated-rock';
-  mat.needsUpdate = true;
-  return h;
-}
 
 // ---------------------------------------------------------------------------
 // Lo que se ve alrededor (partículas, resplandor, destello)
@@ -126,8 +36,14 @@ function glowTexture(): THREE.Texture {
 /** El cielo y el suelo de alrededor: fuego, humo, polvo, resplandor y destello. */
 export class SkyFire {
   readonly group = new THREE.Group();
-  readonly fire = new Puffs(700, true);
-  readonly smoke = new Puffs(1600, false);
+  readonly fire = new Puffs(600, true);
+  readonly smoke = new Puffs(1100, false);
+  /** El cielo encendido por la piedra que baja (y por el golpe). */
+  readonly skyLight = new THREE.HemisphereLight(0xffa868, 0x5a2a10, 0);
+  /** 0..1 cuánto se enciende el cielo ahora, y la luz que trae la piedra
+   *  (los pone el vuelo, cada cuadro). */
+  skyK = 0;
+  flightLight = 0;
   /** El resplandor de la piedra (se ve de lejos). */
   readonly glow: THREE.Sprite;
   /** Un destello grande (el golpe visto de lejos, bajo las nubes). */
@@ -151,7 +67,11 @@ export class SkyFire {
     this.bloom.visible = false;
     this.bloom.renderOrder = 4;
     (this.bloom.material as THREE.SpriteMaterial).depthTest = false;
-    this.group.add(this.fire.points, this.smoke.points, this.glow, this.bloom);
+    this.group.add(this.fire.points, this.smoke.points, this.glow, this.bloom, this.skyLight);
+    // Las luces quedan siempre prendidas (a intensidad 0): prenderlas o
+    // apagarlas cambia la cuenta de luces y recompila todos los materiales
+    // de la escena (era el tirón del golpe).
+    this.flashLight.visible = true;
   }
 
   /** El destello del golpe: la luz en el lugar, y cuánto blanquea la vista. */
@@ -180,8 +100,12 @@ export class SkyFire {
     this.fire.update(dt, cam, viewHeight, this.wind);
     this.smoke.update(dt, cam, viewHeight, this.wind);
     this.flashK = Math.max(0, this.flashK - dt / 0.9);
-    this.flashLight.intensity = 2.5e4 * this.flashK ** 2;
-    this.flashLight.visible = this.flashK > 0;
+    this.flashLight.intensity = Math.max(this.flightLight, 2.5e4 * this.flashK ** 2);
+    this.flightLight = 0;
+    // El cielo: sube con la piedra, salta con el destello y vuelve despacio.
+    const sky = Math.max(this.skyK, this.flashK * 1.6);
+    this.skyLight.intensity += (sky * 1.4 - this.skyLight.intensity) * Math.min(1, dt * (sky * 1.4 > this.skyLight.intensity ? 6 : 0.8));
+    this.skyK = 0;
     this.white = Math.max(0, this.white - dt / 0.5);
     if (this.bloomK > 0) {
       this.bloomK = Math.max(0, this.bloomK - dt / 2.6);
@@ -197,8 +121,9 @@ export class SkyFire {
     this.smoke.clear();
     this.glow.visible = false;
     this.bloom.visible = false;
-    this.flashK = this.bloomK = this.white = 0;
+    this.flashK = this.bloomK = this.white = this.skyK = this.flightLight = 0;
     this.flashLight.intensity = 0;
+    this.skyLight.intensity = 0;
   }
 }
 
@@ -216,7 +141,6 @@ export interface MeteorOpts {
   flight: number;
   /** La piedra que se mueve (la del jugador, o una nueva). */
   rock: THREE.Object3D;
-  heat: Heat | null;
   fx: SkyFire;
   /** Cuánto tapa la vista el destello (lejos: poco). */
   flashWhite?: number;
@@ -225,7 +149,12 @@ export interface MeteorOpts {
   /** Debajo de esta altura va dentro de las nubes: sin estela, el resplandor apagado. */
   hideBelow?: number;
   seed?: number;
+  /** m que sigue de largo después del golpe (arando y rebotando) hasta `to`. */
+  skid?: number;
 }
+
+/** Cuánto dura lo que sigue de largo después del golpe (s). */
+export const SKID_TIME = 1.0;
 
 export class Meteor {
   t = 0;
@@ -235,14 +164,21 @@ export class Meteor {
   landed = false;
   /** Segundos desde el golpe (-1 antes). */
   since = -1;
-  /** Se apagan las vetas y el humo de la piedra (s). */
+  /** Cuánto dura el humo de la piedra (×30 s). */
   cool = 1;
+  /** 0..1: lo caliente que sigue la piedra (para el siseo). */
+  hot = 0;
   private spin = new THREE.Vector3();
   private prev = new THREE.Vector3();
   private rnd: () => number;
   private emitAcc = 0;
   private hitDir = new THREE.Vector3();
   private holding = true;
+  /** Donde toca el suelo (antes de `to`, si sigue de largo). */
+  private hit = new THREE.Vector3();
+  private fwd = new THREE.Vector3();
+  private landQ = new THREE.Quaternion();
+  private skidAcc = 0;
 
   constructor(readonly o: MeteorOpts) {
     let a = (o.seed ?? 12345) >>> 0;
@@ -254,7 +190,11 @@ export class Meteor {
     this.prev.copy(o.from);
     this.spin.set(this.rnd() - 0.5, this.rnd() - 0.5, this.rnd() - 0.5).normalize().multiplyScalar(2.2 + this.rnd() * 1.5);
     this.quat.setFromEuler(new THREE.Euler(this.rnd() * 6, this.rnd() * 6, this.rnd() * 6));
-    this.hitDir.subVectors(o.to, o.from).normalize();
+    this.fwd.set(o.to.x - o.from.x, 0, o.to.z - o.from.z).normalize();
+    const sk = o.skid ?? 0;
+    this.hit.copy(o.to).addScaledVector(this.fwd, -sk);
+    this.hit.y = heightAt(this.hit.x, this.hit.z) + (o.to.y - heightAt(o.to.x, o.to.z));
+    this.hitDir.subVectors(this.hit, o.from).normalize();
   }
 
   /** Dónde estaría a los `t` s de vuelo (para que la cámara mire adelante). */
@@ -262,7 +202,7 @@ export class Meteor {
     const u = Math.min(1, Math.max(0, t / this.o.flight));
     // Frena un poco al entrar en el aire espeso.
     const s = u * (1.18 - 0.18 * u);
-    return out.lerpVectors(this.o.from, this.o.to, s);
+    return out.lerpVectors(this.o.from, this.hit, s);
   }
 
   get flying(): boolean {
@@ -287,11 +227,6 @@ export class Meteor {
       const u = Math.min(1, this.t / o.flight);
       // Se enciende al entrar, y cada vez más abajo.
       const heat = THREE.MathUtils.smoothstep(this.t, 0, 1.2) * (1.6 + 1.4 * u);
-      if (o.heat) {
-        o.heat.glow.value = heat;
-        o.heat.lead.value.copy(this.hitDir);
-        o.heat.veins.value = 0;
-      }
       const hidden = o.hideBelow !== undefined && this.pos.y < o.hideBelow;
       if (!hidden) this.trail(this.prev, this.pos, heat, dt, cam.position.distanceTo(this.pos));
       // El resplandor: de lejos, un punto brillante; de cerca, un halo.
@@ -300,9 +235,15 @@ export class Meteor {
       fx.glow.position.copy(this.pos);
       fx.glow.scale.setScalar(Math.max(9 * heat / 3, d * 0.075) * (0.9 + 0.2 * this.rnd()) * (hidden ? 2.5 : 1));
       fx.glow.material.opacity = Math.min(1, heat / 2) * (hidden ? 0.3 : 1);
+      // La noche se enciende: el cielo y el suelo, cada vez más a medida que baja.
+      fx.skyK = Math.max(fx.skyK, THREE.MathUtils.smoothstep(u, 0.15, 1) ** 1.5 * (hidden ? 0.3 : 1));
+      const ds = this.pos.distanceTo(o.to);
+      fx.flashLight.position.copy(this.pos);
+      fx.flightLight = ds * ds * 7 * THREE.MathUtils.smoothstep(u, 0.2, 1) ** 2 * (hidden ? 0 : 1);
       if (this.t >= o.flight) this.land();
     } else {
       this.since += dt;
+      this.skidOn(dt);
       this.afterglow(dt);
     }
     if (!this.holding) return;
@@ -331,13 +272,22 @@ export class Meteor {
         life: 0.35 + r() * 0.5, size0: (2.6 + 2.4 * k) * big, size1: 0.8 * big, alpha: 0.55 + 0.4 * k,
         r: 1, g: 0.55 + 0.35 * r(), b: 0.25, drag: 2,
       });
-      // Humo que queda colgado en el cielo, tibio al principio.
-      if (r() < 0.75)
+      // Humo que queda colgado en el cielo: un núcleo denso, oscuro y
+      // tibio que se abre en bollos, y una envoltura más clara y ancha que
+      // dura más (la estela que se queda y se la lleva el viento).
+      const sq = Math.sqrt(big);
+      fx.smoke.add({
+        x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, z: z + (r() - 0.5) * 0.8,
+        vx: back.x * 3 + (r() - 0.5) * 2.5, vy: back.y * 3 + (r() - 0.5) * 2.5, vz: back.z * 3 + (r() - 0.5) * 2.5,
+        life: 9 + r() * 6, size0: 1.8 * big, size1: (7 + r() * 5) * sq, alpha: 0.7,
+        r: 0.2, g: 0.18, b: 0.17, heat: 1.1 * k, heatLife: 1.2, drag: 0.9,
+      });
+      if (r() < 0.6)
         fx.smoke.add({
-          x, y, z,
-          vx: (r() - 0.5) * 2, vy: (r() - 0.5) * 2, vz: (r() - 0.5) * 2,
-          life: 7 + r() * 6, size0: 1.6 * big, size1: (9 + r() * 6) * Math.sqrt(big), alpha: 0.42,
-          r: 0.32, g: 0.3, b: 0.29, heat: 0.9 * k, heatLife: 0.8, drag: 0.5,
+          x: x + (r() - 0.5) * 2, y: y + (r() - 0.5) * 2, z: z + (r() - 0.5) * 2,
+          vx: (r() - 0.5) * 3.5, vy: (r() - 0.2) * 2.5, vz: (r() - 0.5) * 3.5,
+          life: 16 + r() * 10, size0: 3 * big, size1: (15 + r() * 10) * sq, alpha: 0.34,
+          r: 0.42, g: 0.4, b: 0.38, heat: 0.35 * k, heatLife: 0.8, drag: 0.35,
         });
     }
     // Chispas sueltas.
@@ -354,20 +304,18 @@ export class Meteor {
     const o = this.o, fx = o.fx, r = this.rnd;
     this.landed = true;
     this.since = 0;
-    this.pos.copy(o.to);
+    this.pos.copy(this.hit);
     this.vel.set(0, 0, 0);
-    if (o.restQuat) this.quat.copy(o.restQuat);
+    this.landQ.copy(this.quat);
+    if (!o.skid && o.restQuat) this.quat.copy(o.restQuat);
     fx.glow.visible = false;
-    fx.flash(o.to, o.flashWhite ?? 0.85);
-    if (o.heat) {
-      o.heat.glow.value = 0;
-      o.heat.veins.value = 1.2;
-    }
-    const at = o.to;
+    fx.flash(this.hit, o.flashWhite ?? 0.85);
+    this.hot = 1;
+    const at = this.hit;
     const ground = (x: number, z: number) => heightAt(x, z);
     const gy = heightAt(at.x, at.z);
     // La bola de fuego, un instante.
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 40; i++) {
       const th = r() * Math.PI * 2, up = r();
       const sp = 6 + r() * 16;
       fx.fire.add({
@@ -378,22 +326,24 @@ export class Meteor {
     }
     // El polvo: un anillo que sale rasante, y una columna que sube.
     const fwd = new THREE.Vector3(this.hitDir.x, 0, this.hitDir.z).normalize();
-    for (let i = 0; i < 260; i++) {
+    // (Pocas y grandes: cada una tapa mucho, y muchas encimadas cuestan.)
+    const dir = new THREE.Vector3();
+    for (let i = 0; i < 150; i++) {
       const th = r() * Math.PI * 2;
-      const dir = new THREE.Vector3(Math.cos(th), 0, Math.sin(th));
+      dir.set(Math.cos(th), 0, Math.sin(th));
       // Más hacia adelante (para donde iba).
       const ahead = 1 + 0.8 * Math.max(0, dir.dot(fwd));
-      const ring = i < 170;
+      const ring = i < 100;
       const sp = ring ? (7 + r() * 16) * ahead : 1 + r() * 4;
       fx.smoke.add({
         x: at.x + dir.x * r() * 1.5, y: gy + 0.4 + r() * 0.8, z: at.z + dir.z * r() * 1.5,
         vx: dir.x * sp, vy: ring ? 0.6 + r() * 2.5 : 4 + r() * 9, vz: dir.z * sp,
-        life: 9 + r() * 9, size0: 2 + r() * 1.5, size1: 9 + r() * 8, alpha: ring ? 0.75 : 0.6,
+        life: 9 + r() * 9, size0: 2.4 + r() * 1.5, size1: 11 + r() * 8, alpha: ring ? 0.8 : 0.65,
         r: 0.62, g: 0.5, b: 0.38, heat: ring ? 0.7 : 0.9, heatLife: 1.1, drag: ring ? 1.1 : 0.9, grav: -0.01, ground,
       });
     }
     // Cascotes encendidos que vuelan y caen.
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 30; i++) {
       const th = r() * Math.PI * 2, sp = 5 + r() * 12;
       fx.smoke.add({
         x: at.x, y: gy + 0.6, z: at.z,
@@ -404,11 +354,49 @@ export class Meteor {
     }
   }
 
+  /** Después del golpe sigue de largo: un rebote, ara el suelo rodando,
+   *  frena y se acomoda como la deja la física. */
+  private skidOn(dt: number): void {
+    const o = this.o, sk = o.skid ?? 0;
+    if (!sk || this.since > SKID_TIME + dt) return;
+    const u = Math.min(1, this.since / SKID_TIME);
+    // Frena fuerte (mucho al principio, nada al final).
+    const e = 1 - (1 - u) ** 2.4;
+    this.prev.copy(this.pos);
+    this.pos.lerpVectors(this.hit, o.to, e);
+    // Un rebote corto al principio.
+    const b = Math.min(1, u * 2.2);
+    this.pos.y += 0.75 * Math.sin(Math.PI * b) * (b < 1 ? 1 : 0);
+    // Rueda hacia adelante y se acomoda.
+    const axis = new THREE.Vector3(this.fwd.z, 0, -this.fwd.x);
+    const roll = new THREE.Quaternion().setFromAxisAngle(axis, (e * sk) / 0.8).multiply(this.landQ);
+    this.quat.copy(roll);
+    if (o.restQuat) this.quat.slerp(o.restQuat, THREE.MathUtils.smoothstep(u, 0.35, 1));
+    // Tierra que levanta al arar.
+    const fx = o.fx, r = this.rnd;
+    const sp = this.prev.distanceTo(this.pos) / Math.max(dt, 1e-3);
+    this.skidAcc += dt * 40 * (1 - u);
+    for (; this.skidAcc >= 1; this.skidAcc -= 1) {
+      const gy = heightAt(this.pos.x, this.pos.z);
+      const side = (r() - 0.5) * 2;
+      fx.smoke.add({
+        x: this.pos.x + this.fwd.z * side * 0.6, y: gy + 0.3, z: this.pos.z - this.fwd.x * side * 0.6,
+        vx: this.fwd.x * sp * 0.4 + this.fwd.z * side * 3, vy: 1 + r() * 3, vz: this.fwd.z * sp * 0.4 - this.fwd.x * side * 3,
+        life: 6 + r() * 5, size0: 1.2, size1: 5 + r() * 4, alpha: 0.6,
+        r: 0.6, g: 0.48, b: 0.37, heat: 0.4, heatLife: 0.8, drag: 1.2, ground: heightAt,
+      });
+    }
+    if (u >= 1) {
+      this.pos.copy(o.to);
+      if (o.restQuat) this.quat.copy(o.restQuat);
+    }
+  }
+
   /** Después del golpe: la piedra humea y se apaga de a poco. */
   private afterglow(dt: number): void {
     const o = this.o, fx = o.fx, r = this.rnd;
     const k = Math.max(0, 1 - this.since / (30 * this.cool));
-    if (o.heat) o.heat.veins.value = 1.2 * k ** 2.2;
+    this.hot = k ** 2.2;
     // Humo de la piedra caliente: un hilo que sube y se lo lleva el viento.
     if (k > 0 && r() < dt * 9 * k + dt * 1.5) {
       const p = this.o.to;

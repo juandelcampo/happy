@@ -2,9 +2,9 @@
 // piedra que vuelve si cae donde no se puede llegar, y el final.
 //
 // climb → summit (la piedra queda quieta junto al cartel) → sign (HAPPY → HA)
-// → credits (la piedra queda arriba con las de los demás y otra cae del
-// cielo en el comienzo, con música y créditos; la correa se apaga para
-// siempre; ver finale.ts) → end (fundido a negro con el final del tema).
+// → credits (corte al espacio: otra piedra va hacia la Tierra, con música y
+// créditos; la correa se apaga para siempre; ver finale.ts) → end (fundido a
+// negro con el final del tema; después, main.ts vuelve al título).
 
 import { SONG_SECONDS } from './credits.ts';
 import { Finale } from './finale.ts';
@@ -47,6 +47,11 @@ export class Ascent {
   /** ¿Sin ningún control (salvo mirar)? */
   get inputLocked(): boolean {
     return this.phase !== 'climb';
+  }
+
+  /** ¿Terminó todo (negro, y el tema)? Se vuelve al título. */
+  get finished(): boolean {
+    return this.phase === 'end' && this.phaseT > FADE_SECONDS + 1.2;
   }
 
   /** ¿Se está viendo la cinemática del final? */
@@ -140,7 +145,7 @@ export class Ascent {
       // La nuestra queda arriba, quieta (sin física: no se mueve más).
       const f = this.finale!;
       f.update(dt);
-      if (this.phase === 'credits' && f.t > SONG_SECONDS - FADE_SECONDS) this.go('end');
+      if (this.phase === 'credits' && f.clock > SONG_SECONDS - FADE_SECONDS) this.go('end');
       if (this.phase === 'end') this.endBlack = Math.min(1, this.phaseT / FADE_SECONDS);
       this.black = Math.max(this.endBlack, f.black);
     }

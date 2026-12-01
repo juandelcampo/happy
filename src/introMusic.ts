@@ -39,6 +39,15 @@ export class IntroMusic {
     );
   }
 
+  /** De nuevo desde el principio (al volver al título). */
+  restart(): void {
+    this.done = false;
+    this.fade = 1;
+    this.apply();
+    this.music.currentTime = 0;
+    this.start();
+  }
+
   /** Volumen del jugador (opciones), 0..1. */
   setVolume(v: number): void {
     this.volume = v;
