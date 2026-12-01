@@ -39,8 +39,10 @@ const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false
 // los pies y para la piedra pegada al pecho.
 export const BODY_LAYER = 5;
 /** Encuadre del mapa (m, en el plano de la luz), con los pies en el origen. */
-const BODY_FRAME = { half: 1.6, below: 0.7, above: 2.5 };
-const BODY_SHADOW_MAP = 1024;
+// Entra también la piedra cuando está cerca (ver rockInFrame): ~6 m de lado,
+// ~3 mm por punto.
+const BODY_FRAME = { half: 3.0, below: 2.4, above: 3.4 };
+const BODY_SHADOW_MAP = 2048;
 const BODY_LIGHT_DIST = 12; // m: la luz, de los pies hacia el sol
 const BODY_NEAR = 0.5;
 const BODY_FAR = BODY_LIGHT_DIST + 30; // el suelo que recibe puede estar lejos detrás del cuerpo
@@ -306,6 +308,35 @@ function turnWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): vo
   rotateWorld(bone, new THREE.Quaternion().setFromAxisAngle(axis, angle));
 }
 
+/**
+ * Material del pase de sombras que deja solo la mano: descarta lo que queda
+ * del lado del codo de cada muñeca (con un poco de solape, para que se una
+ * al antebrazo del cuerpo sin un hueco) o lejos de ella.
+ */
+function handOnlyDepth(wrist: { at: THREE.Vector3[]; dir: THREE.Vector3[] }): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.wristAt = { value: wrist.at };
+    sh.uniforms.wristDir = { value: wrist.dir };
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'varying vec3 vWorldHand;\nvoid main() {')
+      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n\tvWorldHand = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace(
+      'void main() {',
+      `varying vec3 vWorldHand;
+uniform vec3 wristAt[2];
+uniform vec3 wristDir[2];
+bool inHand(int i) {
+  vec3 d = vWorldHand - wristAt[i];
+  return dot(d, wristDir[i]) > -0.03 && dot(d, d) < 0.3 * 0.3;
+}
+void main() {
+  if (!inHand(0) && !inHand(1)) discard;`,
+    );
+  };
+  return m;
+}
+
 /** Escalando, cuánto se acuesta el cuerpo hacia la normal de la ladera (0..1). */
 const CLIMB_LEAN = 0.6;
 
@@ -333,6 +364,9 @@ export class ShadowBody {
   /** La luz que dibuja solo la sombra del cuerpo (ver BODY_LAYER). */
   readonly light = new THREE.DirectionalLight(0x000000, 1);
   private sun: THREE.DirectionalLight | null = null;
+  /** La piedra, y si este cuadro su sombra la hace este mapa (no el del sol). */
+  private rock: THREE.Mesh | null = null;
+  private rockHere = false;
   private fpArms: { from: THREE.Object3D; bones: Record<string, THREE.Object3D> } | null = null;
   private rig: Rig | null = null;
   private weights: Record<Clip, number> = { idle: 1, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
@@ -340,6 +374,10 @@ export class ShadowBody {
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
+  /** La pose que dejó la animación en cada hueso, antes de corregirla. */
+  private pose: { bone: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }[] = [];
+  /** Muñecas y hacia dónde va cada mano (de la muñeca a los dedos), para el corte (ver firstPersonArms). */
+  private wrist = { at: [new THREE.Vector3(), new THREE.Vector3()], dir: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] };
   private grip = 0; // 0..1: cuánto mandan los puntos de agarre sobre los brazos
   private ray = new THREE.Raycaster(undefined, undefined, 0, 0.4);
 
@@ -401,6 +439,12 @@ export class ShadowBody {
     addSilhouette(bones);
     this.group.add(root);
     this.rig = { root, mixer, actions, bones };
+    this.pose = Object.values(bones).map((bone) => ({
+      bone,
+      p: bone.position.clone(),
+      q: bone.quaternion.clone(),
+      s: bone.scale.clone(),
+    }));
   }
 
   /**
@@ -410,6 +454,7 @@ export class ShadowBody {
    * hombro a la muñeca; la mano y los dedos de la sombra son los de ellos.
    */
   update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, arms: THREE.Object3D | null = null): void {
+    this.useRock(rock);
     const rig = this.rig;
     if (!rig) {
       this.light.castShadow = false;
@@ -461,7 +506,21 @@ export class ShadowBody {
     rig.actions.push.timeScale = s.pushing
       ? THREE.MathUtils.clamp(Math.max(0, s.rockSpeedAlong) / ANIM_SPEED.push, 0.25, 1.6)
       : 0.05;
+    // El mezclador solo escribe en los huesos lo que cambió desde la última
+    // vez: en pausa (dt = 0) no escribe nada y las correcciones de abajo
+    // (giros que se suman a la pose) se acumulaban cuadro a cuadro: la
+    // sombra giraba sin parar. Se parte siempre de la pose de la animación.
+    for (const b of this.pose) {
+      b.bone.position.copy(b.p);
+      b.bone.quaternion.copy(b.q);
+      b.bone.scale.copy(b.s);
+    }
     rig.mixer.update(dt);
+    for (const b of this.pose) {
+      b.p.copy(b.bone.position);
+      b.q.copy(b.bone.quaternion);
+      b.s.copy(b.bone.scale);
+    }
 
     // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
     rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
@@ -606,6 +665,8 @@ export class ShadowBody {
       const target = new THREE.Vector3();
       if (fp) {
         fp[`hand_${side}`].getWorldPosition(target);
+        this.wrist.at[i].copy(target);
+        fp[`middle_01_${side}`].getWorldPosition(this.wrist.dir[i]).sub(target).normalize();
         reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], target, this.grip);
         fp[`middle_01_${side}`].getWorldPosition(_m1).sub(fp[`hand_${side}`].getWorldPosition(_m2));
         B[`middle_01_${side}`].getWorldPosition(_m3).sub(B[`hand_${side}`].getWorldPosition(_m4));
@@ -661,11 +722,15 @@ export class ShadowBody {
     // Su sombra (cuando hacen: Hands.ownShadow) va solo al mapa del cuerpo,
     // nítido, con los dedos como se ven; en el del sol (~4 cm por punto)
     // sería una mancha corrida encima. Para ese mapa se aplastan a un punto.
+    // Y solo de la muñeca a los dedos: el brazo lo pone el del cuerpo (que
+    // nace de sus hombros). Con los dos, a contraluz se veían dos brazos.
     const bodyCam = this.light.shadow.camera;
+    const depth = handOnlyDepth(this.wrist);
     arms.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       m.layers.enable(BODY_LAYER);
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) m.customDepthMaterial = depth;
       m.onBeforeShadow = (_r, _o, _c, shadowCamera) => {
         if (shadowCamera !== bodyCam) m.modelViewMatrix.makeScale(0, 0, 0);
       };
@@ -703,6 +768,42 @@ export class ShadowBody {
     root.y = heightAt(root.x, root.z);
   }
 
+  /**
+   * La sombra de la piedra en el mapa del sol (~4 cm por punto) salía
+   * borrosa y temblaba al moverse ella o la zona de sombras. Cerca del
+   * cuerpo la hace este mapa, nítida; en el del sol se aplasta a un punto
+   * (si no, su mancha borrosa queda asomando alrededor: se toma la más
+   * oscura de las dos). Lejos, la hace el del sol como antes.
+   */
+  private useRock(rock: THREE.Object3D): void {
+    const m = rock as THREE.Mesh;
+    if (this.rock === m || !m.isMesh) return;
+    this.rock = m;
+    m.layers.enable(BODY_LAYER);
+    const bodyCam = this.light.shadow.camera;
+    m.onBeforeShadow = (_r, _o, _c, shadowCamera) => {
+      if (shadowCamera !== bodyCam && this.rockHere) m.modelViewMatrix.makeScale(0, 0, 0);
+    };
+  }
+
+  /** Si la piedra (y por lo tanto su sombra: es la misma proyección) entra entera en el encuadre. */
+  private rockInFrame(feet: THREE.Vector3, toSun: THREE.Vector3): boolean {
+    const rock = this.rock;
+    if (!rock) return false;
+    const g = rock.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const r = g.boundingSphere!.radius * Math.max(rock.scale.x, rock.scale.y, rock.scale.z);
+    // Ejes de la cámara de la luz (lookAt con "arriba" = +Y).
+    _a.crossVectors(_u.set(0, 1, 0), toSun).normalize();
+    _b.crossVectors(toSun, _a);
+    rock.getWorldPosition(_t).sub(feet);
+    const x = _t.dot(_a), y = _t.dot(_b), z = _t.dot(toSun);
+    // Un poco de margen, y más para salir que para entrar: que no salte de
+    // un mapa al otro en el borde.
+    const m = r + (this.rockHere ? 0.05 : 0.2);
+    return Math.abs(x) + m < BODY_FRAME.half && y - m > -BODY_FRAME.below && y + m < BODY_FRAME.above && z + r < BODY_LIGHT_DIST - BODY_NEAR;
+  }
+
   /** La luz del cuerpo copia al sol: dirección, si hay sombra, y lo sigue. */
   private followSun(feet: THREE.Vector3): void {
     if (!this.sun) {
@@ -714,8 +815,12 @@ export class ShadowBody {
     const L = this.light;
     // Prendida solo con la del sol: si quedara sola sería la sombra índice 0.
     L.castShadow = !!sun && sun.castShadow && sun.visible;
-    if (!L.castShadow || !sun) return;
+    if (!L.castShadow || !sun) {
+      this.rockHere = false;
+      return;
+    }
     _v.subVectors(sun.position, sun.target.position).normalize();
+    this.rockHere = this.rockInFrame(feet, _v);
     // El mapa se centra en los pies (el shader lo supone). Sin pasos de a un
     // punto del mapa: viaja con el cuerpo y su contorno no tiembla al caminar.
     L.target.position.copy(feet);

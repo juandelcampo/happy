@@ -1334,6 +1334,91 @@ export class ProtoAudio {
     this.burst({ dur: 0.6, gain: 0.1 * g, type: 'bandpass', freq: 1300, q: 0.6, attack: 0.01, dest: this.rockIn });
   }
 
+  // -------------------------------------------------------------------------
+  // La piedra que cae del cielo (meteor.ts): un rugido continuo (ruido por
+  // un pasabanda que se abre a medida que se acerca, más un retumbo grave),
+  // el golpe, y después el chisporroteo de la piedra que se enfría.
+
+  private sky: { roar: GainNode; band: BiquadFilterNode; rumble: GainNode; hiss: GainNode } | null = null;
+  private tickT = 0;
+
+  private skyNodes(): NonNullable<ProtoAudio['sky']> {
+    if (this.sky) return this.sky;
+    const loop = (dest: AudioNode) => {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      src.start(this.ctx.currentTime, Math.random() * 2);
+      src.connect(dest);
+    };
+    const roar = this.ctx.createGain();
+    roar.gain.value = 0;
+    const band = this.ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 300;
+    band.Q.value = 0.6;
+    loop(band);
+    band.connect(roar).connect(this.master);
+    const rumble = this.ctx.createGain();
+    rumble.gain.value = 0;
+    const low = this.ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 90;
+    loop(low);
+    low.connect(rumble).connect(this.master);
+    const hiss = this.ctx.createGain();
+    hiss.gain.value = 0;
+    const high = this.ctx.createBiquadFilter();
+    high.type = 'highpass';
+    high.frequency.value = 3800;
+    loop(high);
+    high.connect(hiss).connect(this.master);
+    this.sky = { roar, band, rumble, hiss };
+    return this.sky;
+  }
+
+  /**
+   * El rugido de la piedra en el aire. `level` 0..1 (lo fuerte que llega),
+   * `near` 0..1 (cerca: más agudo y desgarrado), `rumble` 0..1 (el retumbo
+   * que queda en el aire después del golpe), `hiss` 0..1 (la piedra
+   * caliente: siseo y chasquidos).
+   */
+  skyFire(level: number, near: number, rumble = 0, hiss = 0): void {
+    const n = this.skyNodes();
+    const now = this.ctx.currentTime;
+    n.roar.gain.setTargetAtTime(0.5 * level, now, 0.08);
+    n.band.frequency.setTargetAtTime(220 + 1500 * near * near, now, 0.1);
+    n.band.Q.setTargetAtTime(0.5 + 0.6 * (1 - near), now, 0.1);
+    n.rumble.gain.setTargetAtTime(0.9 * Math.max(level * 0.8, rumble), now, 0.15);
+    n.hiss.gain.setTargetAtTime(0.018 * hiss, now, 0.3);
+    // Chispas del fuego y, quieta, el crujido de la piedra al enfriarse.
+    const rate = level * 30 + hiss * 7;
+    if (rate > 0.3) {
+      if (this.tickT < now) this.tickT = now;
+      while (this.tickT < now + 0.12) {
+        this.particle(this.tickT, (level * 0.25 + hiss * 0.12) * powerLaw(), 'rock', false);
+        this.tickT += -Math.log(1 - Math.random()) / rate;
+      }
+    }
+  }
+
+  /** El golpe de la piedra contra el suelo, oído a `distance` m (el sonido llega tarde). */
+  skyImpact(distance: number): void {
+    const at = this.ctx.currentTime + distance / 343;
+    const near = 1 / (1 + distance / 60);
+    const far = 1 / (1 + distance / 400);
+    // El golpe seco (de cerca) y el trueno grave (de cerca y de lejos).
+    this.thump(0.9 * near, 70, 0.7, 1, at);
+    this.thump(Math.max(0.35 * far, 0.9 * near), 38, 3.2, 0.6 * near, at);
+    this.burst({ at, dur: 1.4, gain: 0.3 * near, type: 'bandpass', freq: 900, q: 0.5, attack: 0.004, freqEnd: 300 });
+    this.burst({ at, dur: 2.8, gain: 0.5 * Math.max(far * 0.6, near), type: 'lowpass', freq: 240, attack: 0.02, freqEnd: 60 });
+    // Tierra y piedritas que vuelven a caer.
+    if (near > 0.2) {
+      this.avalanche(at + 0.05, 40, 0.5, 0.9 * near, 'dirt');
+      this.avalanche(at + 0.6, 30, 2.6, 0.5 * near, 'gravel');
+    }
+  }
+
   step(surface: string, pushing: boolean, running = 0): void {
     const gravel = surface === 'gravel';
     if (this.samples) {

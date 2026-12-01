@@ -273,3 +273,46 @@ test('escalando, el cuerpo se inclina contra la ladera', () => {
   const head0 = B.Head.getWorldPosition(new THREE.Vector3()), pelvis0 = B.pelvis.getWorldPosition(new THREE.Vector3());
   assert.ok(lean > pelvis0.z - head0.z + 0.2, `inclinación ${(lean * 100).toFixed(0)} cm vs parado ${((pelvis0.z - head0.z) * 100).toFixed(0)} cm`);
 });
+
+test('en pausa (dt = 0) la pose queda quieta: las correcciones no se acumulan', () => {
+  const w = setup();
+  const s = standing(0.8, -0.6);
+  s.lookYaw = 0.5; // cabeza girada respecto del cuerpo: correcciones en cuello y cabeza
+  run(w, s);
+  const snap = () => {
+    w.sb.group.updateMatrixWorld(true);
+    const out: THREE.Quaternion[] = [];
+    w.sb.group.traverse((o) => {
+      if ((o as THREE.Bone).isBone) out.push(o.getWorldQuaternion(new THREE.Quaternion()));
+    });
+    return out;
+  };
+  const before = snap();
+  for (let i = 0; i < 60; i++) w.sb.update(s, w.cam, w.rock, 0);
+  const after = snap();
+  const worst = Math.max(...before.map((q, i) => q.angleTo(after[i])));
+  assert.ok(worst < 1e-3, `un hueso giró ${THREE.MathUtils.radToDeg(worst).toFixed(1)}° en pausa`);
+});
+
+test('la piedra cerca hace su sombra en el mapa nítido (y no en el del sol); lejos, en el del sol', () => {
+  const w = setup();
+  const s = standing();
+  const here = () => (w.sb as unknown as { rockHere: boolean }).rockHere;
+  w.rock.position.set(0, 0.9, -1.6); // delante, como empujando
+  w.rock.updateMatrixWorld();
+  run(w, s, 5);
+  assert.ok(here(), 'cerca debería ir al mapa del cuerpo');
+  assert.ok(w.rock.layers.isEnabled(BODY_LAYER));
+  // En el pase del sol se aplasta; en el del cuerpo no.
+  const sunCam = w.sun.shadow.camera, bodyCam = w.sb.light.shadow.camera;
+  w.rock.modelViewMatrix.identity();
+  w.rock.onBeforeShadow(null as never, null as never, null as never, sunCam, null as never, null as never, null as never);
+  assert.equal(w.rock.modelViewMatrix.elements[0], 0);
+  w.rock.modelViewMatrix.identity();
+  w.rock.onBeforeShadow(null as never, null as never, null as never, bodyCam, null as never, null as never, null as never);
+  assert.equal(w.rock.modelViewMatrix.elements[0], 1);
+  w.rock.position.set(0, 0.9, -8); // la soltó y rodó
+  w.rock.updateMatrixWorld();
+  run(w, s, 2);
+  assert.ok(!here(), 'lejos la hace el mapa del sol');
+});

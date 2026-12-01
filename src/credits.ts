@@ -13,6 +13,8 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   ['', 'Happy'],
   [L('un juego de', 'a game by'), 'Juan Pablo Cascini'],
   [L('música · al comienzo', 'music · opening'), '“I Got A Plan To Rule The World”', 'MC Cullah · Be Fear Not Love · CC BY-NC-ND 3.0 · Free Music Archive'],
+  [L('música · la lluvia', 'music · the rain'), '“The Pouring Rain”', 'MC Cullah · Be Fear Not Love · CC BY-NC-ND 3.0 · Free Music Archive'],
+  [L('música · la noche', 'music · the night'), '“Through Another Man’s Eyes”', 'MC Cullah · Be Fear Not Love · CC BY-NC-ND 3.0 · Free Music Archive'],
   [L('música · al final', 'music · ending'), '“Master of the Universe”', 'MC Cullah · Be Fear Not Love · CC BY-NC-ND 3.0 · Free Music Archive'],
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
   [L('la piedra', 'the boulder'), L('“Realistic boulder” de Luke.G', '“Realistic boulder” by Luke.G'), 'CC BY 4.0'],

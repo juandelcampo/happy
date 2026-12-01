@@ -108,6 +108,9 @@ export function createPhysics(): Physics {
     let desc: RAPIER.ColliderDesc;
     if (o.kind === 'boulder') {
       desc = R.ColliderDesc.ball(o.size).setTranslation(o.x, y + o.size * 0.45, o.z);
+    } else if (o.kind === 'relic') {
+      // Como la piedra del jugador, apenas hundida: una bola alcanza.
+      desc = R.ColliderDesc.ball(o.size * 0.92).setTranslation(o.x, y + o.size * 0.72, o.z);
     } else if (o.kind === 'wall') {
       desc = R.ColliderDesc.cuboid(o.size, 0.45, 0.35).setTranslation(o.x, y + 0.3, o.z);
     } else if (o.kind === 'ledge') {

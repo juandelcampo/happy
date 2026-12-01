@@ -23,9 +23,13 @@ import {
 import { FreeCam } from './debug/freeCam.ts';
 import { DebugPanel } from './debug/panel.ts';
 import { Input } from './input.ts';
+import { Arrival } from './arrival.ts';
 import { Credits } from './credits.ts';
+import { setFinaleStage } from './finale.ts';
+import { SkyFire, heatOf } from './meteor.ts';
 import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
+import { ZoneMusic } from './zoneMusic.ts';
 import { TitleScene } from './titleScene.ts';
 import { clearCheckpoint, landingLabel, readCheckpoint, saveCheckpoint } from './progress.ts';
 import { SHADOW_SIZES, onSettings, settings } from './settings.ts';
@@ -55,6 +59,8 @@ import { type Intent, type SimEvent, createPlayerState, smoothstep } from './pla
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
+import { setCrater } from './world/crater.ts';
+import { Relics } from './world/relics.ts';
 import { buildWorld } from './world/scene.ts';
 import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 
@@ -69,6 +75,8 @@ async function main(): Promise<void> {
   /** El título en pantalla: se dibuja su escena (la piedra en el espacio) en lugar del juego. */
   let titleShown = false;
   const credits = new Credits(root);
+  // Los temas de la subida: con la lluvia y al salir de las nubes.
+  const zoneMusic = new ZoneMusic();
 
   const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   if (touchOnly) {
@@ -107,6 +115,16 @@ async function main(): Promise<void> {
   const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
   world.scene.add(inscriptions.group);
   inscriptions.addColliders(ph);
+  // Las piedras de los que subieron antes, en la cima.
+  world.scene.add(new Relics().group);
+  // La piedra que cae del cielo (al empezar y en el final): fuego, humo,
+  // polvo y el destello (la luz está siempre, apagada: agregarla después
+  // recompilaría todos los materiales).
+  const flashLight = new THREE.PointLight(0xffb070, 0, 0, 2);
+  world.scene.add(flashLight);
+  const skyFire = new SkyFire(flashLight);
+  world.scene.add(skyFire.group);
+  setFinaleStage({ scene: world.scene, fx: skyFire, rock: world.rock });
   screens.bootProgress(0.4);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
@@ -155,14 +173,53 @@ async function main(): Promise<void> {
     leash = createLeash();
     if (dev.noLeash) leash.enabled = false;
     if (freshAscent) {
+      ascent.finale?.dispose();
       ascent = new Ascent();
       credits.stop();
+      zoneMusic.reset();
       resetWeather();
     }
     updateDerived(s, ph);
     placeAtRock(s, ph);
   };
   placeAt(T.start.x, T.start.z, true);
+
+  // La presentación: la piedra cae del cielo (arrival.ts). Mientras dura,
+  // la cámara es de la toma y el jugador no está (ni manos ni sombra).
+  let arrival: Arrival | null = null;
+  let arrivalCam = false;
+  let onArrived: (() => void) | null = null;
+  const beginArrival = (arrived: () => void) => {
+    arrival?.dispose();
+    skyFire.clear();
+    // Dónde y cómo queda la piedra, con el cráter (como la deja la física).
+    setCrater(1);
+    placeAt(T.start.x, T.start.z, true);
+    const r = ph.rock.translation(), q = ph.rock.rotation();
+    const rest = new THREE.Vector3(r.x, r.y, r.z);
+    const restQ = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+    // El suelo con cráter, listo para ponerlo en un cuadro; mientras, sin.
+    const showCrater = world.ground.bakeNear(T.start.x, T.start.z, 20);
+    setCrater(0);
+    world.ground.rebuildNear(T.start.x, T.start.z, 20);
+    world.refreshPebbles();
+    placeAt(T.start.x, T.start.z, true);
+    onArrived = arrived;
+    arrivalCam = true;
+    arrival = new Arrival(root, skyFire, world.rock, heatOf(world.rock.material as THREE.MeshStandardMaterial), rest, restQ, {
+      onCrater: () => {
+        setCrater(1);
+        showCrater();
+        world.refreshPebbles();
+        placeAt(T.start.x, T.start.z, true);
+      },
+      onCover: () => {
+        arrivalCam = false;
+        onArrived?.();
+        onArrived = null;
+      },
+    });
+  };
 
   const input = new Input(canvas);
   let audio: ProtoAudio | null = null;
@@ -289,6 +346,7 @@ async function main(): Promise<void> {
     audio?.setVolume(settings.volume * settings.sfx);
     weatherAudio?.setVolume(settings.volume * settings.sfx);
     credits.setVolume(settings.volume * settings.music);
+    zoneMusic.setVolume(settings.volume * settings.music);
     introMusic?.setVolume(settings.volume * settings.music);
   };
   let shadowSize = 0;
@@ -313,6 +371,7 @@ async function main(): Promise<void> {
     audio?.setPaused(p);
     weatherAudio?.setPaused(p);
     credits.setPaused(p);
+    zoneMusic.setPaused(p);
   };
   input.onLockChange = (locked) => {
     if (!started) return;
@@ -418,12 +477,28 @@ async function main(): Promise<void> {
       else if (checkpoint) clearCheckpoint();
       titleShown = false;
       resize();
+      if (choice === 'new') {
+        // De cero: la piedra cae del cielo; con el polvo, a los ojos del
+        // jugador, y la pista de controles (solo la primera vez).
+        beginArrival(() => {
+          screens.showHint();
+          started = true;
+        });
+        screens.fadeIn(2.5);
+        return;
+      }
       screens.fadeIn(4);
-      // La pista de controles, solo la primera vez.
-      if (choice === 'new') screens.showHint();
-      else screens.skipHint();
+      screens.skipHint();
       started = true;
     })();
+  } else if (dev.arrival) {
+    // Desarrollo: la presentación sin título (un clic prende audio y mouse).
+    screens.skip();
+    beginArrival(() => (started = true));
+    canvas.addEventListener('click', () => {
+      startAudio();
+      if (!input.locked) input.requestLock();
+    }, { once: true });
   } else {
     // Desarrollo: directo al juego; un clic toma el mouse y prende el audio.
     screens.skip();
@@ -507,7 +582,9 @@ async function main(): Promise<void> {
     updateWear(s, events, dt);
     // En la cinemática, el clima es el de donde va cayendo la piedra.
     const cine = ascent.finale;
-    updateWeather(cine ? cine.pos.y : s.pos.y, dt);
+    // En el final el cielo se abre (deja de nevar) para ver pasar la piedra.
+    const clearSky = T.clouds ? T.clouds.top + 25 : Infinity;
+    updateWeather(cine ? Math.min(cine.pos.y, clearSky) : s.pos.y, dt);
 
     // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
@@ -667,6 +744,8 @@ async function main(): Promise<void> {
         updateContact(s, ph, NO_INPUT, dt, []);
         applyRockForces(s, ph);
         ph.world.step();
+        // En la presentación ya se oye el lugar.
+        if (arrival) audio?.setWorld(ascent.timeOfDay(), 0, weather().rain);
       }
     }
 
@@ -696,11 +775,26 @@ async function main(): Promise<void> {
     // Los brazos se van cuando la cámara deja los ojos (la sombra queda arriba).
     if (finale && finale.t > 1) hands.group.visible = false;
     if (finale && !freeCam.on) finale.camera(camera, paused ? 0 : sdt);
+    finale?.sound(audio, camera);
+    // La presentación: la toma, y después el polvo y el humo de la piedra.
+    if (arrival) {
+      if (!paused) arrival.update(sdt, camera, audio);
+      if (arrival.done) {
+        arrival.dispose();
+        arrival = null;
+      }
+    }
+    hands.group.visible &&= !arrivalCam;
+    shadowBody.group.visible = !arrivalCam;
+    if (!paused) skyFire.update(sdt, camera, renderer.domElement.height);
     if (!paused) credits.update(sdt);
+    if (started && !paused)
+      zoneMusic.update(sdt, s.pos.y, weather().rain, terrain().clouds?.top ?? null, world.inCloud, !!finale);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    skyFire.setAmbient(world.scene.fog!.color);
     weatherAudio?.update(weather());
     renderer.toneMappingExposure = world.exposure * settings.brightness;
     post.desat = 0.9 * leash.intensity;
@@ -722,7 +816,7 @@ async function main(): Promise<void> {
     const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
     lens += (lensWant - lens) * (1 - Math.exp(-fdt * (lensWant > lens ? 0.8 : 0.12)));
     post.lens = settings.visionFx ? lens : 0;
-    post.white = leash.white;
+    post.white = Math.max(leash.white, skyFire.white);
     post.black = ascent.black;
     if (titleShown) titleScene.render(renderer, now / 1000);
     else {
@@ -745,6 +839,14 @@ async function main(): Promise<void> {
       toSummit,
       /** Directo a la cinemática del final (desde la cima). */
       credits: () => jumpToCredits?.(),
+      /** La presentación: la piedra cae del cielo. */
+      arrival: () => {
+        started = false;
+        beginArrival(() => (started = true));
+      },
+      arrivalInfo: () => (arrival ? { t: arrival.t, since: arrival.since, cam: arrivalCam } : null),
+      /** Velocidad del tiempo (como F4), para las capturas sin GPU. */
+      timeScale: (v: number) => setTimeScale(v),
       elbows: () => hands.elbows,
       lookNow: () => hands.lookNow(),
       lookInfo: () => hands.lookInfo(),

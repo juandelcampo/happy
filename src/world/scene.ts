@@ -26,6 +26,10 @@ export interface World3D {
   /** 0..1: cuánto está la cámara dentro del banco de nubes. */
   inCloud: number;
   exposure: number;
+  /** La malla del terreno (para rearmar el cráter). */
+  ground: TerrainMesh;
+  /** Vuelve a apoyar las piedritas (el suelo cambió). */
+  refreshPebbles(): void;
 }
 
 /** Cuánto se corre el amanecer (grados de azimut) del frente hacia el llano. */
@@ -163,6 +167,10 @@ export function buildWorld(): World3D {
     sign,
     inCloud: 0,
     exposure: 0.85,
+    ground,
+    refreshPebbles() {
+      pebbleCenter = { x: 1e9, z: 1e9 };
+    },
     update(cam, timeOfDay, dt) {
       sky.apply(timeOfDay, sun, hemi, fog, cam);
       const st = sky.state;
@@ -245,6 +253,7 @@ function buildObstacles(): THREE.Group {
   const boulderGeo = craggyGeometry(1, 11, false);
   for (const o of T.obstacles) {
     const y = heightAt(o.x, o.z);
+    if (o.kind === 'relic') continue; // las dibuja relics.ts
     if (o.kind === 'boulder') {
       const m = new THREE.Mesh(boulderGeo, stoneMat);
       m.scale.setScalar(o.size);
@@ -515,6 +524,15 @@ function loadSlab(meshes: THREE.InstancedMesh[]): void {
  * transformación con la que tools/rock-model.mjs armó el casco de la física.
  * Mientras carga (o si falla) queda la piedra procedural.
  */
+let rockModel: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial } | null = null;
+const rockModelWaiting: ((m: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }) => void)[] = [];
+
+/** Cuando carga el modelo de la piedra (o ya, si cargó): para sus variantes. */
+export function onRockModel(cb: (m: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }) => void): void {
+  if (rockModel) cb(rockModel);
+  else rockModelWaiting.push(cb);
+}
+
 function loadRockModel(rock: THREE.Mesh): void {
   new GLTFLoader()
     .loadAsync(`${import.meta.env.BASE_URL}models/rock.glb`)
@@ -543,6 +561,9 @@ function loadRockModel(rock: THREE.Mesh): void {
       rock.material = mat;
       old.dispose();
       oldMat.dispose();
+      rockModel = { geometry: g, material: mat };
+      for (const cb of rockModelWaiting) cb(rockModel);
+      rockModelWaiting.length = 0;
     })
     .catch((e) => console.warn('No se pudo cargar la piedra; queda la procedural.', e));
 }

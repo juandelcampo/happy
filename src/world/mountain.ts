@@ -27,6 +27,7 @@ import {
   smoothstep,
   valueNoise,
 } from './terrain.ts';
+import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 
 // ---------------------------------------------------------------------------
 // Parámetros de la montaña
@@ -299,6 +300,11 @@ export const ROUTE_START = (() => {
   const tx = p.xs[3] - p.xs[1], tz = p.zs[3] - p.zs[1];
   return { x, z, yaw: Math.atan2(-tx, -tz) };
 })();
+// La piedra cae ahí, viniendo desde la cima hacia el llano (meteor.ts).
+{
+  const r = Math.hypot(ROUTE_START.x, ROUTE_START.z) || 1;
+  setCraterSite({ x: ROUTE_START.x, z: ROUTE_START.z, ux: ROUTE_START.x / r, uz: ROUTE_START.z / r });
+}
 
 /** Puntos de la ruta viable en orden (para el jugador simulado). */
 export function routePolyline(): { x: number; z: number; h: number; kind: string }[] {
@@ -554,7 +560,7 @@ function ledgeBump(x: number, z: number): number {
 }
 
 function mountainHeight(x: number, z: number): number {
-  return sample(HMAP, x, z) + detail(x, z) + ledgeBump(x, z);
+  return sample(HMAP, x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z);
 }
 
 /** Ladera de pedregal suelto fuera de la ruta: frena a la piedra que cae (1/s). */
@@ -594,6 +600,7 @@ const C = {
   ocre: [0.72, 0.53, 0.29],
   arena: [0.82, 0.67, 0.43],
   polvo: [0.86, 0.77, 0.6],
+  quemado: [0.2, 0.16, 0.13],
 };
 function mix3(a: number[], b: number[], t: number, out: [number, number, number]) {
   out[0] = a[0] + (b[0] - a[0]) * t;
@@ -625,6 +632,10 @@ function mountainColor(x: number, z: number, slopeDeg: number, out: [number, num
     mix3(out, path, route * 0.8, out);
   }
   if (KIND[i] === 2) mix3(out, C.polvo, 0.2, out);
+  // El cráter de la partida: tierra quemada y rayos de polvo.
+  const ct = craterTint(x, z);
+  if (ct.dust > 0) mix3(out, C.polvo, ct.dust * 0.55, out);
+  if (ct.burn > 0) mix3(out, C.quemado, ct.burn * 0.8, out);
   // Manchas: nada es parejo.
   const v = 0.88 + valueNoise(x / 4.3 + 9, z / 4.3) * 0.2;
   // La paleta está en sRGB; la malla quiere lineal.
@@ -671,6 +682,41 @@ const OBST: Obstacle[] = [];
     OBST.push({ kind: 'cypress', x: x - (x / r) * (p.halfWidth + 3), z: z - (z / r) * (p.halfWidth + 3), size: 0.3 });
   }
 }
+// Las piedras de los que subieron antes: en la cima y alrededor, cada una
+// con su forma (variantes de la misma piedra, ver relics.ts). Dejan libre
+// la llegada del camino y el cartel (del lado opuesto), y el medio de la
+// explanada, donde hay que dejar la piedra.
+{
+  const rr = mulberry32(777);
+  const route = routePolyline().filter((p) => p.kind !== 'summit');
+  // Por dónde entra el camino a la explanada.
+  const entry = [...route].reverse().find((p) => Math.hypot(p.x, p.z) > SUMMIT_R + 4) ?? route[route.length - 1];
+  const thIn = Math.atan2(entry.z, entry.x), thSign = thIn + Math.PI;
+  const dAng = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const placed: { x: number; z: number; size: number }[] = [];
+  const tryPlace = (r0: number, r1: number, n: number, ok: (x: number, z: number, th: number) => boolean) => {
+    for (let tries = 0, got = 0; tries < n * 60 && got < n; tries++) {
+      const th = rr() * Math.PI * 2, r = r0 + (r1 - r0) * Math.sqrt(rr());
+      const x = Math.cos(th) * r, z = Math.sin(th) * r;
+      const size = 0.68 + rr() * 0.36;
+      if (!ok(x, z, th)) continue;
+      // A veces apoyadas una contra otra; nunca encimadas.
+      if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.size + size) * 1.05)) continue;
+      placed.push({ x, z, size });
+      OBST.push({ kind: 'relic', x, z, size, yaw: rr() * Math.PI * 2, variant: Math.floor(rr() * 1e6) });
+      got++;
+    }
+  };
+  // En la explanada, contra el borde.
+  tryPlace(9.8, SUMMIT_R - 0.8, 22, (_x, _z, th) => dAng(th, thIn) > 0.85 && dAng(th, thSign) > 0.4);
+  // Afuera, hasta el borde del acantilado: donde no sea empinado ni el camino.
+  tryPlace(SUMMIT_R + 0.3, SUMMIT_R + 6, 30, (x, z, th) => {
+    if (dAng(th, thIn) < 0.5 || sample(MASK, x, z) > 60) return false;
+    const g = Math.hypot(sample(HMAP, x + 2, z) - sample(HMAP, x - 2, z), sample(HMAP, x, z + 2) - sample(HMAP, x, z - 2)) / 4;
+    return g < 0.75;
+  });
+}
+
 // Los resaltes son parte del terreno (ver ledgeBump): un escalón que sigue
 // la pendiente, con el frente hacia abajo.
 
@@ -1072,7 +1118,7 @@ export function mountainTerrain(): TerrainDef {
     ],
     bareHeightAt: (x, z) => {
       const r = Math.hypot(x, z);
-      return r < SUMMIT_R ? HEND : bareHeight(x, z) + detail(x, z);
+      return r < SUMMIT_R ? HEND : bareHeight(x, z) + detail(x, z) + craterHeight(x, z);
     },
     reachable(x, z) {
       if (Math.abs(x) > EXT - 10 || Math.abs(z) > EXT - 10) return false;

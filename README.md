@@ -36,10 +36,25 @@ como un meteorito ([src/titleScene.ts](src/titleScene.ts));
 empezar · opciones · créditos (↑ ↓ y Enter, o el mouse). Música:
 "I Got A Plan To Rule The World" de MC Cullah, que se apaga al empezar.
 
+**Presentación:** al empezar de cero, la piedra cae del cielo en el comienzo
+del camino, vista desde el llano al amanecer: un punto encendido sobre la
+montaña, el rugido, el golpe, y el polvo tapa la vista. Bajo el polvo aparece
+el cráter y la imagen vuelve desde los ojos del jugador, con las manos en la
+piedra, que humea y tiene grietas al rojo que se van apagando
+([src/arrival.ts](src/arrival.ts), [src/meteor.ts](src/meteor.ts)). Al
+continuar una partida, el cráter ya está.
+
+**Final:** en la cima quedan las piedras de todos los que subieron antes
+(variantes de la misma piedra, [src/world/relics.ts](src/world/relics.ts)).
+La nuestra queda con ellas; de noche, otra piedra cruza el cielo, se mete en
+el mar de nubes y lo enciende desde abajo, y el trueno llega tarde. Corte al
+comienzo, al amanecer: el polvo se asienta en el cráter y la piedra nueva
+humea ([src/finale.ts](src/finale.ts)).
+
 **Progreso:** cada rellano es un punto de control. Al llegar se guarda en el
 navegador (rellano, altura máxima y manos; aviso "guardado" abajo a la
 derecha) y en el título aparece "continuar"; "nueva partida" pide confirmar.
-Se borra al llegar a la cima, cuando la piedra cae hasta el comienzo. Solo en
+Se borra al llegar a la cima, cuando empieza el final. Solo en
 el recorrido del público (no en el selector de desarrollo); ver
 [src/progress.ts](src/progress.ts).
 
@@ -76,6 +91,8 @@ Por URL, sin pasar por el selector (se combinan):
   `?intro` de la URL
 - `?creditos`: en la cima, y con el primer clic arranca la cinemática del
   final (en la consola, `__happy.credits()` hace lo mismo)
+- `?llegada`: la presentación (la piedra que cae del cielo), sin título; un
+  clic prende el audio (en la consola, `__happy.arrival()`)
 
 `nuevo`, `tramo`, `cima`, `creditos`, `cansancio` y `manos` se usan una vez: la URL
 queda en `?seguir`, para que la próxima recarga retome lo jugado.
@@ -110,10 +127,10 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `node tools/catch-leash.ts`: atajar la piedra y la correa.
 - `node tools/browser-check.mjs <url> <carpeta>`: prueba en Chrome sin
   pantalla, con capturas (necesita el servidor de desarrollo andando).
-- `node tools/finale-check.ts [semillas]`: la caída del final sin navegador:
-  cuánto se estira, saltos, si llega al comienzo, si atraviesa el suelo.
-- `node tools/finale-shots.mjs <url> <carpeta>`: capturas de la cinemática del
-  final en Chrome sin pantalla (lento: varios minutos).
+- `node tools/finale-shots.mjs <url> <carpeta> [tiempos]`: capturas de la
+  cinemática del final en Chrome sin pantalla (lento: varios minutos).
+- `node tools/arrival-shots.mjs <url> <carpeta> [tiempos]`: lo mismo con la
+  presentación (la piedra que cae del cielo).
 - `node tools/climb-check.ts`: escalar sin navegador en una ladera de ~50°:
   cuánto sube y baja cada ciclo, el cansancio, la caída rodando (sin saltos
   de la vista) y frenarla clavando una mano.
@@ -132,10 +149,16 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `src/player/walk.ts`: caminar sin la piedra, resbalar y caer rodando (el cuerpo rueda como un tronco, rebota y queda tirado de espaldas).
 - `src/player/climb.ts`: escalar con las manos (agarres, tirar, bajar, cansancio) y dónde van los ojos pegados a la ladera.
 - `src/player/leash.ts`: la correa (no alejarse de la piedra).
-- `src/finale.ts`: la cinemática del final: la caída de la cima al comienzo,
-  calculada de antemano (saltos balísticos, rodadas, golpes contra peñascos
-  y lajas) y estirada en el tiempo para durar lo que el tema; y la cámara
-  que la sigue. `src/credits.ts`: los créditos que suben y la música.
+- `src/meteor.ts`: la piedra que cae del cielo: el vuelo, el calor en su
+  material (la cara de adelante al rojo, después grietas que se apagan), la
+  estela de fuego y humo, el destello, el polvo y los cascotes
+  (partículas: `src/render/puffs.ts`). `src/world/crater.ts`: el cráter del
+  comienzo (alto y color; se apaga y se prende en la presentación).
+- `src/arrival.ts`: la presentación (la toma desde el llano, el polvo que
+  tapa la vista y el paso a los ojos del jugador).
+- `src/finale.ts`: la cinemática del final (la cima de noche y otra piedra
+  que cae; la base al amanecer). `src/credits.ts`: los créditos que suben y
+  la música. `src/world/relics.ts`: las piedras de la cima.
 - `src/render/post.ts`: posprocesado (desaturación salvo la piedra, viñeta, fundido).
 - `src/player/hands.ts`: dónde apoya cada mano (un rayo por mano contra la piedra).
 - `src/player/armRig.ts`: brazos con esqueleto: codo por cinemática inversa, palma contra la piedra, dedos.
@@ -165,6 +188,14 @@ Los brazos que se ven están en esos mismos puntos.
   de MC Cullah (disco *Be Fear Not Love*), en Free Music Archive, licencia
   [CC BY-NC-ND 3.0 US](http://creativecommons.org/licenses/by-nc-nd/3.0/us/)
   (`public/audio/credits_song_Masteroftheuniverse_cullah.ogg`, sin modificar).
+- Música de la subida, también de MC Cullah (*Be Fear Not Love*, Free Music Archive,
+  [CC BY-NC-ND 3.0 US](http://creativecommons.org/licenses/by-nc-nd/3.0/us/), sin modificar):
+  ["The Pouring Rain"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/10_-_The_Pouring_Rain/),
+  un rato después de que empieza a llover (`public/audio/cullah_the_pouring_rain.ogg`), y
+  ["Through Another Man's Eyes"](https://freemusicarchive.org/music/MC_Cullah/Be_Fear_Not_Love/02_-_Through_Another_Mans_Eyes/),
+  al salir de las nubes y ver la noche
+  (`public/audio/after_clouds_when_in_the_night-cullah_through_another_mans_eyes.ogg`).
+  Suenan una vez cada uno (`src/zoneMusic.ts`).
 - Brazos: ["Rigged Arms"](https://sketchfab.com/3d-models/rigged-arms-76f4c7ae0b3e4cf9a57613ab991fad06)
   de mrgyarmati, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Se usa el esqueleto original; la pose se calcula en `src/player/armRig.ts`.

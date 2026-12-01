@@ -14,6 +14,7 @@
 //   ?sincansancio       sin cansancio
 //   ?sincorrea          sin correa
 //   ?intro              con título, fundido y pista, como el público
+//   ?llegada            la presentación: la piedra cae del cielo (sin título)
 
 import type { Ascent } from '../ascent.ts';
 import { P } from '../config.ts';
@@ -42,11 +43,13 @@ export interface DevOptions extends DevTweaks {
   summit: boolean;
   /** Directo a la cinemática del final (con el primer clic, que prende el audio). */
   credits: boolean;
+  /** La piedra que cae del cielo al empezar, sin pasar por el título. */
+  arrival: boolean;
 }
 
 export function devOptions(): DevOptions {
   const off: DevOptions = {
-    menu: false, resume: false, intro: true, landing: null, summit: false, credits: false, fatigue: null,
+    menu: false, resume: false, intro: true, landing: null, summit: false, credits: false, arrival: false, fatigue: null,
     hands: null, hour: null, noFatigue: false, noLeash: false,
   };
   if (!import.meta.env.DEV) return off;
@@ -67,6 +70,7 @@ export function devOptions(): DevOptions {
     landing: tramo !== null ? Math.max(0, Math.round(tramo) - 1) : null,
     summit: q.has('cima'),
     credits: q.has('creditos'),
+    arrival: q.has('llegada'),
     fatigue: num('cansancio'),
     hands: manos === 'limpias' || manos === 'media' || manos === 'destrozadas' ? manos : null,
     hour: num('hora'),
@@ -74,12 +78,12 @@ export function devOptions(): DevOptions {
     noLeash: q.has('sincorrea'),
   };
   // Pedir un lugar explícito gana sobre retomar.
-  if (o.landing !== null || o.summit || o.credits) o.resume = false;
-  o.menu = !o.intro && !['nuevo', 'tramo', 'cima', 'creditos', 'seguir'].some((k) => q.has(k));
+  if (o.landing !== null || o.summit || o.credits || o.arrival) o.resume = false;
+  o.menu = !o.intro && !['nuevo', 'tramo', 'cima', 'creditos', 'seguir', 'llegada'].some((k) => q.has(k));
   // Los puntos de partida se usan una vez: se sacan de la URL para que la
   // próxima recarga (por ejemplo, al guardar código) retome lo jugado. Los
   // modos (hora, sincansancio, sincorrea, intro, rampa) quedan.
-  const once = ['nuevo', 'tramo', 'cima', 'creditos', 'cansancio', 'manos'];
+  const once = ['nuevo', 'tramo', 'cima', 'creditos', 'llegada', 'cansancio', 'manos'];
   if (once.some((k) => q.has(k))) {
     for (const k of once) q.delete(k);
     // Sin selector en la próxima recarga tampoco: se sigue jugando.

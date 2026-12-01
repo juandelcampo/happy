@@ -568,23 +568,17 @@ canvas {
   }
 }
 
+/* La carga: el meteorito y su estela (bootMeteor.ts). */
 .boot-track {
   position: absolute;
   left: 50%;
-  bottom: 16vh;
-  width: min(320px, 60vw);
-  height: 1px;
+  bottom: calc(16vh - 36px);
+  width: min(380px, 70vw);
+  height: 72px;
   transform: translateX(-50%);
-  background: rgba(232, 226, 212, 0.12);
   transition: opacity 1s ease;
-}
-
-.boot-bar {
-  height: 100%;
-  background: rgba(232, 226, 212, 0.75);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.4s ease;
+  animation: boot-in 1.5s ease both;
+  pointer-events: none;
 }
 
 .boot.done .boot-track {

@@ -2,13 +2,12 @@
 // piedra que vuelve si cae donde no se puede llegar, y el final.
 //
 // climb → summit (la piedra queda quieta junto al cartel) → sign (HAPPY → HA)
-// → credits (la piedra se desequilibra y cae hasta el comienzo, con música y
-// créditos; la correa se apaga para siempre; ver finale.ts) → end (fundido a
-// negro con el final del tema).
+// → credits (la piedra queda arriba con las de los demás y otra cae del
+// cielo en el comienzo, con música y créditos; la correa se apaga para
+// siempre; ver finale.ts) → end (fundido a negro con el final del tema).
 
-import * as THREE from 'three';
 import { SONG_SECONDS } from './credits.ts';
-import { Finale, FinalePlanner } from './finale.ts';
+import { Finale } from './finale.ts';
 import type { LeashState } from './player/leash.ts';
 import { type Physics, placeRock } from './physics.ts';
 import type { PlayerState } from './player/state.ts';
@@ -19,8 +18,6 @@ export type AscentPhase = 'climb' | 'summit' | 'sign' | 'credits' | 'end';
 
 /** Segundos del fundido a negro, que termina con el tema. */
 const FADE_SECONDS = 4;
-/** La hora más temprana de la caída: la llegada al comienzo, de mañana. */
-const FINALE_MORNING = 0.12;
 
 export class Ascent {
   phase: AscentPhase = 'climb';
@@ -29,12 +26,11 @@ export class Ascent {
   drift = 0; // la hora avanza apenas mientras se descansa
   lastLanding = -1;
   black = 0;
+  private endBlack = 0;
   private stillT = 0;
   private baseY: number;
-  /** La caída final, mientras dura (y quieta en el comienzo, después). */
+  /** La cinemática final (otra piedra que cae), desde que empieza. */
   finale: Finale | null = null;
-  private planner = new FinalePlanner();
-  private q = new THREE.Quaternion();
   /** Forzar la hora desde el panel (-1 = automática). */
   forcedTime = -1;
 
@@ -62,9 +58,9 @@ export class Ascent {
     if (this.forcedTime >= 0) return this.forcedTime;
     const T = terrain();
     if (T.fixedTime !== null) return T.fixedTime;
-    // Cayendo, el día se deshace con la altura de la piedra: llega al
-    // comienzo de mañana, con luz para verla quedarse quieta.
-    if (this.finale) return Math.max(FINALE_MORNING, this.tauAt(T.progressAt(this.finale.pos.y - 0.8 - this.baseY), 0));
+    // En la cinemática, la segunda toma es al amanecer (como al empezar).
+    const ft = this.finale?.timeOfDay;
+    if (ft !== undefined && ft !== null) return ft;
     return this.tauAt(T.progressAt(this.maxHeight), this.drift);
   }
 
@@ -136,23 +132,17 @@ export class Ascent {
     if (this.phase === 'sign') {
       const v = ph.rock.linvel();
       ph.rock.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
-      // Mientras el cartel chisporrotea, se van calculando caídas posibles.
-      const q = ph.rock.rotation();
-      this.planner.step(r, this.q.set(q.x, q.y, q.z, q.w));
       if (!sign || sign.done) this.startCredits(ph, leash, s);
       return;
     }
 
     if (this.phase === 'credits' || this.phase === 'end') {
-      // La piedra la mueve la cinemática, no la física.
+      // La nuestra queda arriba, quieta (sin física: no se mueve más).
       const f = this.finale!;
       f.update(dt);
-      ph.rock.setTranslation(f.pos, false);
-      ph.rock.setRotation(f.quat, false);
-      ph.rock.setLinvel(f.vel, false);
-      ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, false);
       if (this.phase === 'credits' && f.t > SONG_SECONDS - FADE_SECONDS) this.go('end');
-      if (this.phase === 'end') this.black = Math.min(1, this.phaseT / FADE_SECONDS);
+      if (this.phase === 'end') this.endBlack = Math.min(1, this.phaseT / FADE_SECONDS);
+      this.black = Math.max(this.endBlack, f.black);
     }
   }
 
@@ -161,10 +151,10 @@ export class Ascent {
     leash.enabled = false;
     s.phase = 'walking';
     s.pushing = false;
-    const r = ph.rock.translation(), q = ph.rock.rotation();
-    const p0 = { x: r.x, y: r.y, z: r.z };
-    this.q.set(q.x, q.y, q.z, q.w);
-    this.finale = new Finale(p0, this.q, this.planner.best(p0, this.q));
+    const r = ph.rock.translation();
+    ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, false);
+    ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, false);
+    this.finale = new Finale({ x: r.x, y: r.y, z: r.z });
     this.go('credits');
   }
 

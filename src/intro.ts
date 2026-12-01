@@ -6,6 +6,7 @@
 // continuar": ese gesto deja sonar la música. Recién ahí se abre el título,
 // sobre la piedra girando en el espacio (titleScene.ts), ya completa.
 
+import { BootMeteor } from './bootMeteor.ts';
 import { LINES } from './credits.ts';
 import { L, type Text, bind, unbind } from './i18n.ts';
 import { Options } from './options.ts';
@@ -23,7 +24,7 @@ export class Screens {
   private title: HTMLDivElement;
   private titleMenu: Menu;
   private boot: HTMLDivElement;
-  private bootBar: HTMLDivElement;
+  private bootMeteor: BootMeteor;
   private bootNote: HTMLElement;
   private pause: HTMLDivElement;
   private pauseMenu: Menu;
@@ -84,7 +85,8 @@ export class Screens {
     this.boot = el(root, 'boot', '');
     const card = el(this.boot, 'boot-card', '<div class="boot-title">Happy</div>');
     this.bootNote = el(card, 'boot-note', '');
-    this.bootBar = el(el(this.boot, 'boot-track', ''), 'boot-bar', '');
+    // La carga: la piedra cruza como un meteorito, con su estela.
+    this.bootMeteor = new BootMeteor(this.boot);
     this.hint = bind(el(root, 'hint hidden', ''), CONTROLS);
     this.saved = bind(el(root, 'saved hidden', ''), L('guardado', 'saved'));
 
@@ -126,7 +128,7 @@ export class Screens {
 
   /** Cuánto se cargó (0..1). */
   bootProgress(k: number): void {
-    this.bootBar.style.transform = `scaleX(${Math.min(1, Math.max(0, k)).toFixed(3)})`;
+    this.bootMeteor.set(k);
   }
 
   /** Todo cargado: "clic para continuar" (o cualquier tecla). Resuelve con ese gesto. */

@@ -288,7 +288,7 @@ function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, 
   for (const b of BLOCKERS) [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r);
   for (const o of terrain().obstacles) {
     if (Math.abs(o.x - nx) > 6 || Math.abs(o.z - nz) > 6) continue;
-    if (o.kind === 'boulder') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);
+    if (o.kind === 'boulder' || o.kind === 'relic') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);
     else if (o.kind === 'olive' || o.kind === 'cypress') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.3);
     else if (o.kind === 'wall' && Math.abs(nx - o.x) < o.size + 0.3 && Math.abs(nz - o.z) < 0.65) {
       nz = o.z + Math.sign(s.pos.z - o.z || 1) * 0.65;

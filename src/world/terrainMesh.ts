@@ -75,7 +75,57 @@ export class TerrainMesh {
     while (this.queue.length) this.build(this.queue.shift()!);
   }
 
+  /** Los bloques que tocan el cuadrado de lado 2r alrededor de (x, z). */
+  private near(x: number, z: number, r: number): Chunk[] {
+    return this.chunks.filter((c) => c.mesh && c.x0 < x + r && c.x0 + CHUNK > x - r && c.z0 < z + r && c.z0 + CHUNK > z - r);
+  }
+
+  /** Rearma ya los bloques de alrededor (el terreno cambió ahí). */
+  rebuildNear(x: number, z: number, r: number): void {
+    for (const c of this.near(x, z, r)) this.build(c);
+  }
+
+  /**
+   * Arma ahora los bloques de alrededor con el terreno como está, sin
+   * mostrarlos: devuelve con qué ponerlos en un instante (para cambiar el
+   * suelo en un cuadro sin trabar el juego). Si mientras tanto un bloque
+   * cambió de detalle, se rearma.
+   */
+  bakeNear(x: number, z: number, r: number): () => void {
+    const baked = this.near(x, z, r).map((c) => ({ c, step: c.step, geo: this.geometry(c) }));
+    return () => {
+      for (const { c, step, geo } of baked) {
+        if (c.step === step && c.mesh) {
+          c.mesh.geometry.dispose();
+          c.mesh.geometry = geo;
+        } else {
+          geo.dispose();
+          this.build(c);
+        }
+      }
+    };
+  }
+
   private build(c: Chunk): void {
+    const geo = this.geometry(c);
+    const step = c.step;
+    if (c.mesh) {
+      c.mesh.geometry.dispose();
+      c.mesh.geometry = geo;
+    } else {
+      c.mesh = new THREE.Mesh(geo, this.material);
+      c.mesh.receiveShadow = true;
+      c.mesh.matrixAutoUpdate = false;
+      this.group.add(c.mesh);
+    }
+    // Solo los bloques cercanos reciben sombra (más barato). Los más cercanos
+    // también la proyectan: si no, la sombra de una roca sobre la ladera
+    // atraviesa la ladera y cae suelta en la pared de enfrente.
+    c.mesh.receiveShadow = step <= 2;
+    c.mesh.castShadow = step <= 1;
+  }
+
+  private geometry(c: Chunk): THREE.BufferGeometry {
     const T = terrain();
     const b = T.bounds;
     const step = c.step;
@@ -152,20 +202,7 @@ export class TerrainMesh {
     geo.setAttribute('flow', new THREE.BufferAttribute(flow, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
-    if (c.mesh) {
-      c.mesh.geometry.dispose();
-      c.mesh.geometry = geo;
-    } else {
-      c.mesh = new THREE.Mesh(geo, this.material);
-      c.mesh.receiveShadow = true;
-      c.mesh.matrixAutoUpdate = false;
-      this.group.add(c.mesh);
-    }
-    // Solo los bloques cercanos reciben sombra (más barato). Los más cercanos
-    // también la proyectan: si no, la sombra de una roca sobre la ladera
-    // atraviesa la ladera y cae suelta en la pared de enfrente.
-    c.mesh.receiveShadow = step <= 2;
-    c.mesh.castShadow = step <= 1;
+    return geo;
   }
 }
 

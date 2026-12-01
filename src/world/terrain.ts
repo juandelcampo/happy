@@ -5,13 +5,16 @@
 export type Surface = 'landing' | 'dirt' | 'gravel' | 'rock';
 
 export interface Obstacle {
-  kind: 'boulder' | 'wall' | 'olive' | 'cypress' | 'ledge';
+  /** relic: la piedra de alguien que subió antes (en la cima; relics.ts) */
+  kind: 'boulder' | 'wall' | 'olive' | 'cypress' | 'ledge' | 'relic';
   x: number;
   z: number;
   /** boulder: radio; wall y ledge: medio largo; árboles: radio del tronco */
   size: number;
-  /** ledge: orientación a lo largo de la ruta */
+  /** ledge: orientación a lo largo de la ruta; relic: giro */
   yaw?: number;
+  /** relic: semilla de su forma */
+  variant?: number;
 }
 
 export interface Pebble {
