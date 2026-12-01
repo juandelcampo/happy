@@ -31,6 +31,45 @@ export interface Outcrop {
   variant: number;
 }
 
+/** Piezas del kit de ruinas (ver ruins.ts para sus medidas). */
+export type RuinKind = 'shaft' | 'stump' | 'drum' | 'capital' | 'block' | 'lintel' | 'step';
+
+/**
+ * Una pieza de ruina, solo visual (no choca). `shaft` y `stump` tienen el
+ * origen al pie; el resto, en el centro. La orientación se arma así: girar
+ * `spin` sobre su eje, acostar (si `lay`, el eje queda hacia adelante),
+ * inclinar (`tiltX` baja el frente, `tiltZ` levanta la derecha) y por último
+ * `yaw`, como el resto del juego (adelante = (sin yaw, cos yaw)).
+ */
+export interface RuinPiece {
+  kind: RuinKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  tiltX: number;
+  tiltZ: number;
+  lay: boolean;
+  spin: number;
+  /** escala general y estiramiento vertical extra (fustes partidos) */
+  s: number;
+  sy: number;
+  /** tono (1 = el de la piedra) */
+  tone: number;
+}
+
+/** Medidas del kit (m), compartidas por la ubicación y la geometría. */
+export const RUIN_DIM = {
+  colR: 0.45, // radio del fuste abajo
+  shaftH: 3.6,
+  stumpH: 1.3,
+  drumH: 0.9,
+  capitalH: 0.62,
+  block: [1.2, 0.6, 0.6],
+  lintel: [2.6, 0.75, 0.6],
+  step: [2.4, 0.35, 1.4],
+} as const;
+
 export interface Landing {
   name: string;
   x: number;
@@ -57,8 +96,12 @@ export interface TerrainDef {
   stonesIn?(x0: number, z0: number, x1: number, z1: number): Pebble[];
   /** Peñascos por la ladera (solo se ven). */
   outcrops?: Outcrop[];
+  /** Ruinas por la ladera (solo se ven). */
+  ruins?: RuinPiece[];
   start: { x: number; z: number; yaw: number };
   landings: Landing[];
+  /** La ruta viable, de la base a la cima (para la caída del final). */
+  route?: { x: number; z: number }[];
   /** 0 en la base, 1 en la cima: para la hora del día. */
   progressAt(height: number): number;
   /** Progreso (0..1 por altura) → hora (0..1): pares ordenados. */

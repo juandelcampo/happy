@@ -17,6 +17,9 @@ import {
   type Obstacle,
   type Outcrop,
   type Pebble,
+  RUIN_DIM,
+  type RuinKind,
+  type RuinPiece,
   type Surface,
   type TerrainDef,
   fbm,
@@ -709,6 +712,279 @@ function mountainSnow(x: number, z: number, slopeDeg: number): number {
   return s;
 }
 
+/**
+ * Ruinas: grupos de piezas (templo, muro, columna caída, resto suelto) al
+ * costado de la ruta, fuera de ella. Abajo, más enteras y frecuentes; arriba,
+ * pocas, partidas y enterradas. Solo se ven.
+ */
+const RUINS: RuinPiece[] = [];
+const RUIN_SITES: { x: number; z: number; r: number }[] = [];
+{
+  const rr = mulberry32(41);
+  const D = RUIN_DIM;
+  const TAU = Math.PI * 2;
+  /** ¿El círculo está libre de ruta, de otras ruinas y adentro del cono? */
+  const free = (x: number, z: number, rad: number) => {
+    const r = Math.hypot(x, z);
+    if (r > R0 + 70 || r < SUMMIT_R + rad + 6) return false;
+    for (const s of RUIN_SITES) if (Math.hypot(s.x - x, s.z - z) < s.r + rad + 6) return false;
+    for (const k of [0, 0.5, 1])
+      for (let a = 0; a < 8; a++) {
+        const px = x + Math.cos((a * TAU) / 8) * rad * k, pz = z + Math.sin((a * TAU) / 8) * rad * k;
+        if (sample(MASK, px, pz) > 0) return false;
+        if (k === 0) break;
+      }
+    return true;
+  };
+  /** Suelo más bajo bajo la huella (la pieza no flota en ningún borde). */
+  const floor = (x: number, z: number, rad: number) =>
+    Math.min(mountainHeight(x, z), mountainHeight(x + rad, z), mountainHeight(x - rad, z), mountainHeight(x, z + rad), mountainHeight(x, z - rad));
+  /** Pendiente (tangente) del suelo hacia (dx, dz). */
+  const grade = (x: number, z: number, dx: number, dz: number) => (mountainHeight(x + dx, z + dz) - mountainHeight(x - dx, z - dz)) / 2;
+  const slopeDeg = (x: number, z: number) => (Math.atan(Math.hypot(grade(x, z, 1.5, 0), grade(x, z, 0, 1.5)) / 1.5) * 180) / Math.PI;
+  const jit = (a: number) => (rr() - 0.5) * 2 * a;
+
+  /**
+   * Agrega una pieza. `half`: media altura (las de origen al centro) o 0 (al
+   * pie). `sink`: cuánto se entierra (m). `follow`: cuánto sigue la pendiente.
+   */
+  const put = (
+    kind: RuinKind, x: number, z: number, yaw: number,
+    o: { half?: number; sink?: number; lay?: boolean; follow?: number; foot?: number; s?: number; sy?: number; lean?: number; tone?: number } = {},
+  ) => {
+    const s = o.s ?? 1;
+    const fwdX = Math.sin(yaw), fwdZ = Math.cos(yaw);
+    const rgtX = Math.cos(yaw), rgtZ = -Math.sin(yaw);
+    const follow = o.follow ?? 0.8;
+    const lean = o.lean ?? 0.04;
+    const gf = grade(x, z, fwdX, fwdZ), gr = grade(x, z, rgtX, rgtZ);
+    RUINS.push({
+      kind, x, z, yaw,
+      y: floor(x, z, (o.foot ?? 0.6) * s) + (o.half ?? 0) * s - (o.sink ?? 0),
+      tiltX: -Math.atan(gf) * follow + jit(lean),
+      tiltZ: Math.atan(gr) * follow + jit(lean),
+      lay: o.lay ?? false,
+      spin: rr() * TAU,
+      s,
+      sy: o.sy ?? 1,
+      tone: o.tone ?? 0.88 + rr() * 0.2,
+    });
+  };
+
+  /** Columna que cayó desde (x, z) hacia `dir`: tambores en fila y el capitel. */
+  const toppled = (x: number, z: number, dir: number, drums: number, startGap: number) => {
+    let d = startGap + D.drumH / 2;
+    let a = dir;
+    for (let k = 0; k < drums; k++) {
+      // Al caer, cada tambor rueda y se corre un poco de la línea.
+      a += jit(0.25);
+      const px = x + Math.sin(dir) * d + Math.cos(dir) * jit(0.35);
+      const pz = z + Math.cos(dir) * d - Math.sin(dir) * jit(0.35);
+      put('drum', px, pz, a + (rr() < 0.3 ? jit(1.2) : 0), { half: D.colR, sink: D.colR * (0.35 + rr() * 0.5), lay: true, follow: 1, foot: 0.5, lean: 0.12 });
+      d += D.drumH * (1.05 + rr() * 0.5);
+    }
+    if (rr() < 0.75) {
+      put('capital', x + Math.sin(a) * (d + 0.5), z + Math.cos(a) * (d + 0.5), rr() * TAU, {
+        half: D.capitalH / 2, sink: D.capitalH * (0.2 + rr() * 0.45), follow: 1, foot: 0.6, lean: 0.5,
+      });
+    }
+  };
+
+  /** Escombro suelto: bloques y algún dintel tirados alrededor. */
+  const rubble = (x: number, z: number, rad: number, n: number, downYaw: number) => {
+    for (let k = 0; k < n; k++) {
+      const a = downYaw + jit(1.3), d = rad * (0.3 + rr() * 0.9);
+      const px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
+      if (rr() < 0.8) put('block', px, pz, rr() * TAU, { half: D.block[1] / 2, sink: 0.1 + rr() * 0.3, follow: 1, lean: 0.35, s: 0.75 + rr() * 0.35 });
+      else put('lintel', px, pz, rr() * TAU, { half: D.lintel[1] / 2, sink: 0.15 + rr() * 0.3, follow: 1, lean: 0.2, foot: 1 });
+    }
+  };
+
+  type Site = 'temple' | 'wall' | 'fallen' | 'lone';
+  /**
+   * Arma un sitio. (ax, az): a lo largo de la ladera (las filas siguen la
+   * curva de nivel); (ox, oz): cuesta abajo.
+   */
+  const build = (site: Site, cx: number, cz: number, ax: number, az: number, ox: number, oz: number, zone: number) => {
+    const P = (u: number, v: number) => [cx + ax * u + ox * v, cz + az * u + oz * v] as const;
+    const rowYaw = Math.atan2(ax, az);
+    const downYaw = Math.atan2(ox, oz);
+    if (site === 'temple') {
+      // Una fila de columnas sobre el estilóbato: algunas en pie, partidas a
+      // distinta altura; las que faltan están tiradas cuesta abajo.
+      const n = 3 + Math.floor(rr() * 3);
+      const gap = 2.6;
+      for (let k = 0; k < n; k++) {
+        const u = (k - (n - 1) / 2) * gap;
+        const [x, z] = P(u, 0);
+        if (rr() < 0.8) put('step', ...P(u, 0.4), rowYaw + jit(0.03), { half: D.step[1] / 2, sink: 0.12 + rr() * 0.12, follow: 0.4, lean: 0.03, foot: 1.2 });
+        const roll = rr();
+        if (roll < 0.3 - zone * 0.08) put('shaft', x, z, 0, { sink: 0.05, follow: 0.05, lean: 0.03, foot: 0.45, sy: 0.55 + rr() * 0.5 });
+        else if (roll < 0.7) put('stump', x, z, 0, { sink: 0.05, follow: 0.05, lean: 0.02, foot: 0.45, sy: 0.4 + rr() * 0.9 });
+        else toppled(x, z, downYaw + jit(0.7), 2 + Math.floor(rr() * 3), 0.6);
+      }
+      // Restos del entablamento caídos al frente.
+      const nl = 1 + Math.floor(rr() * 2);
+      for (let k = 0; k < nl; k++) {
+        const [x, z] = P(jit(gap * (n - 1) / 2), 1.8 + rr() * 2.5);
+        put('lintel', x, z, rowYaw + jit(0.35), { half: D.lintel[1] / 2, sink: 0.15 + rr() * 0.25, follow: 1, lean: 0.12, foot: 1 });
+      }
+      rubble(...P(0, 2), 2 + gap * n * 0.4, 2 + Math.floor(rr() * 4), downYaw);
+      return gap * n * 0.5 + 4;
+    }
+    if (site === 'wall') {
+      // Muro de sillares: la primera hilada casi entera, las de arriba con
+      // huecos, siempre apoyadas en algo.
+      const n = 3 + Math.floor(rr() * 4);
+      const [bw, bh] = D.block;
+      const heights: number[] = [];
+      for (let k = 0; k < n; k++) {
+        const courses = rr() < 0.15 ? 0 : 1 + (rr() < 0.65 ? 1 : 0) + (rr() < 0.3 - zone * 0.1 ? 1 : 0);
+        heights.push(courses);
+      }
+      // Las hiladas se trazan corridas medio sillar, como un muro de verdad.
+      for (let c = 0; c < 3; c++)
+        for (let k = 0; k < n; k++) {
+          if (heights[k] <= c) continue;
+          const u = (k - (n - 1) / 2 + (c % 2) * 0.5) * bw * 1.01;
+          const [x, z] = P(u + jit(0.04), jit(0.05));
+          const [bx, bz] = P((k - (n - 1) / 2) * bw, 0);
+          const base = floor(bx, bz, 0.8) - 0.22;
+          RUINS.push({
+            kind: 'block', x, z, y: base + bh / 2 + c * bh * 1.005, yaw: rowYaw + jit(0.03),
+            tiltX: jit(0.015), tiltZ: jit(0.015), lay: false, spin: rr() < 0.5 ? 0 : Math.PI, s: 1, sy: 1, tone: 0.86 + rr() * 0.2,
+          });
+        }
+      rubble(...P(0, 1.2), 1.5 + n * 0.5, 2 + Math.floor(rr() * 5), downYaw);
+      return n * bw * 0.5 + 3;
+    }
+    if (site === 'fallen') {
+      // Una columna sola: el muñón y el resto caído cuesta abajo.
+      if (rr() < 0.5) put('step', cx, cz, rowYaw + jit(0.4), { half: D.step[1] / 2, sink: 0.15 + rr() * 0.12, follow: 0.6, foot: 1.2 });
+      put('stump', cx, cz, 0, { sink: 0.1 + rr() * 0.2, follow: 0.05, foot: 0.45, sy: 0.35 + rr() * 0.6 });
+      toppled(cx, cz, downYaw + jit(0.8), 2 + Math.floor(rr() * 3), 0.5);
+      if (rr() < 0.5) rubble(cx, cz, 3, 1 + Math.floor(rr() * 3), downYaw);
+      return 6;
+    }
+    // Un resto suelto, hundido.
+    const pick = rr();
+    if (pick < 0.35) put('capital', cx, cz, rr() * TAU, { half: D.capitalH / 2, sink: D.capitalH * (0.3 + rr() * 0.3), follow: 1, lean: 0.4 });
+    else if (pick < 0.6) put('drum', cx, cz, rr() * TAU, { half: D.colR, sink: D.colR * (0.5 + rr() * 0.4), lay: true, follow: 1, lean: 0.15, foot: 0.5 });
+    else if (pick < 0.85) put('stump', cx, cz, 0, { sink: 0.2 + rr() * 0.4, follow: 0.1, lean: 0.12, foot: 0.45, sy: 0.4 + rr() * 0.5 });
+    else put('block', cx, cz, rr() * TAU, { half: D.block[1] / 2, sink: 0.2 + rr() * 0.2, follow: 1, lean: 0.3 });
+    return 2.5;
+  };
+
+  // Probabilidades por zona (base → sobre las nubes).
+  // La ruta entera mide ~1200 m: cada cuántos metros se intenta un sitio.
+  const SPACING = [22, 24, 28, 30, 34];
+  const CHANCE = [0.85, 0.8, 0.7, 0.6, 0.5];
+  const MIX: [Site, number][][] = [
+    [['temple', 0.45], ['wall', 0.4], ['fallen', 0.15]],
+    [['temple', 0.3], ['wall', 0.3], ['fallen', 0.4]],
+    [['wall', 0.25], ['fallen', 0.5], ['lone', 0.25]],
+    [['fallen', 0.35], ['lone', 0.65]],
+    [['lone', 1]],
+  ];
+  const RAD: Record<Site, number> = { temple: 9, wall: 6, fallen: 6, lone: 2.5 };
+  const choose = (zone: number): Site => {
+    let t = rr();
+    for (const [s, w] of MIX[zone]) if ((t -= w) <= 0) return s;
+    return MIX[zone][0][0];
+  };
+  // Pendiente máxima (grados, medida en el centro y en el borde) para cada
+  // sitio. La ladera de la montaña casi nunca baja de 30°: donde no hay
+  // lugar para un templo queda una columna caída, y si no, un resto que rodó
+  // y se trabó.
+  const MAX_SLOPE: Record<Site, number> = { temple: 22, wall: 26, fallen: 36, lone: 54 };
+  const DEGRADE: Record<Site, Site | null> = { temple: 'wall', wall: 'fallen', fallen: 'lone', lone: null };
+  /** Pendiente del lugar: la peor entre el centro y cuatro puntos del borde. */
+  const siteSlope = (x: number, z: number, rad: number) => {
+    let m = slopeDeg(x, z);
+    for (let a = 0; a < 4; a++) m = Math.max(m, slopeDeg(x + Math.cos(a * 1.571) * rad * 0.6, z + Math.sin(a * 1.571) * rad * 0.6));
+    return m;
+  };
+  const trySite = (want: Site, x: number, z: number, tx: number, tz: number, zone: number, sides: number[], minOff: number) => {
+    const r = Math.hypot(x, z);
+    const ox = x / r, oz = z / r; // hacia afuera = cuesta abajo
+    const tl = Math.hypot(tx, tz) || 1;
+    const ax = tx / tl, az = tz / tl;
+    // Se prueban varios lugares alrededor y se queda con el más tendido en
+    // el que entra la ruina pedida, o la que le sigue.
+    for (let site: Site | null = want; site; site = DEGRADE[site]) {
+      const rad = RAD[site];
+      let best: { x: number; z: number; s: number } | null = null;
+      for (const side of sides)
+        for (const extra of [0, 4, 9, 15])
+          for (const along of [0, -6, 6, -12, 12]) {
+            const off = minOff + rad + extra;
+            const cx = x + ox * off * side + ax * along, cz = z + oz * off * side + az * along;
+            if (!free(cx, cz, rad)) continue;
+            // Un poco de preferencia por el lado elegido y por cerca de la ruta.
+            const s = siteSlope(cx, cz, rad) + extra * 0.15 + (side === sides[0] ? 0 : 2);
+            if (!best || s < best.s) best = { x: cx, z: cz, s };
+          }
+      if (best && siteSlope(best.x, best.z, rad) <= MAX_SLOPE[site]) {
+        const used = build(site, best.x, best.z, ax, az, ox, oz, zone);
+        RUIN_SITES.push({ x: best.x, z: best.z, r: used });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Lo primero que se ve: un templo en la llanura, al lado del arranque, con
+  // columnas todavía en pie. Busca el lugar más plano cerca.
+  {
+    const p = PIECES[0];
+    const tx = p.xs[3] - p.xs[1], tz = p.zs[3] - p.zs[1];
+    const tl = Math.hypot(tx, tz);
+    const sx = p.xs[2], sz = p.zs[2];
+    const r = Math.hypot(sx, sz);
+    let best: { x: number; z: number; s: number } | null = null;
+    for (const out of [14, 22, 30, 40])
+      for (const along of [-30, -20, -10, 0, 10, 20])
+        for (const side of [1, -1]) {
+          const x = sx + (sx / r) * out * side + (tx / tl) * along, z = sz + (sz / r) * out * side + (tz / tl) * along;
+          if (!free(x, z, RAD.temple)) continue;
+          const s = siteSlope(x, z, RAD.temple) + out * 0.05;
+          if (!best || s < best.s) best = { x, z, s };
+        }
+    if (best && siteSlope(best.x, best.z, RAD.temple) < 18) {
+      // Zona -2: el doble de chances de columnas en pie que en la base.
+      const used = build('temple', best.x, best.z, tx / tl, tz / tl, sx / r, sz / r, -2);
+      RUIN_SITES.push({ x: best.x, z: best.z, r: used });
+    }
+  }
+
+  // La distancia se cuenta a lo largo de toda la ruta: arriba los tramos son
+  // más cortos que el espaciado.
+  let next = SPACING[0] * 0.4;
+  let walked = 0;
+  for (const p of PIECES) {
+    if (p.kind !== 'leg') continue;
+    for (let i = 1; i < p.xs.length - 1; i++) {
+      walked += DS;
+      if (walked < next) continue;
+      next = walked + SPACING[p.zone] * (0.75 + rr() * 0.5);
+      if (rr() > CHANCE[p.zone]) continue;
+      const tx = p.xs[i + 1] - p.xs[i - 1], tz = p.zs[i + 1] - p.zs[i - 1];
+      // Más arriba de la cornisa que abajo: se ven al subir.
+      const sides = rr() < 0.65 ? [-1, 1] : [1, -1];
+      trySite(choose(p.zone), p.xs[i], p.zs[i], tx, tz, p.zone, sides, p.halfWidth + BAND);
+    }
+  }
+  // Al final de algunos callejones sin salida, algo que fue un lugar.
+  for (const p of PIECES) {
+    if (p.kind !== 'branch' || rr() > 0.7) continue;
+    const k = p.xs.length - 1;
+    const tx = p.xs[k] - p.xs[k - 2], tz = p.zs[k] - p.zs[k - 2];
+    const tl = Math.hypot(tx, tz) || 1;
+    const ex = p.xs[k] + (tx / tl) * 8, ez = p.zs[k] + (tz / tl) * 8;
+    trySite(p.zone <= 1 ? 'temple' : 'fallen', ex, ez, tx, tz, p.zone, [-1, 1, 0.3], 0);
+  }
+}
+
 /** Lajas de roca por la ladera, lejos de la ruta: chatas y del color del
  * suelo, para que nada se confunda con la piedra. Solo se ven. */
 const OUTCROPS: Outcrop[] = [];
@@ -723,6 +999,8 @@ const OUTCROPS: Outcrop[] = [];
       if (r > lim || r < SUMMIT_R + 4) continue;
       // Lejos de la ruta (y de sus bordes).
       if (sample(MASK, x, z) > 0 || sample(MASK, x + 5, z) > 0 || sample(MASK, x - 5, z) > 0 || sample(MASK, x, z + 5) > 0 || sample(MASK, x, z - 5) > 0) continue;
+      // Ni encima de una ruina.
+      if (RUIN_SITES.some((s) => Math.hypot(s.x - x, s.z - z) < s.r)) continue;
       const h = sample(HMAP, x, z);
       // Campos de pedregal: manchas donde se amontonan.
       const field = fbm(x / 60 + 7, z / 60 - 3, 3);
@@ -775,14 +1053,23 @@ export function mountainTerrain(): TerrainDef {
     pebblesIn: mountainPebbles,
     stonesIn: mountainStones,
     outcrops: OUTCROPS,
+    ruins: RUINS,
     start: ROUTE_START,
     landings: LANDINGS,
+    route: routePolyline().filter((p) => p.kind !== 'summit'),
     progressAt: (h) => Math.min(1, Math.max(0, h / HEND)),
     fixedTime: null,
     summit: { x: 0, z: 0, y: HEND, r: SUMMIT_R },
     clouds: { bottom: ZONE_TOPS[2], top: ZONE_TOPS[3] },
-    // Fin de zona → hora: media mañana, mediodía, tarde, atardecer, noche cerrada.
-    timeKeys: [[0, 0], ...ZONE_TOPS.map((h, i) => [h / HEND, [0.18, 0.42, 0.62, 0.8, 1][i]] as [number, number])],
+    // El sol sale mientras se empuja el primer tramo: a los ¾ ya está afuera
+    // (0.05 en sky.ts), antes de que el rellano lo tape y la ruta dé la
+    // vuelta. Después, fin de zona → hora: media mañana, mediodía, tarde,
+    // atardecer, noche cerrada.
+    timeKeys: [
+      [0, 0],
+      [Math.min((LANDINGS[0].h - PIECES[0].hs[0]) * 0.75, ZONE_TOPS[0] * 0.5) / HEND, 0.05],
+      ...ZONE_TOPS.map((h, i) => [h / HEND, [0.18, 0.42, 0.62, 0.8, 1][i]] as [number, number]),
+    ],
     bareHeightAt: (x, z) => {
       const r = Math.hypot(x, z);
       return r < SUMMIT_R ? HEND : bareHeight(x, z) + detail(x, z);

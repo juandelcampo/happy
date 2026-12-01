@@ -3,10 +3,12 @@
 // apariencia final es el hito 3.
 
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ROCK_MODEL } from './rockModel.ts';
 import { buildRockGeometry } from './rockShape.ts';
+import { buildRuins } from './ruins.ts';
 import { Sign } from './sign.ts';
 import { Sky } from './sky.ts';
 import { heightAt, smoothstep, terrain } from './terrain.ts';
@@ -24,6 +26,9 @@ export interface World3D {
   inCloud: number;
   exposure: number;
 }
+
+/** Cuánto se corre el amanecer (grados de azimut) del frente hacia el llano. */
+const DAWN_SIDE = 35;
 
 export function buildWorld(): World3D {
   const T = terrain();
@@ -53,6 +58,11 @@ export function buildWorld(): World3D {
   scene.add(sun.target);
 
   const sky = new Sky();
+  // El sol sale delante del jugador al arrancar (yaw 0 = -Z), corrido hacia
+  // el llano: justo de frente lo tapa la ladera hasta ~12°; 35° a un costado
+  // el horizonte está casi abierto (0–4°) y sigue en cuadro mientras se
+  // empuja el primer tramo (que dobla hacia ese lado).
+  sky.dawnAz = (Math.atan2(-Math.cos(T.start.yaw), -Math.sin(T.start.yaw)) * 180) / Math.PI - DAWN_SIDE;
   scene.add(sky.group);
 
   const ground = new TerrainMesh();
@@ -72,17 +82,20 @@ export function buildWorld(): World3D {
 
   scene.add(buildObstacles());
   scene.add(buildOutcrops());
+  scene.add(buildRuins(T.ruins ?? []));
 
-  // Piedritas visibles cerca del jugador
-  const pebbleMesh = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }),
-    12000,
-  );
-  pebbleMesh.receiveShadow = true;
-  pebbleMesh.count = 0;
-  pebbleMesh.frustumCulled = false;
-  scene.add(pebbleMesh);
+  // Piedritas visibles cerca del jugador. Cerca, tres formas de canto rodado
+  // con detalle y sombreado liso; más lejos, una simple (no se distingue).
+  const pebbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
+  const NEAR_PEBBLE = 10; // m
+  const pebbleNear = [0, 1, 2].map((v) => new THREE.InstancedMesh(pebbleGeometry(2, v + 1), pebbleMat, 4000));
+  const pebbleFar = new THREE.InstancedMesh(pebbleGeometry(0, 7), pebbleMat, 12000);
+  for (const mesh of [...pebbleNear, pebbleFar]) {
+    mesh.receiveShadow = true;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  }
   let pebbleCenter = { x: 1e9, z: 1e9 };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
   const v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
@@ -90,21 +103,32 @@ export function buildWorld(): World3D {
     const R = 32;
     const list = T.pebblesIn(x - R, z - R, x + R, z + R);
     if (T.stonesIn) list.push(...T.stonesIn(x - R, z - R, x + R, z + R));
-    let n = 0;
+    const counts = [0, 0, 0];
+    let far = 0;
     for (const p of list) {
-      if (n >= 12000) break;
-      if ((p.x - x) ** 2 + (p.z - z) ** 2 > R * R) continue;
+      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d2 > R * R) continue;
       e.set(p.x * 7.1, p.z * 3.3, p.x * p.z);
       q.setFromEuler(e);
       m4.compose(v3.set(p.x, p.y, p.z), q, s3.set(p.r, p.r * 0.8, p.r * 1.1));
-      pebbleMesh.setMatrixAt(n, m4);
       const g = 0.45 + ((((p.x * 13.7 + p.z * 7.3) % 1) + 1) % 1) * 0.25;
-      pebbleMesh.setColorAt(n, col.setRGB(g, g * 0.88, g * 0.74));
-      n++;
+      col.setRGB(g, g * 0.88, g * 0.74);
+      // Cerca: una de las tres formas detalladas (según dónde está).
+      const v = Math.abs(Math.floor(p.x * 3.7 + p.z * 5.3)) % 3;
+      if (d2 < NEAR_PEBBLE * NEAR_PEBBLE && counts[v] < 4000) {
+        pebbleNear[v].setMatrixAt(counts[v], m4);
+        pebbleNear[v].setColorAt(counts[v]++, col);
+      } else if (far < 12000) {
+        pebbleFar.setMatrixAt(far, m4);
+        pebbleFar.setColorAt(far++, col);
+      }
     }
-    pebbleMesh.count = n;
-    pebbleMesh.instanceMatrix.needsUpdate = true;
-    if (pebbleMesh.instanceColor) pebbleMesh.instanceColor.needsUpdate = true;
+    pebbleNear.forEach((mesh, i) => (mesh.count = counts[i]));
+    pebbleFar.count = far;
+    for (const mesh of [...pebbleNear, pebbleFar]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     pebbleCenter = { x, z };
   };
 
@@ -128,7 +152,7 @@ export function buildWorld(): World3D {
     const ax = land.x - T.summit.x, az = land.z - T.summit.z;
     const al = Math.hypot(ax, az) || 1;
     const sx = T.summit.x - (ax / al) * (T.summit.r - 3), sz = T.summit.z - (az / al) * (T.summit.r - 3);
-    sign = new Sign(sx, heightAt(sx, sz) - 0.3, sz, Math.atan2(ax, az));
+    sign = new Sign(sx, heightAt(sx, sz) - 0.3, sz, Math.atan2(ax, az), heightAt);
     scene.add(sign.group);
   }
 
@@ -204,7 +228,7 @@ export function buildWorld(): World3D {
         lodTimer = 0.25;
         ground.update(cam.position.x, cam.position.z, 2);
       }
-      if (Math.hypot(cam.position.x - pebbleCenter.x, cam.position.z - pebbleCenter.z) > 10) updatePebbles(cam.position.x, cam.position.z);
+      if (Math.hypot(cam.position.x - pebbleCenter.x, cam.position.z - pebbleCenter.z) > 4) updatePebbles(cam.position.x, cam.position.z);
       sign?.update(dt);
     },
   };
@@ -374,6 +398,29 @@ function craggyGeometry(detail: number, seed: number, squash = true): THREE.Buff
     v.y *= sq;
     // Base plana: se apoya (y se entierra) en el suelo.
     if (squash && v.y < -0.25) v.y = -0.25 - (v.y + 0.25) * 0.2;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Una piedrita: canto rodado, redondeado y algo achatado, con relieve suave
+ * (ruido de pocas frecuencias) y vértices compartidos para un sombreado liso.
+ */
+function pebbleGeometry(detail: number, seed: number): THREE.BufferGeometry {
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    const n =
+      Math.sin(v.x * 2.3 * seed + v.y * 1.7 + seed) * 0.09 +
+      Math.sin(v.y * 4.1 + v.z * 3.3 * seed) * 0.05 +
+      Math.sin(v.z * 7.9 + v.x * 6.1 + seed * 2.1) * 0.025;
+    v.multiplyScalar(1 + n);
+    v.y *= 0.7; // achatada
+    if (v.y < -0.35) v.y = -0.35 - (v.y + 0.35) * 0.3; // base que se apoya en el suelo
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
