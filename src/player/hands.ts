@@ -320,6 +320,19 @@ export class Hands {
     }
   }
 
+  /** Mojados por la lluvia (0..1): la piel brilla un poco. */
+  setWet(k: number): void {
+    this.rig?.setWet(k);
+    this.skin.roughness = 0.75 - 0.3 * k;
+  }
+
+  /** Hombro, codo y muñeca de los dos brazos (ver ArmRig.armPoints); false si no se ven. */
+  armPoints(out: THREE.Vector3[]): boolean {
+    if (!this.rig || !this.group.visible) return false;
+    this.rig.armPoints(out);
+    return true;
+  }
+
   update(cam: THREE.Camera, s: PlayerState, rock: THREE.Object3D, dt: number, time: number): void {
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const looking = this.updateLook(s, dt);

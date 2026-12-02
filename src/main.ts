@@ -164,6 +164,8 @@ async function main(): Promise<void> {
   // El clima: lluvia, nieve, nubes y el suelo mojado. Los brazos y el cuerpo
   // de la sombra no se mojan (sus colores los maneja cada uno).
   const weatherFx = new WeatherFx(world.scene, [hands.group, shadowBody.group]);
+  weatherFx.armPoints = (out) => hands.armPoints(out);
+  weatherFx.wetArms = (k) => hands.setWet(k);
   let weatherAudio: WeatherAudio | null = null;
 
   // Estado inicial: en la base, con las manos sobre la piedra.

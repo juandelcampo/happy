@@ -23,6 +23,11 @@ export class WeatherFx {
   private hemi: THREE.HemisphereLight | null = null;
   private grey = new THREE.Color(0x8b9196);
   private flashColor = new THREE.Color(0xdfe6ff);
+  private armPts = Array.from({ length: 6 }, () => new THREE.Vector3());
+  /** Dónde están los brazos (para que la lluvia los salpique); false si no se ven. */
+  armPoints: ((out: THREE.Vector3[]) => boolean) | null = null;
+  /** Mojar los brazos (0..1): no son materiales del escenario, se mojan aparte. */
+  wetArms: ((k: number) => void) | null = null;
 
   /** `dry`: objetos que no se mojan (los brazos, el cuerpo de la sombra). */
   constructor(private scene: THREE.Scene, private dry: THREE.Object3D[]) {
@@ -36,7 +41,9 @@ export class WeatherFx {
     // Viento de costado: gira despacio.
     const ang = w.time * 0.02;
     this.wind.set(Math.cos(ang) * w.wind * 6, Math.sin(ang) * w.wind * 6);
-    this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock);
+    const arms = this.armPoints?.(this.armPts) ? this.armPts : null;
+    this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock, arms);
+    this.wetArms?.(w.wet);
 
     // Nubes: el sol se apaga y sus sombras también; la luz del cielo se pone
     // gris. Con lluvia, la niebla se cierra.

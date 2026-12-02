@@ -723,6 +723,21 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     for (const m of this.materials) m.color.setRGB(r, g, b);
   }
 
+  /** Hombro, codo y muñeca de cada brazo en el mundo: out[0..2] uno, out[3..5] el otro. */
+  armPoints(out: THREE.Vector3[]): void {
+    this.root.updateMatrixWorld(true);
+    this.arms.forEach((a, i) => {
+      pos(a.upper, out[i * 3]);
+      pos(a.lower, out[i * 3 + 1]);
+      pos(a.hand, out[i * 3 + 2]);
+    });
+  }
+
+  /** Mojada por la lluvia (0..1): la piel brilla un poco. */
+  setWet(k: number): void {
+    for (const m of this.materials) m.roughness = 0.8 - 0.3 * k;
+  }
+
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
   /** El punto medio entre los hombros (mundo). */
   shoulderMid(out: THREE.Vector3): THREE.Vector3 {

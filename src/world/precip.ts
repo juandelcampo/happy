@@ -8,7 +8,10 @@
 //   color de la niebla), la punta más que la cola; cada una
 //   con su largo, grosor y brillo. Cerca de la cámara se desvanecen.
 // - Salpicaduras: donde pega la lluvia saltan apenas unas gotitas, muy
-//   tenues, fijas en el mundo (no se arrastran con la cámara).
+//   tenues, fijas en el mundo (no se arrastran con la cámara). También
+//   sobre la piedra y los brazos.
+// - Gotas de cerca: una segunda capa chica pegada a la cámara, con gotas
+//   finas y cortas que pasan entre los ojos y la piedra.
 // - Copos: de tamaños variados y con tope (uno pegado a la cámara no se
 //   vuelve una bola), con un remolino irregular; se apagan al tocar el suelo.
 //   Al tocar el suelo o la piedra se posan: quedan quietos donde cayeron y
@@ -23,6 +26,8 @@ import { ROCK_AXES } from './rockShape.ts';
 const DROPS = 9000;
 const SPLASHES = 1600;
 const SPLASH_PARTS = 3; // gotitas por salpicadura
+const SURF_SPLASHES = 40; // sobre la piedra y los brazos
+const NEAR_DROPS = 40; // gotas de cerca (la misma densidad que las de lejos, un poco más)
 const FLAKES = 6000;
 const NEAR_FLAKES = 500; // copos de cerca: entre los ojos y la piedra
 const NEAR_BOX = new THREE.Vector3(4, 4.4, 4);
@@ -70,6 +75,7 @@ uniform vec2 wind;
 uniform float fall;
 uniform float len;
 uniform float width;
+uniform vec2 nearFade;   // m: desde dónde hasta dónde aparece al alejarse de la cámara
 varying vec2 vUv;
 varying float vAlpha;
 ${common}
@@ -85,7 +91,7 @@ void main() {
   vec3 side = normalize(cross(dir, toCam));
   pos += side * corner.x * width * (0.6 + 0.9 * h3);
   float dCam = distance(pos, cameraPosition);
-  float near = smoothstep(0.8, 2.5, dCam);           // pegada a la cámara: no
+  float near = smoothstep(nearFade.x, nearFade.y, dCam); // pegada a la cámara: no
   float under = smoothstep(-0.05, 0.08, pos.y - ground(pos.xz)); // bajo el suelo: no
   vAlpha = edgeFade(head, center, box) * near * under * (0.45 + 0.55 * h4);
   vUv = corner;
@@ -153,6 +159,63 @@ void main() {
   float k = vLife / 0.4;
   float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * (1.0 - k * k);
   gl_FragColor = vec4(color, opacity * vAlpha * a);
+}`;
+
+// Salpicaduras sobre la piedra (arriba de su elipsoide, un poco hacia
+// adentro: lo que queda metido en la piedra real no se ve) y sobre los
+// brazos (encima de hombro–codo y codo–muñeca). Van pegadas a lo que mojan.
+const surfSplashVert = /* glsl */ `
+attribute vec3 seed;
+attribute float part;
+uniform float time;
+uniform float rate;
+uniform vec3 arm[6];     // hombro, codo, muñeca; los dos brazos
+uniform float armOn;
+uniform mat4 rockMat;
+uniform mat4 rockInv;
+uniform vec3 rockAxes;
+varying float vLife;
+varying float vAlpha;
+${common}
+void main() {
+  float id = dot(seed, vec3(12.9898, 78.233, 37.719));
+  float sp = rate * (0.7 + 0.6 * hash1(id));
+  float t = time * sp + hash1(id + 9.1);
+  float cycle = floor(t);
+  vLife = fract(t);
+  float h1 = hash1(id + cycle * 6.1), h2 = hash1(id + cycle * 8.3), h3 = hash1(id + cycle * 2.9);
+  vec3 p;
+  float ok = 1.0;
+  if (hash1(id + cycle * 4.7) < 0.5) {
+    float seg = floor(h1 * 4.0);
+    vec3 A = seg < 1.0 ? arm[0] : seg < 2.0 ? arm[1] : seg < 3.0 ? arm[3] : arm[4];
+    vec3 B = seg < 1.0 ? arm[1] : seg < 2.0 ? arm[2] : seg < 3.0 ? arm[4] : arm[5];
+    float rad = mod(seg, 2.0) < 1.0 ? 0.04 : 0.03;
+    vec3 side = normalize(cross(B - A, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
+    p = mix(A, B, 0.1 + 0.85 * h2) + vec3(0.0, rad, 0.0) + side * (h3 - 0.5) * rad * 1.2;
+    ok = armOn;
+  } else {
+    // Arriba de la piedra: una dirección del mundo hacia arriba, llevada a la piedra.
+    float c = sqrt(h2);
+    float az = h1 * 6.2832;
+    vec3 d = vec3(cos(az) * sqrt(1.0 - c * c), c, sin(az) * sqrt(1.0 - c * c));
+    vec3 q = normalize(mat3(rockInv) * d);
+    p = (rockMat * vec4(q * rockAxes, 1.0)).xyz;
+  }
+  float secs = vLife / sp;
+  float k = hash1(id + cycle * 5.3 + part * 7.7);
+  float ang = h3 * 6.2832 + part * 2.4 + k;
+  float vh = 0.15 + 0.25 * hash1(id + cycle * 2.3 + part * 3.9);
+  float vu = 0.4 + 0.35 * k;
+  float rise = vu * secs - 4.9 * secs * secs;
+  if (rise < 0.0) vLife = 1.0; // ya cayó
+  p += vec3(cos(ang) * vh * secs, rise, sin(ang) * vh * secs);
+  float dCam = distance(p, cameraPosition);
+  vAlpha = ok * smoothstep(0.15, 0.35, dCam);
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  gl_PointSize = clamp(1500.0 * (0.0025 + 0.0015 * k) / max(0.1, -mv.z), 1.0, 4.0);
+  gl_Position = projectionMatrix * mv;
+  if (vAlpha < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
 const snowVert = /* glsl */ `
@@ -262,7 +325,11 @@ function seeds(n: number, perVertex: number): Float32Array {
 export class Precipitation {
   readonly group = new THREE.Group();
   private rain: THREE.Mesh;
+  private rainNear: THREE.Mesh;
   private splash: THREE.Points;
+  private surfSplash: THREE.Points;
+  private rockMat = new THREE.Matrix4();
+  private arm = Array.from({ length: 6 }, () => new THREE.Vector3());
   private snow: THREE.Points;
   private snowNear: THREE.Points;
   private mats: THREE.ShaderMaterial[] = [];
@@ -303,28 +370,43 @@ export class Precipitation {
     };
 
     // Gotas: un rectángulo (dos triángulos) por gota.
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('seed', new THREE.BufferAttribute(seeds(DROPS, 4), 3));
-    const corner = new Float32Array(DROPS * 8);
-    const idx = new Uint32Array(DROPS * 6);
-    for (let i = 0; i < DROPS; i++) {
-      corner.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8);
-      const v = i * 4;
-      idx.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
-    }
-    rg.setAttribute('corner', new THREE.BufferAttribute(corner, 2));
-    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DROPS * 12), 3));
-    rg.setIndex(new THREE.BufferAttribute(idx, 1));
+    const rainGeo = (n: number) => {
+      const rg = new THREE.BufferGeometry();
+      rg.setAttribute('seed', new THREE.BufferAttribute(seeds(n, 4), 3));
+      const corner = new Float32Array(n * 8);
+      const idx = new Uint32Array(n * 6);
+      for (let i = 0; i < n; i++) {
+        corner.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8);
+        const v = i * 4;
+        idx.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
+      }
+      rg.setAttribute('corner', new THREE.BufferAttribute(corner, 2));
+      rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 12), 3));
+      rg.setIndex(new THREE.BufferAttribute(idx, 1));
+      return rg;
+    };
     this.rain = new THREE.Mesh(
-      rg,
+      rainGeo(DROPS),
       mat(rainVert, rainFrag, {
         fall: { value: 15 },
         len: { value: 0.75 },
         width: { value: 0.011 },
+        nearFade: { value: new THREE.Vector2(0.9, 1.8) },
         // El agua no tiene color: brilla con la luz del aire (la niebla).
         color: { value: this.tint },
       }, THREE.AdditiveBlending),
     );
+    // De cerca: finas (una gota mide milímetros) y cortas (a medio metro,
+    // en un cuadro, baja unos centímetros). La piedra y los brazos las tapan.
+    const rn = mat(rainVert, rainFrag, {
+      fall: { value: 15 },
+      len: { value: 0.22 },
+      width: { value: 0.0016 },
+      nearFade: { value: new THREE.Vector2(0.22, 0.5) },
+      color: { value: this.tint },
+    }, THREE.AdditiveBlending);
+    rn.uniforms.box.value.copy(NEAR_BOX);
+    this.rainNear = new THREE.Mesh(rainGeo(NEAR_DROPS), rn);
 
     const sp = new THREE.BufferGeometry();
     sp.setAttribute('seed', new THREE.BufferAttribute(seeds(SPLASHES, SPLASH_PARTS), 3));
@@ -335,6 +417,25 @@ export class Precipitation {
     this.splash = new THREE.Points(
       sp,
       mat(splashVert, splashFrag, { radius: { value: 14 }, rate: { value: 2.2 }, color: { value: this.tint } }, THREE.AdditiveBlending),
+    );
+
+    const ss = new THREE.BufferGeometry();
+    ss.setAttribute('seed', new THREE.BufferAttribute(seeds(SURF_SPLASHES, SPLASH_PARTS), 3));
+    const spart = new Float32Array(SURF_SPLASHES * SPLASH_PARTS);
+    for (let i = 0; i < spart.length; i++) spart[i] = i % SPLASH_PARTS;
+    ss.setAttribute('part', new THREE.BufferAttribute(spart, 1));
+    ss.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SURF_SPLASHES * SPLASH_PARTS * 3), 3));
+    this.surfSplash = new THREE.Points(
+      ss,
+      mat(surfSplashVert, splashFrag, {
+        rate: { value: 3 },
+        color: { value: this.tint },
+        arm: { value: this.arm },
+        armOn: { value: 0 },
+        rockMat: { value: this.rockMat },
+        rockInv: { value: this.rockInv },
+        rockAxes: { value: new THREE.Vector3(ROCK_AXES.x, ROCK_AXES.y, ROCK_AXES.z).multiplyScalar(0.97) },
+      }, THREE.AdditiveBlending),
     );
 
     const sg = new THREE.BufferGeometry();
@@ -354,7 +455,7 @@ export class Precipitation {
     nm.uniforms.box.value.copy(NEAR_BOX);
     this.snowNear = new THREE.Points(ng, nm);
 
-    for (const o of [this.rain, this.splash, this.snow, this.snowNear]) {
+    for (const o of [this.rain, this.rainNear, this.splash, this.surfSplash, this.snow, this.snowNear]) {
       o.frustumCulled = false;
       o.visible = false;
       this.group.add(o);
@@ -373,17 +474,27 @@ export class Precipitation {
     };
   }
 
-  /** Por cuadro: cuánto llueve y nieva, el viento, la cámara y la piedra (null: no está). */
-  update(rain: number, snow: number, wind: THREE.Vector2, time: number, cam: THREE.Vector3, rock: THREE.Object3D | null): void {
+  /**
+   * Por cuadro: cuánto llueve y nieva, el viento, la cámara, la piedra (null:
+   * no está) y los brazos (hombro, codo, muñeca de cada uno; null: no se ven).
+   */
+  update(rain: number, snow: number, wind: THREE.Vector2, time: number, cam: THREE.Vector3, rock: THREE.Object3D | null, arms: THREE.Vector3[] | null = null): void {
     // Sin piedra, el elipsoide queda lejísimos.
-    if (rock && rock.visible) this.rockInv.copy(rock.matrixWorld).invert();
-    else this.rockInv.makeTranslation(0, -1e6, 0);
+    if (rock && rock.visible) {
+      this.rockMat.copy(rock.matrixWorld);
+      this.rockInv.copy(rock.matrixWorld).invert();
+    } else {
+      this.rockInv.makeTranslation(0, -1e6, 0);
+      this.rockMat.makeTranslation(0, -1e6, 0);
+    }
+    if (arms) arms.forEach((a, i) => this.arm[i].copy(a));
+    (this.surfSplash.material as THREE.ShaderMaterial).uniforms.armOn.value = arms ? 1 : 0;
     this.updateHeights(cam, rain > 0.01 || snow > 0.01);
     for (const m of this.mats) {
       const u = m.uniforms;
       u.time.value = time;
       u.center.value.copy(cam);
-      if (m === this.snowNear.material) u.center.value.y -= NEAR_DROP;
+      if (m === this.snowNear.material || m === this.rainNear.material) u.center.value.y -= NEAR_DROP;
       u.wind.value.copy(wind);
       u.hOrigin.value.copy(this.hOrigin);
     }
@@ -394,7 +505,9 @@ export class Precipitation {
       o.geometry.setDrawRange(0, Math.ceil(count * Math.min(1, amount * 1.15)) * per);
     };
     show(this.rain, rain, DROPS, 6, 0.45 + 0.45 * rain);
+    show(this.rainNear, rain, NEAR_DROPS, 6, 0.35 + 0.35 * rain);
     show(this.splash, rain, SPLASHES, SPLASH_PARTS, 0.12 + 0.1 * rain);
+    show(this.surfSplash, rain, SURF_SPLASHES, SPLASH_PARTS, 0.2 + 0.15 * rain);
     show(this.snow, snow, FLAKES, 1, 0.75);
     show(this.snowNear, snow, NEAR_FLAKES, 1, 0.65);
   }
