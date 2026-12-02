@@ -4,9 +4,11 @@
 // - Nada sale de adentro de la montaña: una imagen chica de alturas del
 //   terreno alrededor de la cámara (se rehace de a poco al moverse) le dice
 //   a cada partícula dónde está el suelo; lo que queda debajo no se dibuja.
-// - Gotas: tiras con grosor, la punta clara y la cola transparente; cada una
+// - Gotas: tiras transparentes que solo brillan (suman la luz del aire, el
+//   color de la niebla), la punta más que la cola; cada una
 //   con su largo, grosor y brillo. Cerca de la cámara se desvanecen.
-// - Salpicaduras: destellos cortos sobre el suelo, donde pega la lluvia.
+// - Salpicaduras: donde pega la lluvia saltan apenas unas gotitas, muy
+//   tenues, fijas en el mundo (no se arrastran con la cámara).
 // - Copos: de tamaños variados y con tope (uno pegado a la cámara no se
 //   vuelve una bola), con un remolino irregular; se apagan al tocar el suelo.
 //   Al tocar el suelo o la piedra se posan: quedan quietos donde cayeron y
@@ -20,6 +22,7 @@ import { ROCK_AXES } from './rockShape.ts';
 
 const DROPS = 9000;
 const SPLASHES = 1600;
+const SPLASH_PARTS = 3; // gotitas por salpicadura
 const FLAKES = 6000;
 const NEAR_FLAKES = 500; // copos de cerca: entre los ojos y la piedra
 const NEAR_BOX = new THREE.Vector3(4, 4.4, 4);
@@ -94,12 +97,19 @@ uniform vec3 color;
 varying vec2 vUv;
 varying float vAlpha;
 void main() {
-  float a = pow(vUv.y, 1.6) * (1.0 - abs(vUv.x)); // punta clara, cola y bordes transparentes
+  // Transparente: solo se ve el reflejo, un filo fino en el medio, más
+  // fuerte en la punta; la cola y los bordes no se ven.
+  float a = pow(vUv.y, 1.6) * pow(1.0 - abs(vUv.x), 3.0);
   gl_FragColor = vec4(color, opacity * vAlpha * a);
 }`;
 
+// Cada salpicadura son SPLASH_PARTS gotitas que saltan apenas desde donde
+// pegó la gota, sobre la tierra (no hay anillo: eso sería un charco). Las
+// salpicaduras están fijas en el mundo, en una baldosa de lado 2·radius que
+// envuelve a la cámara: al caminar no se arrastran con ella.
 const splashVert = /* glsl */ `
 attribute vec3 seed;
+attribute float part;    // qué gotita de la salpicadura
 uniform float time;
 uniform vec3 center;
 uniform float radius;
@@ -110,17 +120,27 @@ ${common}
 void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
   // Cada salpicadura vuelve a aparecer en otro lugar cada ciclo.
-  float t = time * rate * (0.7 + 0.6 * hash1(id)) + hash1(id + 9.1);
+  float sp = rate * (0.7 + 0.6 * hash1(id));
+  float t = time * sp + hash1(id + 9.1);
   float cycle = floor(t);
   vLife = fract(t);
-  float a = hash1(id + cycle * 1.7) * 6.2832;
-  float r = sqrt(hash1(id + cycle * 3.1)) * radius;
-  vec2 xz = center.xz + vec2(cos(a), sin(a)) * r;
-  vec3 p = vec3(xz.x, ground(xz) + 0.03, xz.y);
+  float D = radius * 2.0;
+  vec2 cell = seed.xz * D + vec2(hash1(id + cycle * 1.7), hash1(id + cycle * 3.1)) * D;
+  vec2 xz = mod(cell - center.xz + radius, D) - radius + center.xz;
+  float r = distance(xz, center.xz);
+  vec3 p = vec3(xz.x, ground(xz) + 0.005, xz.y);
+  float secs = vLife / sp; // s desde que pegó
+  // Gotita: sale para un costado y un poco arriba (1 a 3 cm), y cae.
+  float k = hash1(id + cycle * 5.3 + part * 7.7);
+  float ang = hash1(id + cycle * 2.9) * 6.2832 + part * 2.4 + k;
+  float vh = 0.2 + 0.3 * hash1(id + cycle * 2.3 + part * 3.9);
+  float vu = 0.45 + 0.35 * k;
+  p += vec3(cos(ang) * vh * secs, vu * secs - 4.9 * secs * secs, sin(ang) * vh * secs);
+  if (p.y < ground(xz)) vLife = 1.0; // ya cayó
   float dCam = distance(p, cameraPosition);
-  vAlpha = (1.0 - smoothstep(radius * 0.6, radius, r)) * step(-1e4, p.y) * smoothstep(0.5, 1.5, dCam);
+  vAlpha = (1.0 - smoothstep(radius * 0.5, radius, r)) * step(-1e4, p.y) * smoothstep(0.5, 1.5, dCam);
   vec4 mv = viewMatrix * vec4(p, 1.0);
-  gl_PointSize = clamp(55.0 * (0.5 + vLife) / max(0.5, -mv.z), 1.0, 9.0);
+  gl_PointSize = clamp(1500.0 * (0.006 + 0.004 * k) / max(0.5, -mv.z), 1.0, 6.0);
   gl_Position = projectionMatrix * mv;
 }`;
 const splashFrag = /* glsl */ `
@@ -129,15 +149,10 @@ uniform vec3 color;
 varying float vLife;
 varying float vAlpha;
 void main() {
-  if (vLife > 0.3) discard; // dura un instante
-  // Una gotita que salta: mancha chica y blanda, más alta que ancha al
-  // principio y aplastada al final.
-  vec2 c = gl_PointCoord - 0.5;
-  float k = vLife / 0.3;
-  c.y = (c.y + 0.15 * (1.0 - k)) * mix(0.8, 2.0, k);
-  c.x *= mix(1.6, 1.0, k);
-  float a = smoothstep(0.45, 0.05, length(c));
-  gl_FragColor = vec4(color, opacity * vAlpha * a * (1.0 - k));
+  if (vLife > 0.4) discard; // dura un instante
+  float k = vLife / 0.4;
+  float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * (1.0 - k * k);
+  gl_FragColor = vec4(color, opacity * vAlpha * a);
 }`;
 
 const snowVert = /* glsl */ `
@@ -274,13 +289,14 @@ export class Precipitation {
       hOrigin: { value: new THREE.Vector2(1e9, 1e9) },
       hSize: { value: HSIZE },
     });
-    const mat = (vertexShader: string, fragmentShader: string, extra: Record<string, THREE.IUniform>) => {
+    const mat = (vertexShader: string, fragmentShader: string, extra: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NormalBlending) => {
       const m = new THREE.ShaderMaterial({
         vertexShader,
         fragmentShader,
         uniforms: { ...shared(), ...extra },
         transparent: true,
         depthWrite: false,
+        blending,
       });
       this.mats.push(m);
       return m;
@@ -305,16 +321,20 @@ export class Precipitation {
         fall: { value: 15 },
         len: { value: 0.75 },
         width: { value: 0.011 },
-        color: { value: new THREE.Color(0xd2dae2) },
-      }),
+        // El agua no tiene color: brilla con la luz del aire (la niebla).
+        color: { value: this.tint },
+      }, THREE.AdditiveBlending),
     );
 
     const sp = new THREE.BufferGeometry();
-    sp.setAttribute('seed', new THREE.BufferAttribute(seeds(SPLASHES, 1), 3));
-    sp.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPLASHES * 3), 3));
+    sp.setAttribute('seed', new THREE.BufferAttribute(seeds(SPLASHES, SPLASH_PARTS), 3));
+    const part = new Float32Array(SPLASHES * SPLASH_PARTS);
+    for (let i = 0; i < part.length; i++) part[i] = i % SPLASH_PARTS;
+    sp.setAttribute('part', new THREE.BufferAttribute(part, 1));
+    sp.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPLASHES * SPLASH_PARTS * 3), 3));
     this.splash = new THREE.Points(
       sp,
-      mat(splashVert, splashFrag, { radius: { value: 14 }, rate: { value: 2.2 }, color: { value: new THREE.Color(0xdde4ea) } }),
+      mat(splashVert, splashFrag, { radius: { value: 14 }, rate: { value: 2.2 }, color: { value: this.tint } }, THREE.AdditiveBlending),
     );
 
     const sg = new THREE.BufferGeometry();
@@ -373,8 +393,8 @@ export class Precipitation {
       (o.material as THREE.ShaderMaterial).uniforms.opacity.value = opacity;
       o.geometry.setDrawRange(0, Math.ceil(count * Math.min(1, amount * 1.15)) * per);
     };
-    show(this.rain, rain, DROPS, 6, 0.32 + 0.3 * rain);
-    show(this.splash, rain, SPLASHES, 1, 0.12 + 0.13 * rain);
+    show(this.rain, rain, DROPS, 6, 0.45 + 0.45 * rain);
+    show(this.splash, rain, SPLASHES, SPLASH_PARTS, 0.12 + 0.1 * rain);
     show(this.snow, snow, FLAKES, 1, 0.75);
     show(this.snowNear, snow, NEAR_FLAKES, 1, 0.65);
   }
