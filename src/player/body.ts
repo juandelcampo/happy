@@ -89,7 +89,8 @@ const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
  */
 /** `dip`: cuánto baja la vista para mirarse las manos (rad; hands.ts). */
 /** `climbLean`: cuánto se estira el cuerpo ladera arriba escalando para que lleguen las manos (m; hands.ts). */
-export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0, dip = 0, climbLean = 0): void {
+/** `rise`: cuánto se endereza y sube empujando para llegar a manos altas (m; hands.ts). */
+export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: number, dt: number, lean = 0, dip = 0, climbLean = 0, rise = 0): void {
   s.shake = Math.max(0, s.shake - dt * 0.9);
   const b = P.bobAmount;
   const push = s.phase === 'contact' && s.pushing ? 1 : 0;
@@ -147,12 +148,13 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const rx = Math.cos(s.lookYaw);
   const rz = -Math.sin(s.lookYaw);
   const inLean = s.phase === 'contact' || s.phase === 'engaging' ? lean : 0;
+  const inRise = s.phase === 'contact' || s.phase === 'engaging' ? rise : 0;
   const ct = smoothstep(0, 1, s.climbT);
   const fwd = lunge + inLean;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + bobY * walkBob + breath - strainDip,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 

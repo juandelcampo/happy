@@ -210,6 +210,8 @@ interface Arm {
   lift: number;
   /** Cuánto gira el codo para no meterse en el terreno (rad, suavizado). */
   elbowTurn: number;
+  /** Cuánto le faltó al brazo para llegar a la muñeca pedida (m; para depurar). */
+  miss: number;
   /**
    * La piel de la palma no es perpendicular a la normal que sale de los
    * nudillos: está algo inclinada. Esta es su normal real, en la base de la
@@ -345,6 +347,7 @@ export class ArmRig {
         patch: new StonePatch(),
         lift: 0,
         elbowTurn: 0,
+        miss: 0,
         palmN: new THREE.Vector3(0, 1, 0),
         palmPts: [],
       });
@@ -476,11 +479,12 @@ export class ArmRig {
    * Cuánto habría que adelantar el cuerpo (y con él los hombros) para que
    * cada brazo quede a `ext` de su largo (1 = estirado del todo) llegando a
    * su mano. Se mueve el cuerpo, no los hombros solos: así el corte del
-   * modelo en el hombro queda siempre detrás de la vista.
+   * modelo en el hombro queda siempre detrás de la vista. `dir` (mundo,
+   * unitario): hacia dónde se mueve el cuerpo (si no, hacia donde mira).
    */
-  leanFor(targets: HandTarget[], ext: number, use: readonly boolean[] = [true, true]): number {
+  leanFor(targets: HandTarget[], ext: number, use: readonly boolean[] = [true, true], dir: THREE.Vector3 | null = null): number {
     this.root.updateMatrixWorld(true);
-    const fwd = new THREE.Vector3(0, 0, -1).transformDirection(this.root.parent!.matrixWorld);
+    const fwd = dir ?? new THREE.Vector3(0, 0, -1).transformDirection(this.root.parent!.matrixWorld);
     let sum = 0;
     let n = 0;
     for (let i = 0; i < 2; i++) {
@@ -720,6 +724,18 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
   }
 
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
+  /** El punto medio entre los hombros (mundo). */
+  shoulderMid(out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    pos(this.arms[0].upper, out);
+    return out.add(pos(this.arms[1].upper, _a)).multiplyScalar(0.5);
+  }
+
+  /** Para depurar: cuánto le faltó a cada brazo para llegar y cuánto se levantó cada palma (m). */
+  reachInfo(): { miss: number; lift: number }[] {
+    return this.arms.map((a) => ({ miss: a.miss, lift: a.lift }));
+  }
+
   elbowDeg(): number[] {
     return this.arms.map((arm) => {
       pos(arm.upper, _a);
@@ -778,6 +794,7 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     const l2 = _b.distanceTo(_c);
     _u.subVectors(_t, _a);
     const dist = THREE.MathUtils.clamp(_u.length(), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
+    arm.miss = _u.length() - dist;
     _u.normalize();
     _v.copy(t.pole).addScaledVector(_u, -t.pole.dot(_u));
     if (_v.lengthSq() < 1e-8) _v.set(0, -1, 0).addScaledVector(_u, -_u.y);

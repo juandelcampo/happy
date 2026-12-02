@@ -831,7 +831,7 @@ async function main(): Promise<void> {
 
     // El pecho sigue a las respiraciones que se oyen.
     s.breathLift = audio ? audio.breathLift() : -1;
-    placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip, hands.climbLean);
+    placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip, hands.climbLean, hands.rise);
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
       camera.getWorldPosition(earPos);
@@ -918,6 +918,8 @@ async function main(): Promise<void> {
       ascent: () => ascent,
       rock: () => ph.rock.translation(),
       teleport,
+      /** La piedra (y el jugador detrás, mirando cuesta arriba) en (x, z). */
+      placeAt: (x: number, z: number) => placeAt(x, z),
       toSummit,
       /** Directo a la cinemática del final (desde la cima). */
       credits: () => jumpToCredits?.(),
@@ -932,6 +934,7 @@ async function main(): Promise<void> {
       /** Velocidad del tiempo (como F4), para las capturas sin GPU. */
       timeScale: (v: number) => setTimeScale(v),
       elbows: () => hands.elbows,
+      reach: () => hands.reachInfo(),
       lookNow: () => hands.lookNow(),
       lookInfo: () => hands.lookInfo(),
       weather: () => weather(),

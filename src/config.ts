@@ -21,6 +21,7 @@ export const P = {
   handEccentric: 1.4, // aguantar la piedra que viene: × la fuerza máxima
   handHeight: 1.0, // m sobre los pies donde apoyan las manos (a media piedra; en pendiente fuerte suben, ver handAboveCenter)
   handSpread: 0.25, // m del centro a cada mano
+  reachRise: 0.22, // m: lo más que se endereza y sube el cuerpo (puntas de pie) para llegar a manos altas
   handAboveCenter: -0.2, // m: las manos buscan apoyo al menos a esta altura respecto del centro de la piedra (negativo: debajo)
   pushAimAbove: 0.2, // m: apoyada debajo del centro, la mano empuja apuntando a esto por encima de él
   regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
@@ -91,6 +92,9 @@ export const P = {
   eyeHeight: 1.62,
   eyeHeightPushing: 1.45, // inclinado sobre la piedra (las manos apoyan más abajo, a la altura del pecho)
   contactGap: 0.5, // distancia del ojo a la superficie de la piedra
+  contactGapSteep: 0.3, // ... en lo empinado: más pegado, el cuerpo debajo de las manos
+  contactGapFromDeg: 18, // pendiente desde la que se empieza a pegar ...
+  contactGapFullDeg: 32, // ... y desde la que ya está a contactGapSteep
   catchSpeed: 2.0, // m/s máximos a los que se puede atajar la piedra
 
   // La correa

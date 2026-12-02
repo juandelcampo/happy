@@ -98,7 +98,17 @@ function contactTarget(s: PlayerState, ph: Physics): { x: number; z: number } {
   const t = ph.rock.translation();
   const [bx, bz] = headingVec(s.bodyYaw);
   const e = rockBackExtent(ph, bx, bz);
-  return { x: t.x - bx * (e + P.contactGap), z: t.z - bz * (e + P.contactGap) };
+  const gap = contactGap(s.slopeDeg);
+  return { x: t.x - bx * (e + gap), z: t.z - bz * (e + gap) };
+}
+
+/**
+ * Cuánto se separa de la piedra (m). En lo empinado se pega más: las manos
+ * apoyan arriba y el cuerpo se mete debajo de ellas, cargando el peso
+ * hacia adelante, en vez de empujar desde lejos con los brazos estirados.
+ */
+export function contactGap(slopeDeg: number): number {
+  return lerp(P.contactGap, P.contactGapSteep, smoothstep(P.contactGapFromDeg, P.contactGapFullDeg, slopeDeg));
 }
 
 /** Puede agarrar la piedra desde donde está caminando. */

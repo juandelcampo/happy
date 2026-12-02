@@ -194,6 +194,7 @@ export class DebugPanel {
     cam.add(P, 'bobAmount', 0, 3, 0.05).name('oscilación paso');
     cam.add(P, 'stepLength', 0.15, 0.8, 0.01).name('largo de paso');
     cam.add(P, 'contactGap', 0.25, 0.8, 0.01).name('distancia a la piedra');
+    cam.add(P, 'contactGapSteep', 0.15, 0.8, 0.01).name('distancia en lo empinado');
     cam.add(P, 'walkSpeed', 0.5, 4, 0.05).name('caminar (m/s)');
     cam.add(P, 'runSpeed', 1, 7, 0.05).name('correr (m/s)');
     cam.add(P, 'lookYawLimitDeg', 10, 90, 1).name('mirada lateral (°)');

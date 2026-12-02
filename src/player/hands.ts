@@ -16,8 +16,13 @@ function groundNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
 }
 
-/** Lo más que se aparta la palma de la dirección del brazo (rad). */
-const WRIST_MAX = (50 * Math.PI) / 180;
+/**
+ * Lo más que se aparta la palma de la dirección del brazo (rad). Empujando,
+ * la muñeca se dobla hacia atrás bastante (como en una flexión de brazos):
+ * con menos, en lo muy empinado (manos altas, cara de la piedra de frente)
+ * la palma no se acuesta y apoya de canto.
+ */
+const WRIST_MAX = (65 * Math.PI) / 180;
 
 /** Del centro de la palma a la punta de los dedos (m). */
 const FINGER_REACH = 0.09;
@@ -75,12 +80,16 @@ export class Hands {
   private lookN = new THREE.Vector3();
   /** Cuánto se adelanta el cuerpo hacia la piedra (m); lo aplica la cámara. */
   lean = 0;
+  /** Cuánto se endereza y sube el cuerpo para que lleguen las manos altas (m); lo aplica la cámara. */
+  rise = 0;
   /** 0..1: cuánto acompañan los codos el ritmo de los pasos (empujando y avanzando). */
   private strideFlex = 0;
   /** Escalando: cuánto se estira el cuerpo ladera arriba para que lleguen las manos (m); lo aplica la cámara. */
   climbLean = 0;
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
   elbows = [180, 180];
+  /** Para depurar: cuánto se corrigió la muñeca (°) de cada mano. */
+  wristClamp = [0, 0];
   private tmpP = new THREE.Vector3();
   private tmpD = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
@@ -111,18 +120,23 @@ export class Hands {
     lift: [0, 0, 0, 0],
   }));
 
-  constructor() {
+  /** `rig`: los brazos ya cargados (en las pruebas, sin navegador); si no, se cargan. */
+  constructor(rig?: ArmRig) {
     this.skin = new THREE.MeshStandardMaterial({ color: 0x9a6a4c, roughness: 0.75, metalness: 0 });
     for (const side of [-1, 1]) this.hands.push(this.buildHand(side));
     this.ray.far = 2.5;
-    ArmRig.load(`${import.meta.env.BASE_URL}models/arms.glb`)
-      .then((rig) => {
-        this.rig = rig;
-        rig.placeShoulders(SHOULDERS);
-        this.group.add(rig.root);
-        for (const h of this.hands) for (const c of h.palm.children) c.visible = false;
-      })
-      .catch((e) => console.warn('No se pudieron cargar los brazos; quedan las manos simples.', e));
+    if (rig) this.useRig(rig);
+    else
+      ArmRig.load(`${import.meta.env.BASE_URL}models/arms.glb`)
+        .then((r) => this.useRig(r))
+        .catch((e) => console.warn('No se pudieron cargar los brazos; quedan las manos simples.', e));
+  }
+
+  private useRig(rig: ArmRig): void {
+    this.rig = rig;
+    rig.placeShoulders(SHOULDERS);
+    this.group.add(rig.root);
+    for (const h of this.hands) for (const c of h.palm.children) c.visible = false;
   }
 
   private buildHand(side: number): Hand {
@@ -226,6 +240,12 @@ export class Hands {
   lookNow(): void {
     this.lookCool = 0;
     this.lookForce = true;
+  }
+
+  /** Para depurar: cómo llega cada mano a la piedra. */
+  reachInfo() {
+    const r = this.rig?.reachInfo() ?? [];
+    return { lean: this.lean, rise: this.rise, wrist: this.wristClamp.slice(), arms: r, touching: this.hands.map((h) => h.touching) };
   }
 
   /** Para depurar. */
@@ -389,6 +409,7 @@ export class Hands {
         // aunque la cara de la piedra esté más torcida.
         this.tmpD.set(-this.tmpP.x * 0.5, -0.28 - this.tmpP.y, -this.tmpP.z).normalize();
         const tilt = this.tmpN.angleTo(this.tmpD);
+        this.wristClamp[i] = Math.max(0, tilt - WRIST_MAX) * THREE.MathUtils.RAD2DEG;
         // Escalando, la mano apoya plana en la ladera: la muñeca va derecha
         // con el brazo a lo largo del suelo (no es una pared de frente).
         if (tilt > WRIST_MAX && !(climbing && s.climb[i].shown)) {
@@ -489,10 +510,35 @@ export class Hands {
       const striding = pushing * smoothstep(0.03, 0.15, s.rockSpeed);
       this.strideFlex += (striding - this.strideFlex) * (1 - Math.exp(-dt * 4));
       const beat = Math.sin(s.stepPhase) ** 2;
-      const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load - 0.09 * this.strideFlex * beat;
-      const want = contact && this.lowered < 0.5 ? clamp(this.lean + this.rig.leanFor(this.targets, ext), -0.1, 0.26) * (1 - looking) : 0;
+      // En lo empinado, el cuerpo se mete debajo de las manos (más pegado a
+      // la piedra, ver contactGap en push.ts): los codos van más doblados.
+      const steep = contact ? smoothstep(P.contactGapFromDeg, P.contactGapFullDeg, s.slopeDeg) : 0;
+      const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load - 0.09 * this.strideFlex * beat - 0.12 * steep;
+      // El cuerpo va hacia las manos: adelante y, si están por encima de los
+      // hombros (en lo muy empinado se apoyan arriba, sobre el centro de la
+      // piedra), también arriba: se endereza y sube en puntas de pie. Solo
+      // adelante, el brazo no llega y la mano queda corta, sin tocar.
+      let wantLean = 0;
+      let wantRise = 0;
+      if (contact && this.lowered < 0.5) {
+        const mid = this.rig.shoulderMid(this.tmpW);
+        this.tmpD.copy(this.targets[0].palm).add(this.targets[1].palm).multiplyScalar(0.5).sub(mid);
+        const up = Math.max(0, this.tmpD.y);
+        this.tmpF.set(0, 0, -1).applyQuaternion(cam.quaternion);
+        this.tmpF.y = 0;
+        this.tmpF.normalize();
+        const flat = Math.max(0.2, this.tmpD.x * this.tmpF.x + this.tmpD.z * this.tmpF.z);
+        this.tmpF.y = up / flat;
+        this.tmpF.normalize();
+        const move = this.rig.leanFor(this.targets, ext, undefined, this.tmpF);
+        const h = Math.hypot(this.tmpF.x, this.tmpF.z);
+        wantLean = clamp(this.lean + move * h, -0.1, 0.26) * (1 - looking);
+        wantRise = clamp(this.rise + move * this.tmpF.y, 0, P.reachRise) * (1 - looking);
+      }
       // Más rápido empujando, para que el vaivén del paso no se borre.
-      this.lean += (want - this.lean) * (1 - Math.exp(-dt * lerp(6, 10, this.strideFlex)));
+      const k = 1 - Math.exp(-dt * lerp(6, 10, this.strideFlex));
+      this.lean += (wantLean - this.lean) * k;
+      this.rise += (wantRise - this.rise) * k;
       // Escalando: el cuerpo se estira (o se encoge) ladera arriba para que
       // las manos en la ladera lleguen con el brazo apenas doblado.
       const use = [0, 1].map((k) => climbing && s.climb[k].shown);
