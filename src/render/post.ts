@@ -8,6 +8,7 @@
 // de la piedra sola se hace solo cuando hace falta (correa activa).
 
 import * as THREE from 'three';
+import type { CloudSea } from '../world/cloudSea.ts';
 
 export const ROCK_LAYER = 1;
 
@@ -32,6 +33,19 @@ uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
 uniform float time;
 uniform float aspect;
 uniform float iris;   // radio del círculo (en altos de pantalla); afuera, negro
+// Mar de nubes (ver cloudSea.ts)
+uniform float cloudOn;
+uniform sampler2D tCloud;
+uniform mat4 invProj;
+uniform mat4 camWorld;
+uniform vec3 camPos;
+uniform float cBot;
+uniform float cTop;
+uniform float cScale;
+uniform vec2 cDrift;
+uniform vec3 cTint;
+uniform vec3 cHaze;
+uniform float pixAng; // radianes por píxel (para elegir el nivel de la textura)
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -58,6 +72,68 @@ vec3 drops(vec2 uv, float cells, float seed, float density) {
   return vec3(-d * k * (1.8 / cells) * fade, (k * 0.06 + glint * 0.22 - edge * 0.22) * fade);
 }
 
+float cloudNoise(vec2 xz, float h, float lod) {
+  // Lo de arriba deriva más rápido: los jirones se corren sobre la base.
+  vec2 d = cDrift * (1.0 + 0.8 * h) + h * vec2(0.11, 0.07);
+  vec2 uv = xz / cScale + d;
+  return textureLod(tCloud, uv, lod).r * 0.65
+       + textureLod(tCloud, uv * 0.31 + vec2(0.17, 0.53) - d * 0.4, max(0.0, lod - 1.69)).r * 0.35;
+}
+
+// Recorre la franja de nubes desde la cámara hasta lo que haya en el píxel.
+// Devuelve el color que suma la nube (rgb) y cuánto se sigue viendo detrás (a).
+// La densidad varía de forma continua con la altura: no hay capas ni bordes.
+vec4 cloudSea(vec2 uv, float depth) {
+  vec4 vp = invProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vp.xyz /= vp.w;
+  float sceneT = depth >= 0.999999 ? 1e6 : length(vp.xyz);
+  vec3 dir = normalize((camWorld * vec4(vp.xyz, 0.0)).xyz);
+  float tMax = min(sceneT, 2600.0);
+  vec3 acc = vec3(0.0);
+  float T = 1.0;
+  // Arriba del banco se ve; adentro y abajo manda la niebla de la escena.
+  float camShow = smoothstep(cBot - 1.0, cBot + 5.0, camPos.y);
+  float dy = abs(dir.y) < 1e-5 ? 1e-5 : dir.y;
+  float ta = (cBot - camPos.y) / dy, tb = (cTop - camPos.y) / dy;
+  float t0 = max(min(ta, tb), 0.0), t1 = min(max(ta, tb), tMax);
+  if (t1 > t0) {
+    const int N = 28;
+    float dt = (t1 - t0) / float(N);
+    // Cada píxel empieza en otro punto del paso: sin bandas, apenas grano.
+    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float texel = cScale / 256.0;
+    for (int i = 0; i < N; i++) {
+      float t = t0 + (float(i) + j) * dt;
+      vec3 p = camPos + dir * t;
+      float h = clamp((p.y - cBot) / (cTop - cBot), 0.0, 1.0);
+      float lod = log2(max(1.0, t * pixAng / (texel * max(abs(dir.y), 0.15))));
+      float n = cloudNoise(p.xz, h, lod);
+      // Abajo cubre todo; al subir hace falta más ruido para que haya nube.
+      float th = mix(-1.0, 0.25, smoothstep(0.0, 0.25, h)) + 0.3 * smoothstep(0.25, 1.0, h);
+      float sig = smoothstep(th, th + 0.28, n) * mix(1.0, 0.3, smoothstep(0.0, 0.4, h));
+      // Cerca de la cámara se abre, y solo cuenta lo que está por debajo de ella.
+      sig *= smoothstep(3.0, 30.0, t) * smoothstep(p.y - 1.0, p.y + 5.0, camPos.y);
+      float a = 1.0 - exp(-sig * dt);
+      vec3 col = cTint * (0.86 + 0.22 * n) * (0.92 + 0.12 * h);
+      col = mix(col, cHaze, smoothstep(250.0, 2200.0, t));
+      acc += T * a * col;
+      T *= 1.0 - a;
+      if (T < 0.004) break;
+    }
+  }
+  // Debajo de la franja: nube cerrada y pareja (cuenta exacta, sin pasos).
+  if (dir.y < 0.0 && T > 0.004) {
+    float s0 = max((cBot - camPos.y) / dir.y, 0.0);
+    if (tMax > s0) {
+      float a = (1.0 - exp(-(tMax - s0))) * smoothstep(3.0, 30.0, s0);
+      vec3 col = mix(cTint * 0.9, cHaze, smoothstep(250.0, 2200.0, s0));
+      acc += T * a * col;
+      T *= 1.0 - a;
+    }
+  }
+  return vec4(acc, T) * camShow + vec4(0.0, 0.0, 0.0, 1.0 - camShow);
+}
+
 void main() {
   vec2 uv = vUv;
   float rim = 0.0;
@@ -68,6 +144,10 @@ void main() {
     rim = a.z + b.z * 0.7;
   }
   vec3 c = texture2D(tColor, uv).rgb;
+  if (cloudOn > 0.5) {
+    vec4 cl = cloudSea(uv, texture2D(tSceneDepth, uv).x);
+    c = c * cl.a + cl.rgb;
+  }
   c *= 1.0 + rim; // brillo abajo de la gota, borde un poco más oscuro
   float d = distance(vUv, vec2(0.5)) * 1.41;
   // Desmayo: desenfoque, más hacia los bordes.
@@ -146,6 +226,18 @@ export class Post {
         lens: { value: 0 },
         time: { value: 0 },
         aspect: { value: 1 },
+        cloudOn: { value: 0 },
+        tCloud: { value: null },
+        invProj: { value: new THREE.Matrix4() },
+        camWorld: { value: new THREE.Matrix4() },
+        camPos: { value: new THREE.Vector3() },
+        cBot: { value: 0 },
+        cTop: { value: 1 },
+        cScale: { value: 80 },
+        cDrift: { value: new THREE.Vector2() },
+        cTint: { value: new THREE.Color() },
+        cHaze: { value: new THREE.Color() },
+        pixAng: { value: 0.001 },
       },
       depthTest: false,
       depthWrite: false,
@@ -169,7 +261,8 @@ export class Post {
     this.rockOnly.setSize(w, h);
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+  /** `clouds`: el mar de nubes que se suma sobre la escena (o ninguno). */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, clouds: CloudSea | null = null): void {
     const r = this.renderer;
     r.setRenderTarget(this.main);
     r.render(scene, camera);
@@ -202,6 +295,21 @@ export class Post {
     u.lens.value = this.lens;
     u.time.value = performance.now() / 1000;
     u.aspect.value = r.domElement.width / Math.max(1, r.domElement.height);
+    const cloudOn = !!clouds && camera.position.y > clouds.bottom - 1;
+    u.cloudOn.value = cloudOn ? 1 : 0;
+    if (cloudOn) {
+      u.tCloud.value = clouds.tex;
+      (u.invProj.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      (u.camWorld.value as THREE.Matrix4).copy(camera.matrixWorld);
+      (u.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
+      u.cBot.value = clouds.bottom;
+      u.cTop.value = clouds.top;
+      u.cScale.value = clouds.scale;
+      (u.cDrift.value as THREE.Vector2).copy(clouds.drift);
+      (u.cTint.value as THREE.Color).copy(clouds.tint);
+      (u.cHaze.value as THREE.Color).copy(clouds.haze);
+      u.pixAng.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, this.main.height) / camera.zoom;
+    }
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);
   }

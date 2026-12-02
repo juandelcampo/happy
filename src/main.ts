@@ -900,7 +900,7 @@ async function main(): Promise<void> {
     if (titleShown) titleScene.render(renderer, now / 1000);
     else if (finale && inSpace) finale.render(post, renderer.domElement.width, renderer.domElement.height, paused ? 0 : sdt);
     else {
-      post.render(world.scene, camera);
+      post.render(world.scene, camera, world.cloudSea);
       // El paso al espacio: la Luna aparece sobre la cima, dentro del círculo.
       finale?.renderOverlay(renderer, renderer.domElement.width, renderer.domElement.height);
       framesDrawn++;

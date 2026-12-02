@@ -21,6 +21,8 @@ export interface World3D {
   sun: THREE.DirectionalLight;
   sky: Sky;
   sign: Sign | null;
+  /** El mar de nubes (si este tramo lo tiene); se dibuja en el posprocesado. */
+  cloudSea: CloudSea | null;
   /** Por cuadro: hora, niebla, sombras, detalle del terreno, piedritas. */
   update(cam: THREE.Camera, timeOfDay: number, dt: number): void;
   /** 0..1: cuánto está la cámara dentro del banco de nubes. */
@@ -139,9 +141,8 @@ export function buildWorld(): World3D {
     pebbleCenter = { x, z };
   };
 
-  // Mar de nubes: capas finas que se ven desde arriba.
+  // Mar de nubes: un volumen que se ve desde arriba (lo dibuja el posprocesado).
   const cloudSea = T.clouds ? new CloudSea(T.clouds.top) : null;
-  if (cloudSea) scene.add(cloudSea.group);
 
   // El cartel
   let sign: Sign | null = null;
@@ -165,6 +166,7 @@ export function buildWorld(): World3D {
     sun,
     sky,
     sign,
+    cloudSea,
     inCloud: 0,
     exposure: 0.85,
     ground,
@@ -219,7 +221,7 @@ export function buildWorld(): World3D {
         far = 32 * Math.pow(far / 32, 1 - k);
         if (cloudSea) {
           cloudTint.copy(sky.horizonColor()).multiplyScalar(0.55).addScalar(0.18 * (1 - st.night) + 0.05);
-          cloudSea.update(cam, cloudTint, fogCol, dt);
+          cloudSea.update(cloudTint, fogCol, dt);
         }
       }
       fog.color.copy(fogCol);
