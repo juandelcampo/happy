@@ -3,7 +3,7 @@
 // baja por debajo del borde para tapar grietas entre niveles de detalle.
 
 import * as THREE from 'three';
-import { runoffAt, runoffReady, runoffStep } from './runoff.ts';
+import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
 import { terrain } from './terrain.ts';
 
 const CHUNK = 64;
@@ -64,7 +64,7 @@ export class TerrainMesh {
       const g = c.mesh?.geometry;
       if (!g) continue;
       const pos = g.attributes.position, flow = g.attributes.flow as THREE.BufferAttribute;
-      for (let i = 0; i < flow.count; i++) flow.setX(i, runoffAt(pos.getX(i), pos.getZ(i)));
+      for (let i = 0; i < flow.count; i++) flow.setX(i, runoffMeanderAt(pos.getX(i), pos.getZ(i)));
       flow.needsUpdate = true;
     }
   }
@@ -160,7 +160,7 @@ export class TerrainMesh {
         T.colorAt(x, z, slope, rgb);
         const sn = T.snowAt ? T.snowAt(x, z, slope) : 0;
         snow[i] = sn;
-        if (water) flow[i] = runoffAt(x, z);
+        if (water) flow[i] = runoffMeanderAt(x, z);
         col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
         col[i * 3 + 1] = rgb[1] + (SNOW_TINT[1] - rgb[1]) * sn;
         col[i * 3 + 2] = rgb[2] + (SNOW_TINT[2] - rgb[2]) * sn;
@@ -304,39 +304,47 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         puddle = smoothstep(0.55, 0.85, wet) * smoothstep(0.985, 0.998, vUp) * smoothstep(0.85, 0.6, dot(tNear, vec3(0.3, 0.6, 0.1)) / 0.34 * patchW) * (1.0 - vSnow);
         diffuseColor.rgb *= 1.0 - 0.35 * puddle;
         // Arroyitos: con lluvia fuerte se llenan primero las canaletas que
-        // juntan más agua y después las chicas. El borde serpentea (ruido de
-        // la textura) y el agua corre cuesta abajo (vDown: la normal acostada).
+        // juntan más agua y después las chicas. El cauce serpentea (vFlow
+        // viene corrido de costado, runoffMeanderAt) y el borde se deshilacha
+        // con el ruido de la textura. Es agua barrosa sobre la piedra: el
+        // color del suelo mojado, más oscuro, y una trama que baja con la
+        // corriente (vDown: la normal acostada).
         if (runoff > 0.001 && vFlow > 0.05) {
           vec2 wp = vMapUv * ${UV_METERS.toFixed(2)};
           vec2 dn = vDown / max(length(vDown), 0.06);
-          vec2 pn = vec2(-dn.y, dn.x);
           float edge = (texture2D(map, wp * 0.09 + vec2(0.5, 0.2)).g / 0.17 - 1.0) * 0.12;
-          // Dónde hay agua; adentro, un hilo central solo en las canaletas
-          // grandes y, alrededor, hilos finos trenzados a lo largo de la corriente.
           float level = 1.0 - runoff * 0.7;
           float f = vFlow + edge;
-          float zone = smoothstep(level, level + 0.06, f);
-          float core = smoothstep(level + 0.27, level + 0.33, f);
-          float braid = texture2D(map, vec2(dot(wp, pn) * 0.9, dot(wp, dn) * 0.07)).g / 0.17;
-          float threads = smoothstep(0.95, 1.15, braid + (f - level) * 1.2);
-          water = max(core, zone * threads) * (1.0 - vSnow);
-          float sp = 0.9 + 1.6 * clamp(length(vDown), 0.0, 1.0);
-          ripple = texture2D(map, vec2(dot(wp, pn) * 0.45, dot(wp, dn) * 0.12 - waterTime * 0.35 * sp)).g / 0.17;
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3, water);
+          float zone = smoothstep(level, level + 0.08, f);
+          float core = smoothstep(level + 0.2, level + 0.35, f);
+          water = zone * mix(0.75, 1.0, core) * (1.0 - vSnow);
+          // La trama corre cuesta abajo. Dos fases que se turnan (cada una
+          // vuelve atrás cuando la otra está a pleno) para que, donde la
+          // bajada cambia de dirección, la textura no se estire sin fin.
+          float sp = 0.6 + 1.4 * clamp(length(vDown), 0.0, 1.0);
+          float ph = waterTime * 0.5;
+          float p0 = fract(ph), p1 = fract(ph + 0.5);
+          vec2 fl = dn * sp * 1.6;
+          float r0 = texture2D(map, wp * 0.16 - fl * p0 + vec2(0.13, 0.41)).g;
+          float r1 = texture2D(map, wp * 0.16 - fl * p1 + vec2(0.62, 0.08)).g;
+          ripple = mix(r0, r1, abs(1.0 - 2.0 * p0)) / 0.17;
+          float wl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 mud = mix(vec3(wl), diffuseColor.rgb, 1.3) * mix(0.5, 0.75, clamp(ripple - 0.4, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mud, water);
         }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);\nroughnessFactor = mix(roughnessFactor, 0.06, water);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);\nroughnessFactor = mix(roughnessFactor, 0.1, water);',
       )
       .replace(
         '#include <emissivemap_fragment>',
-        // El agua refleja algo del cielo (el color de la niebla) y brilla donde corre.
-        '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * (0.07 + 0.16 * ripple * ripple);\n#endif',
+        // Apenas un destello del cielo en las crestas de la trama que corre.
+        '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * 0.05 * smoothstep(1.1, 1.6, ripple);\n#endif',
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(puddle * 0.85, water * 0.75));',
+        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(puddle * 0.85, water * 0.5));',
       );
   };
   return mat;

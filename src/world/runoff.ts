@@ -157,3 +157,18 @@ export function runoffAt(x: number, z: number): number {
   const c = g.v[i + g.nx] + (g.v[i + g.nx + 1] - g.v[i + g.nx]) * tx;
   return a + (c - a) * tz;
 }
+
+/**
+ * Como runoffAt, pero con el cauce corrido de costado unos metros, con curvas
+ * suaves: en una ladera pareja el agua del mapa baja en línea recta, y un
+ * arroyo de verdad serpentea. Para dibujar, no para saber dónde hay agua.
+ */
+export function runoffMeanderAt(x: number, z: number): number {
+  const mx =
+    1.4 * Math.sin(z * 0.31 + 1.7 * Math.sin(x * 0.07)) +
+    0.7 * Math.sin(z * 0.73 + x * 0.21 + 2.1);
+  const mz =
+    1.4 * Math.sin(x * 0.29 + 1.7 * Math.sin(z * 0.06 + 0.8)) +
+    0.7 * Math.sin(x * 0.67 - z * 0.19 + 0.4);
+  return runoffAt(x + mx, z + mz);
+}
