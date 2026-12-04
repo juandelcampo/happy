@@ -401,7 +401,7 @@ function deadTree(x: number, y: number, z: number, r: number, snag: boolean, mat
 }
 
 /** Piedra facetada e irregular (radio ~1). */
-function craggyGeometry(detail: number, seed: number, squash = true): THREE.BufferGeometry {
+export function craggyGeometry(detail: number, seed: number, squash = true): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, detail);
   const pos = g.attributes.position;
   const v = new THREE.Vector3();

@@ -4,6 +4,7 @@
 // a la cima y caer la piedra, se borra: se vuelve a empezar desde abajo.
 
 import { L, type Text } from './i18n.ts';
+import type { SavedFall } from './world/rockfall.ts';
 
 export interface Checkpoint {
   v: 1;
@@ -15,6 +16,7 @@ export interface Checkpoint {
   wound: [number, number];
   scar: [number, number];
   turns?: number; // vueltas de la piedra hasta acá (los guardados viejos no lo tienen)
+  fallen?: SavedFall; // desprendimientos que ya cayeron, y dónde quedaron las piedras
   at: number; // Date.now()
 }
 
@@ -29,6 +31,7 @@ export function readCheckpoint(terrain: string): Checkpoint | null {
     if (c.v !== 1 || c.terrain !== terrain || !Number.isInteger(c.landing) || c.landing < 0) return null;
     if (!Number.isFinite(c.maxHeight) || !pair(c.dirt) || !pair(c.wound) || !pair(c.scar)) return null;
     if (c.turns !== undefined && !Number.isFinite(c.turns)) return null;
+    if (c.fallen !== undefined && !(Array.isArray(c.fallen?.fired) && Array.isArray(c.fallen?.rocks))) c.fallen = undefined;
     return c;
   } catch {
     return null;

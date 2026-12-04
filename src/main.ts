@@ -47,6 +47,8 @@ import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
 import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
+import { Rockfall } from './world/rockfall.ts';
+import { RockfallView } from './world/rockfallView.ts';
 import { armLeash, createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
@@ -119,6 +121,9 @@ async function main(): Promise<void> {
 
   await initRapier();
   const ph: Physics = createPhysics();
+  // Desprendimientos en el desierto (rockfall.ts), con su dibujo.
+  const rockfall = new Rockfall();
+  const rockfallView = new RockfallView();
   const world = buildWorld();
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
   const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
@@ -170,6 +175,7 @@ async function main(): Promise<void> {
 
   const hands = new Hands();
   world.scene.add(hands.group);
+  world.scene.add(rockfallView.group);
   // El cuerpo no se ve, pero proyecta sombra.
   const shadowBody = new ShadowBody();
   world.scene.add(shadowBody.group);
@@ -191,6 +197,7 @@ async function main(): Promise<void> {
     leash = createLeash();
     if (dev.noLeash) leash.enabled = false;
     if (freshAscent) {
+      rockfall.reset(ph);
       ascent.finale?.dispose();
       ascent = new Ascent();
       credits.stop();
@@ -379,6 +386,7 @@ async function main(): Promise<void> {
     fps: () => fps,
     elbows: () => hands.elbows,
     lookNow: () => hands.lookNow(),
+    rockfallNow: () => rockfall.fireNearest(s.pos.x, s.pos.z),
     moments: {
       list: () => listMoments(T.name).map((m) => m.name),
       save: (name: string) => {
@@ -485,6 +493,7 @@ async function main(): Promise<void> {
     s.scar = [...checkpoint.scar];
     if (checkpoint.turns !== undefined) s.turns = checkpoint.turns;
     settleWear(s);
+    rockfall.restore(checkpoint.fallen, ph);
     savedLanding = checkpoint.landing;
   };
   let framesDrawn = 0;
@@ -728,6 +737,19 @@ async function main(): Promise<void> {
     }
     rockFeel.frame();
 
+    // Desprendimientos: avisan, caen lejos del cuerpo y de la piedra, y lo
+    // que queda en el camino se queda.
+    if (!cine) {
+      const rp = ph.rock.translation();
+      rockfall.update(dt, ph, s.pos, rp, ascent.lastLanding);
+      if (audio)
+        for (const f of rockfall.sounds) {
+          const d = Math.hypot(f.x - s.pos.x, f.y - s.pos.y - 1.5, f.z - s.pos.z);
+          if (f.type === 'hit') audio.rockfall('hit', f, d, f.strength, f.size);
+          else audio.rockfall(f.type, f, d, f.type === 'trickle' ? f.n : 1);
+        }
+    }
+
     ascent.update(dt, s, ph, leash, world.sign);
     // Punto de control: la piedra llegó a otro rellano.
     if (saveProgress && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
@@ -741,6 +763,7 @@ async function main(): Promise<void> {
         wound: [...s.wound],
         scar: [...s.scar],
         turns: s.turns,
+        fallen: rockfall.save(),
       });
       screens.flashSaved();
     }
@@ -938,6 +961,7 @@ async function main(): Promise<void> {
     profiler.cpu('s:world', false);
     profiler.cpu('s:weatherFx', true);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    rockfallView.sync(rockfall, paused ? 0 : sdt, camera, renderer.domElement.height, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
     weatherAudio?.update(weather());
@@ -1028,6 +1052,7 @@ async function main(): Promise<void> {
       lookNow: () => hands.lookNow(),
       lookInfo: () => hands.lookInfo(),
       weather: () => weather(),
+      rockfall: () => rockfall,
       params: P,
       /** Cámara libre en (x, y, z) mirando a (tx, ty, tz). */
       look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {

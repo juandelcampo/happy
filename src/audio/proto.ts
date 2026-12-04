@@ -133,6 +133,9 @@ export class ProtoAudio {
   // la piedra; lo demás, directo a la salida o al filtro del ambiente.
   private rockGrit: GainNode;
   private rockHits: GainNode;
+  /** Desprendimientos: su propio canal, ubicado donde caen. */
+  private fallIn: GainNode;
+  private fallPan: PannerNode;
   private out: Record<'pasos' | 'manos' | 'respiracion' | 'quejidos' | 'corazon' | 'cuerpo' | 'cartel' | 'meteorito' | 'mosca' | 'lobos', GainNode>;
 
   constructor() {
@@ -205,6 +208,22 @@ export class ProtoAudio {
     this.rockHits = ch('golpes', this.rockIn);
     this.farEcho = this.ctx.createConvolver();
     this.farEcho.buffer = echo.buffer;
+    this.fallPan = this.ctx.createPanner();
+    this.fallPan.panningModel = 'HRTF';
+    this.fallPan.distanceModel = 'linear';
+    this.fallPan.rolloffFactor = 0; // la distancia la lleva cada sonido
+    const fallDull = this.ctx.createBiquadFilter();
+    fallDull.type = 'highshelf';
+    fallDull.frequency.value = 1500;
+    fallDull.gain.value = -9;
+    this.fallPan.connect(fallDull).connect(this.master);
+    this.fallIn = ch('derrumbes', this.fallPan);
+    // Contra la pared, todo retumba un poco.
+    const fallWet = this.ctx.createGain();
+    fallWet.gain.value = 0.35;
+    const fallEcho = this.ctx.createConvolver();
+    fallEcho.buffer = echo.buffer;
+    this.fallIn.connect(fallWet).connect(fallEcho).connect(this.master);
 
     // Partículas: banco de chasquidos de milisegundos (ver particle()).
     this.clicks = this.makeClickBank();
@@ -629,6 +648,35 @@ export class ProtoAudio {
     this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
     this.thump(0.12, 70, 0.12, 0.3, now + 0.18, this.out.cuerpo);
     this.grunt(0.6, 0.8, 1.02, { urgent: true, effort: 0.7 });
+  }
+
+  /**
+   * Desprendimientos (world/rockfall.ts), oídos desde donde pasan. `d`: m al
+   * oído. El crujido: la piedra que se raja con el sol, seco y agudo, y el
+   * primer rodar de arenilla. El hilo: piedritas que se escurren por la
+   * pared. El golpe: una piedra que pega contra el suelo.
+   */
+  rockfall(kind: 'crack' | 'trickle' | 'hit', at: Vec3, d: number, strength = 1, size = 0.5): void {
+    const now = this.ctx.currentTime;
+    const P = this.fallPan;
+    P.positionX.setValueAtTime(at.x, now);
+    P.positionY.setValueAtTime(at.y, now);
+    P.positionZ.setValueAtTime(at.z, now);
+    const att = 1 / (1 + d / 14);
+    const out = this.fallIn;
+    if (kind === 'crack') {
+      this.burst({ dur: 0.05, gain: 0.35 * att, type: 'highpass', freq: 2500, q: 0.7, attack: 0.001, dest: out });
+      this.thump(0.25 * att, 140, 0.12, 0.6, now + 0.01, out);
+      this.burst({ at: now + 0.04, dur: 0.18, gain: 0.08 * att, type: 'bandpass', freq: 1800, q: 1.4, attack: 0.005, freqEnd: 900, dest: out });
+      this.avalanche(now + 0.15, 6, 0.6, 0.5 * att, 'gravel', out);
+    } else if (kind === 'trickle') {
+      this.avalanche(now, Math.min(12, Math.round(strength)), 0.4, 0.45 * att, 'gravel', out);
+    } else {
+      const k = clamp(strength, 0, 1) * clamp(size / 0.9, 0.15, 1.4);
+      const freq = lerp(95, 38, clamp(size / 1.2, 0, 1)) * (0.9 + Math.random() * 0.2);
+      this.thump(0.9 * k * att, freq, 0.25 + 0.35 * clamp(size, 0, 1), 0.7, now, out);
+      this.avalanche(now + 0.004, Math.round(4 + 14 * k), 0.06 + 0.1 * k, 0.7 * att * (0.3 + k), 'gravel', out);
+    }
   }
 
   /** Un granito de tierra o arena. */

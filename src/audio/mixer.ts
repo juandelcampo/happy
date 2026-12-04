@@ -19,6 +19,7 @@ export const CHANNELS = [
   ['lobos', 'lobos'],
   ['ripio', 'piedra: ripio'],
   ['golpes', 'piedra: golpes'],
+  ['derrumbes', 'desprendimientos'],
   ['pasos', 'pasos'],
   ['manos', 'manos'],
   ['respiracion', 'respiración'],

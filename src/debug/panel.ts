@@ -20,6 +20,7 @@ export interface DebugHooks {
   fps: () => number;
   elbows: () => number[];
   lookNow?: () => void;
+  rockfallNow?: () => void;
   moments: {
     list: () => string[];
     /** false si ahora no se puede (en el final o en el blanco de la correa). */
@@ -174,6 +175,8 @@ export class DebugPanel {
     wx.add(P, 'windWalk', 0, 3, 0.05).name('ráfaga: corre al cuerpo (m/s)');
     wx.add(P, 'heatAerobic', 0, 0.8, 0.01).name('sol: aguante −');
     wx.add(P, 'heatRecover', 0, 0.8, 0.01).name('sol: recuperación −');
+    wx.add(P, 'rockfall').name('desprendimientos');
+    if (hooks.rockfallNow) wx.add({ go: () => hooks.rockfallNow!() }, 'go').name('Desprendimiento (el más cercano) ahora');
 
     const wear = g.addFolder('Manos (tierra y heridas)');
     const setWear = (d: number, w: number, turns: number) => {

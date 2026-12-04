@@ -106,6 +106,7 @@ export const P = {
   windWalk: 0.8, // m/s que una ráfaga fuerte corre al cuerpo caminando
   heatAerobic: 0.35, // sol del desierto: lo que se aguanta sin cansarse baja esto (×)
   heatRecover: 0.3, // ... y se recupera esto más lento (×)
+  rockfall: true, // desprendimientos en el desierto (world/rockfall.ts)
 
   // Cuerpo y cámara
   eyeHeight: 1.62,
