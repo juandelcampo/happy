@@ -39,8 +39,8 @@ export class WeatherFx {
   apply(w: WeatherState, cam: THREE.Camera, world: World3D, dt: number): void {
     const sun = world.sun;
     // Viento de costado: gira despacio.
-    const ang = w.time * 0.02;
-    this.wind.set(Math.cos(ang) * w.wind * 6, Math.sin(ang) * w.wind * 6);
+    const k = w.wind * 6 * (0.8 + 0.5 * w.gust);
+    this.wind.set(w.windX * k, w.windZ * k);
     const arms = this.armPoints?.(this.armPts) ? this.armPts : null;
     this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock, arms);
     this.wetArms?.(w.wet);

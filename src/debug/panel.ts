@@ -167,6 +167,13 @@ export class DebugPanel {
     wx.add(P, 'wetFooting', 0, 0.9, 0.01).name('mojado: fuerza (pies) −');
     wx.add(P, 'snowGrip', 0, 0.9, 0.01).name('nieve: agarre de la piedra −');
     wx.add(P, 'snowFooting', 0, 0.9, 0.01).name('nieve: fuerza (pies) −');
+    wx.add(P, 'footSlip', 0, 1, 0.01).name('mojado: pie que resbala (por paso)');
+    wx.add(P, 'footSlipLoss', 0, 1, 0.01).name('pie que resbala: fuerza −');
+    wx.add(P, 'handSlip', 0, 1, 0.01).name('mojado: mano que resbala (por s)');
+    wx.add(P, 'windRock', 0, 8000, 50).name('ráfaga: empuja la piedra (N)');
+    wx.add(P, 'windWalk', 0, 3, 0.05).name('ráfaga: corre al cuerpo (m/s)');
+    wx.add(P, 'heatAerobic', 0, 0.8, 0.01).name('sol: aguante −');
+    wx.add(P, 'heatRecover', 0, 0.8, 0.01).name('sol: recuperación −');
 
     const wear = g.addFolder('Manos (tierra y heridas)');
     const setWear = (d: number, w: number, turns: number) => {
@@ -265,7 +272,7 @@ export class DebugPanel {
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
       `correa      ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +
       `subida      ${this.hooks.ascent().phase} · altura máx ${this.hooks.ascent().maxHeight.toFixed(0)} m · hora ${this.hooks.ascent().timeOfDay().toFixed(2)} · últ. rellano ${this.hooks.ascent().lastLanding + 1}\n` +
-      `clima       nubes ${weather().cloud.toFixed(2)} · lluvia ${weather().rain.toFixed(2)} · nieve ${weather().snow.toFixed(2)} · viento ${weather().wind.toFixed(2)} · suelo mojado ${weather().wet.toFixed(2)}\n` +
+      `clima       nubes ${weather().cloud.toFixed(2)} · lluvia ${weather().rain.toFixed(2)} · nieve ${weather().snow.toFixed(2)} · viento ${weather().wind.toFixed(2)} · ráfaga ${weather().gust.toFixed(2)} · sol ${weather().heat.toFixed(2)} · suelo mojado ${weather().wet.toFixed(2)}\n` +
       `fps         ${this.hooks.fps().toFixed(0)}`;
   }
 

@@ -93,6 +93,16 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   }
   if (hanging) return; // colgado de las manos: se avanza con ellas
 
+  // Una ráfaga fuerte lo corre, camine o no.
+  const w = weather();
+  if (w.gust > 0.01) {
+    const k = P.windWalk * w.gust * dt;
+    const [nx, nz] = collide(s, ph, s.pos.x + w.windX * k, s.pos.z + w.windZ * k);
+    s.pos.x = nx;
+    s.pos.z = nz;
+    s.pos.y = heightAt(nx, nz);
+  }
+
   // Caminar.
   const steep = g.deg > P.walkMaxDeg + ease;
   const fx = -Math.sin(s.lookYaw), fz = -Math.cos(s.lookYaw);
@@ -107,6 +117,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   wz /= len;
 
   let speed = (P.walkSpeed + (P.runSpeed - P.walkSpeed) * s.running) * (1 - 0.3 * s.fatigue) * (1 - 0.8 * s.leash);
+  // Contra la ráfaga, cuesta avanzar.
+  speed *= 1 - 0.45 * w.gust * Math.max(0, -(wx * w.windX + wz * w.windZ));
   const probe = 0.4;
   const h0 = heightAt(s.pos.x, s.pos.z);
   const grade = (heightAt(s.pos.x + wx * probe, s.pos.z + wz * probe) - h0) / probe;

@@ -72,6 +72,7 @@ uniform float time;
 uniform vec3 box;
 uniform vec3 center;
 uniform vec2 wind;
+uniform vec2 windOff; // lo que el viento lleva corrido (m): la suma, no viento × tiempo
 uniform float fall;
 uniform float len;
 uniform float width;
@@ -83,7 +84,7 @@ void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
   float h1 = hash1(id), h2 = hash1(id + 1.3), h3 = hash1(id + 2.7), h4 = hash1(id + 4.1);
   vec3 vel = vec3(wind.x, -fall * (0.85 + 0.3 * h1), wind.y);
-  vec3 head = wrap(seed * box + vel * time, center, box);
+  vec3 head = wrap(seed * box + vec3(windOff.x, vel.y * time, windOff.y), center, box);
   vec3 dir = normalize(vel);
   float L = len * (0.6 + 0.8 * h2);
   vec3 pos = head - dir * L * (1.0 - corner.y);
@@ -224,6 +225,7 @@ uniform float time;
 uniform vec3 box;
 uniform vec3 center;
 uniform vec2 wind;
+uniform vec2 windOff; // lo que el viento lleva corrido (m): la suma, no viento × tiempo
 uniform vec3 size;       // x: base, y: variación (px a 1 m); z: tope en px
 uniform vec2 nearFade;   // m: desde dónde hasta dónde aparece al alejarse de la cámara
 uniform mat4 rockInv;    // mundo → piedra (la piedra como elipsoide de semiejes rockAxes)
@@ -248,7 +250,7 @@ void main() {
   float h4 = hash1(id + 4.1);
   vec3 vel = vec3(wind.x * (0.6 + 0.4 * h2), -(0.7 + 0.7 * h1), wind.y * (0.6 + 0.4 * h2));
   // Dónde estaría si nada lo frenara (en la caja que sigue a la cámara).
-  vec3 base = wrap(seed * box + vel * time, center, box);
+  vec3 base = wrap(seed * box + vec3(windOff.x, 0.0, windOff.y) * (0.6 + 0.4 * h2) + vec3(0.0, vel.y * time, 0.0), center, box);
   vec3 p = base + swirl(time);
   float since = -1.0;  // s desde que se posó (−1: todavía en el aire)
   float melting = 1.0;
@@ -341,6 +343,8 @@ export class Precipitation {
   private htex: THREE.DataTexture;
   private hOrigin = new THREE.Vector2(1e9, 1e9);
   private building: { x: number; z: number; row: number } | null = null;
+  private windOff = new THREE.Vector2();
+  private lastTime = -1;
 
   constructor() {
     this.htex = new THREE.DataTexture(this.hdata, HMAP, HMAP, THREE.RedFormat, THREE.FloatType);
@@ -351,6 +355,7 @@ export class Precipitation {
       box: { value: BOX.clone() },
       center: { value: new THREE.Vector3() },
       wind: { value: new THREE.Vector2() },
+      windOff: { value: new THREE.Vector2() },
       opacity: { value: 0 },
       hmap: { value: this.htex },
       hOrigin: { value: new THREE.Vector2(1e9, 1e9) },
@@ -479,6 +484,11 @@ export class Precipitation {
    * no está) y los brazos (hombro, codo, muñeca de cada uno; null: no se ven).
    */
   update(rain: number, snow: number, wind: THREE.Vector2, time: number, cam: THREE.Vector3, rock: THREE.Object3D | null, arms: THREE.Vector3[] | null = null): void {
+    // El viento corrido: se suma cuadro a cuadro (si cambia, nada salta).
+    const dt = this.lastTime < 0 ? 0 : Math.min(0.25, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
+    this.windOff.x += wind.x * dt;
+    this.windOff.y += wind.y * dt;
     // Sin piedra, el elipsoide queda lejísimos.
     if (rock && rock.visible) {
       this.rockMat.copy(rock.matrixWorld);
@@ -496,6 +506,7 @@ export class Precipitation {
       u.center.value.copy(cam);
       if (m === this.snowNear.material || m === this.rainNear.material) u.center.value.y -= NEAR_DROP;
       u.wind.value.copy(wind);
+      u.windOff.value.copy(this.windOff);
       u.hOrigin.value.copy(this.hOrigin);
     }
     const show = (o: THREE.Mesh | THREE.Points, amount: number, count: number, per: number, opacity: number) => {

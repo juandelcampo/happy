@@ -168,8 +168,9 @@ export class WeatherAudio {
     this.rainGain.gain.setTargetAtTime(0.35 * w.rain * synth, now, 0.5);
     this.rainHiss.gain.setTargetAtTime(0.12 * w.rain * synth, now, 0.5);
     // Ráfagas: el viento sube y baja, y cambia de tono.
-    const gust = 0.6 + 0.4 * Math.sin(w.time * 0.37) * Math.sin(w.time * 0.13 + 1);
-    this.windGain.gain.setTargetAtTime(0.22 * w.wind * gust, now, 0.8);
-    this.windFilter.frequency.setTargetAtTime(250 + 450 * w.wind * gust, now, 0.8);
+    // La ráfaga que empuja se oye venir: más fuerte y más aguda.
+    const gust = w.gustShape;
+    this.windGain.gain.setTargetAtTime(0.22 * w.wind * gust + 0.12 * w.gust, now, 0.6);
+    this.windFilter.frequency.setTargetAtTime(250 + 450 * w.wind * gust + 500 * w.gust, now, 0.6);
   }
 }

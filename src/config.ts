@@ -99,6 +99,13 @@ export const P = {
   wetFooting: 0.15, // empapado, los pies agarran esto menos: menos fuerza (×)
   snowGrip: 0.3, // sobre nieve, la piedra agarra el suelo esto menos (×)
   snowFooting: 0.15, // sobre nieve, los pies agarran esto menos (×)
+  footSlip: 0.06, // empapado, a fondo y en pendiente: probabilidad de que un paso resbale
+  footSlipLoss: 0.8, // resbalando, el pie pierde esto de la fuerza (× , dura ~0,6 s)
+  handSlip: 0.04, // empapada la piedra, a fondo: resbalones de una mano por segundo
+  windRock: 1500, // N con que una ráfaga fuerte empuja la piedra de costado (arriba)
+  windWalk: 0.8, // m/s que una ráfaga fuerte corre al cuerpo caminando
+  heatAerobic: 0.35, // sol del desierto: lo que se aguanta sin cansarse baja esto (×)
+  heatRecover: 0.3, // ... y se recupera esto más lento (×)
 
   // Cuerpo y cámara
   eyeHeight: 1.62,

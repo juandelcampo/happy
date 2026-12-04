@@ -611,6 +611,26 @@ export class ProtoAudio {
     for (let i = 0; i < n; i++) this.grit(now + 0.05 + Math.random() * 0.3, 0.03 + 0.04 * dirt, out);
   }
 
+  /** La mano se resbala sobre la piedra mojada: piel que patina, un
+   *  chirrido corto que baja, y un golpe de aire por la sorpresa. */
+  handSlip(side: number): void {
+    const now = this.ctx.currentTime;
+    const out = this.handOut(side);
+    this.burst({ dur: 0.16 + Math.random() * 0.06, gain: 0.06, type: 'bandpass', freq: 2600 + Math.random() * 600, freqEnd: 1300, q: 2.2, attack: 0.01, dest: out });
+    this.burst({ at: now + 0.05, dur: 0.12, gain: 0.03, type: 'bandpass', freq: 900, q: 0.8, attack: 0.01, dest: out });
+    this.grunt(0.45, 1.5, 1.05, { effort: 0.5 });
+  }
+
+  /** Se le va un pie para atrás en el barro: el pie que patina y el cuerpo
+   *  que se ataja. */
+  footSlip(surface: string): void {
+    const now = this.ctx.currentTime;
+    this.step(surface, true);
+    this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
+    this.thump(0.12, 70, 0.12, 0.3, now + 0.18, this.out.cuerpo);
+    this.grunt(0.6, 0.8, 1.02, { urgent: true, effort: 0.7 });
+  }
+
   /** Un granito de tierra o arena. */
   private grit(at: number, gain: number, out: AudioNode): void {
     const bank = Math.random() < 0.5 ? this.clicks.sand : this.clicks.small;

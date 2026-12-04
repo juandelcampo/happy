@@ -777,6 +777,8 @@ async function main(): Promise<void> {
         audio.knocked();
         if (e.strength > 0.7) audio.exhausted();
       } else if (e.type === 'climbGrip') audio.handPlant(e.side, s.dirt[e.side], s.wound[e.side], 0);
+      else if (e.type === 'footSlip') audio.footSlip(e.surface);
+      else if (e.type === 'handSlip') audio.handSlip(e.side);
       else if (e.type === 'collapse') {
         audio.knocked();
         audio.exhausted();

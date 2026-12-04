@@ -81,7 +81,7 @@ export function handForceMax(s: PlayerState): number {
   const footing = SURFACE_FOOTING[s.surface as keyof typeof SURFACE_FOOTING] ?? 1;
   // Mojado o sobre nieve, los pies resbalan: se empuja con menos fuerza.
   const wet = (1 - P.wetFooting * weather().wet) * (1 - P.snowFooting * snowUnder(s.pos.x, s.pos.z));
-  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak);
+  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak) * (1 - P.footSlipLoss * s.footSlip);
 }
 
 /**
@@ -207,7 +207,7 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
 
 /** Lógica por cuadro en contacto con la piedra (o acercándose a ella). */
 export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
-  updateGrips(s, ph, dt);
+  updateGrips(s, ph, dt, events);
   if (s.phase === 'engaging') {
     s.engageT += dt;
     const target = contactTarget(s, ph);
@@ -479,7 +479,7 @@ function findHome(s: PlayerState, ph: Physics, side: number, hx: number, hz: num
  * llevó arriba o lejos, o la cara ya no mira al jugador), se suelta y se
  * apoya de nuevo, pero solo con la otra apoyada: una mano por vez.
  */
-export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
+export function updateGrips(s: PlayerState, ph: Physics, dt: number, events: SimEvent[] = []): void {
   const contact = s.phase === 'contact' || s.phase === 'engaging';
   const [hx, hz] = headingVec(s.bodyYaw);
   const a: V3 = { x: 0, y: 0, z: 0 };
@@ -530,6 +530,17 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number): void {
       const settled = s.rockSpeedAlong > -0.25;
       // Salvo con la muñeca ya torcida del todo: esa mano se reacomoda igual.
       const wristGone = strain[i] > 2;
+      // La piedra mojada: a fondo, a veces una mano se resbala y hay que
+      // volver a apoyarla (mientras, no empuja). Cansado, más.
+      const force = (i === 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce);
+      const slipP = P.handSlip * weather().wet * smoothstep(0.55, 1, force) * (1 + tiredness(s)) * dt;
+      if (other.planted && s.rockSpeedAlong > -0.25 && Math.random() < slipP) {
+        rockToWorld(ph, g.local, g.from);
+        g.planted = false;
+        g.move = 0;
+        events.push({ type: 'handSlip', side: i });
+        continue;
+      }
       if (strain[i] > 1 && other.planted && (settled || wristGone) && (worse || !(strain[1 - i] > 1))) {
         rockToWorld(ph, g.local, g.from);
         g.planted = false;
@@ -598,6 +609,14 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   const rolling = vDown > P.creepMinSpeed;
   const loose = unheld && rolling && ground.deg >= P.landingDeg;
   ph.rockCollider.setFriction(loose ? P.looseFriction : P.rockFriction);
+
+  // Arriba, las ráfagas empujan la piedra de costado: hay que corregir.
+  const gust = weather().gust;
+  if (holding && gust > 0.01) {
+    const F = P.windRock * gust * dt;
+    const wd = weather();
+    rock.applyImpulse({ x: wd.windX * F, y: 0, z: wd.windZ * F }, true);
+  }
 
   s.forceL = s.forceR = 0;
   s.powerNow = 0;

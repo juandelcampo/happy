@@ -33,6 +33,8 @@ export type SimEvent =
   | { type: 'collapse' } // se le aflojaron las piernas
   | { type: 'hit'; strength: number } // cayendo, se golpeó
   | { type: 'climbGrip'; side: number } // escalando, se agarró una mano (0 izq, 1 der)
+  | { type: 'footSlip'; surface: string } // empujando, resbaló un pie (mojado)
+  | { type: 'handSlip'; side: number } // empujando, resbaló una mano sobre la piedra mojada
   | { type: 'step'; surface: string; pushing: boolean; running: number };
 
 type V3 = { x: number; y: number; z: number };
@@ -126,6 +128,7 @@ export interface PlayerState {
   fatigue: number; // 0..1
   exhausted: boolean;
   spent: number; // 0..1: llegó al límite hace poco (se recupera más lento, agarra peor)
+  footSlip: number; // 0..1: un pie resbaló (pierde fuerza un instante)
   holdT: number; // segundos desde que se dejó de empujar en pendiente
   weak: number; // 0..1: flojera de este momento (cansado, la fuerza cae a ratos)
   collapsed: boolean; // cayó de rodillas (agotado, insistiendo)
@@ -203,6 +206,7 @@ export function createPlayerState(): PlayerState {
     fatigue: 0,
     exhausted: false,
     spent: 0,
+    footSlip: 0,
     holdT: 0,
     weak: 0,
     collapsed: false,

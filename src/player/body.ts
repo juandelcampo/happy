@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import { heightAt } from '../world/terrain.ts';
+import { weather } from '../world/weather.ts';
 import { climbEye, slopeFrame } from './climb.ts';
-import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
+import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from './state.ts';
 
 /**
  * Cansancio: lo que cansa es la fuerza. Empujar por encima de lo que se
@@ -16,8 +17,10 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
   const effort = s.phase === 'contact' ? s.effort : 0;
   let rate = 0;
+  // El sol del desierto: se aguanta menos sin cansarse, y se recupera peor.
+  const heat = weather().heat;
   if (s.phase === 'contact' && s.pushing) {
-    const a = P.aerobic;
+    const a = P.aerobic * (1 - P.heatAerobic * heat);
     rate = effort > a ? (effort - a) / (1 - a) / P.fatigueSeconds : -(a - effort) / a / P.recoverPushSeconds;
   } else if (s.phase === 'contact' || s.phase === 'engaging') {
     // Sosteniendo en pendiente se recupera despacio; quieta, más rápido.
@@ -27,7 +30,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
     // Escalar: tirar cansa como empujar fuerte, colgado de una mano también;
     // colgado de las dos, casi nada. Correr, algo; caminar descansa.
     const climbing = s.climb[0].planted || s.climb[1].planted;
-    const a = P.aerobic;
+    const a = P.aerobic * (1 - P.heatAerobic * heat);
     rate = climbing
       ? s.effort > a
         ? (s.effort - a) / (1 - a) / P.fatigueSeconds
@@ -36,8 +39,9 @@ export function updateFatigue(s: PlayerState, dt: number): void {
         ? P.runFatigue * s.running
         : -1 / P.recoverRestSeconds;
   }
+  s.footSlip = Math.max(0, s.footSlip - dt / 0.6);
   // Recién llegado al límite, recuperarse cuesta más que si se paró antes.
-  if (rate < 0) rate *= 1 - P.spentRecover * s.spent;
+  if (rate < 0) rate *= (1 - P.spentRecover * s.spent) * (1 - P.heatRecover * heat);
   s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
   if (s.exhausted || s.fatigue >= 0.999) s.spent = 1;
   else s.spent = Math.max(0, s.spent - dt / P.spentSeconds);
@@ -82,6 +86,16 @@ export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]):
   s.stepPhase += (moved / stepLen) * Math.PI;
   if (Math.floor(s.stepPhase / Math.PI) !== before) {
     events.push({ type: 'step', surface: s.surface, pushing: s.pushing, running: s.running });
+    // Empujando a fondo sobre suelo mojado y en pendiente, a veces el pie
+    // se va para atrás: un instante sin fuerza. Más, cansado.
+    if (s.phase === 'contact' && s.pushing && s.footSlip < 0.2) {
+      const p = P.footSlip * weather().wet * smoothstep(0.5, 0.95, s.strain) * smoothstep(8, 22, s.slopeDeg) * (1 + tiredness(s));
+      if (Math.random() < p) {
+        s.footSlip = 1;
+        s.shake = Math.max(s.shake, 0.3);
+        events.push({ type: 'footSlip', surface: s.surface });
+      }
+    }
   }
 }
 
@@ -124,6 +138,14 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt;
   const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt;
 
+  // Ráfagas: el cuerpo se corre y se inclina con el viento, y lo sacude.
+  const w = weather();
+  const gust = s.tumble > 0 ? 0 : w.gust;
+  const gSide = (w.windX * Math.cos(s.lookYaw) - w.windZ * Math.sin(s.lookYaw)) * gust; // + hacia la derecha de la vista
+  const buffet = (Math.sin(time * 7.3) + Math.sin(time * 11.9 + 1)) * 0.004 * gust;
+  // Resbaló un pie: el cuerpo cae un poco y vuelve.
+  const slipDrop = s.footSlip * s.footSlip * 0.08;
+
   // Sacudida de la caída.
   const sh = s.shake * s.shake;
   const shX = (Math.sin(time * 41) + Math.sin(time * 67)) * 0.02 * sh;
@@ -137,8 +159,8 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
   // que empuja.
   const torso = s.twistLoad * inContact;
-  const shift = side * 0.06 + torso * 0.05;
-  const roll = -side * 0.025 - torso * 0.02;
+  const shift = side * 0.06 + torso * 0.05 + gSide * 0.05 + buffet;
+  const roll = -side * 0.025 - torso * 0.02 - gSide * 0.03;
   const torsoYaw = torso * 0.06;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
@@ -159,7 +181,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 

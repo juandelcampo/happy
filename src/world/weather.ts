@@ -4,8 +4,10 @@
 // frío y con viento, y nieva cerca de la cima.
 //
 // La lluvia moja el suelo de a poco y se seca despacio: mojado, la piedra
-// agarra menos el suelo y los pies también (push.ts). Sin dependencias de
-// dibujo: la física y los jugadores simulados lo usan igual.
+// agarra menos el suelo y los pies también (push.ts), y a veces resbala un
+// pie o una mano. Arriba, las ráfagas empujan al cuerpo y a la piedra. Abajo,
+// en el desierto, el sol cansa más. Sin dependencias de dibujo: la física y
+// los jugadores simulados lo usan igual.
 
 import { P } from '../config.ts';
 import { clamp, smoothstep } from '../player/state.ts';
@@ -16,6 +18,15 @@ export interface WeatherState {
   rain: number; // 0..1
   snow: number; // 0..1: nieve que cae
   wind: number; // 0..1
+  /** Hacia dónde sopla (unitario, en x/z): gira despacio. */
+  windX: number;
+  windZ: number;
+  /** 0..1: forma de las ráfagas ahora (el viento sube y baja; también se oye). */
+  gustShape: number;
+  /** 0..1: lo que empuja la ráfaga de este momento (solo con viento fuerte, arriba). */
+  gust: number;
+  /** 0..1: sol que pega (abajo, en el desierto, con el cielo despejado). */
+  heat: number;
   wet: number; // 0..1: suelo mojado (acumulado)
   time: number; // s
   flash: number; // 0..1: luz del relámpago en este momento
@@ -23,7 +34,7 @@ export interface WeatherState {
   thunders: { at: number; distance: number }[];
 }
 
-const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, wet: 0, time: 0, flash: 0, thunders: [] };
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, wet: 0, time: 0, flash: 0, thunders: [] };
 
 // Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
 let nextStrike = 40;
@@ -47,7 +58,7 @@ export function weather(): WeatherState {
 
 /** Vuelve al clima de la base (al reiniciar). */
 export function resetWeather(): void {
-  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, wet: 0, time: 0, flash: 0, thunders: [] });
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, wet: 0, time: 0, flash: 0, thunders: [] });
   nextStrike = 40;
   strikeAt = -1;
 }
@@ -60,7 +71,7 @@ export function updateWeather(h: number, dt: number): void {
   W.time += dt;
   const t = W.time;
   const c = terrain().clouds;
-  let cloud = 0, rain = 0, snow = 0, wind = 0.15;
+  let cloud = 0, rain = 0, snow = 0, wind = 0.15, heat = 0;
   if (c) {
     const cb = c.bottom, ct = c.top;
     // Variación lenta: la lluvia no es igual cada vez (0,6..1).
@@ -69,6 +80,8 @@ export function updateWeather(h: number, dt: number): void {
     rain = smoothstep(cb * 0.55, cb * 0.85, h) * (1 - 0.6 * smoothstep(cb + 5, cb + 25, h)) * (1 - smoothstep(ct - 25, ct, h)) * vary;
     snow = smoothstep(ct + 30, ct + 75, h) * (0.7 + 0.3 * Math.sin(t / 41));
     wind = 0.15 + 0.3 * smoothstep(0, cb, h) + 0.5 * smoothstep(ct - 10, ct + 40, h);
+    // El desierto de la base (hasta ~1/5 de la altura de las nubes).
+    heat = 1 - smoothstep(cb * 0.14, cb * 0.26, h);
   }
   // Forzado desde el panel (para probar): -1 = automático.
   if (P.weatherForce >= 0) {
@@ -81,6 +94,14 @@ export function updateWeather(h: number, dt: number): void {
   W.rain += (rain - W.rain) * k;
   W.snow += (snow - W.snow) * k;
   W.wind += (wind - W.wind) * k;
+  W.heat += (heat * (1 - W.cloud) - W.heat) * k;
+  // De dónde viene: gira despacio. Las ráfagas: la suma de dos ondas lentas
+  // (de 2 a 1 cada 15-50 s); empujan solo los picos, y solo con viento fuerte.
+  const ang = t * 0.02;
+  W.windX = Math.cos(ang);
+  W.windZ = Math.sin(ang);
+  W.gustShape = 0.6 + 0.4 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1);
+  W.gust = smoothstep(0.55, 0.9, W.wind) * smoothstep(0.72, 0.97, W.gustShape);
   // Tormenta: con lluvia fuerte, un rayo cada uno o dos minutos.
   if (W.rain > 0.6) {
     nextStrike -= dt;
