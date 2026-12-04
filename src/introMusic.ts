@@ -5,6 +5,8 @@
 // El navegador no deja sonar nada antes de que se toque la página: se
 // intenta ya y, si no deja, arranca con el primer clic o tecla.
 
+import { element, onMix, trim } from './audio/mixer.ts';
+
 const SONG = `${import.meta.env.BASE_URL}audio/intro_song_IGotAPlanToRuleTheWorld_cullah.ogg`;
 /** Lo fuerte que suena con el volumen al máximo (es más fuerte que los créditos). */
 const LEVEL = 0.6;
@@ -20,6 +22,8 @@ export class IntroMusic {
     this.music.loop = true;
     this.music.preload = 'auto';
     this.apply();
+    onMix(() => this.apply());
+    element('musicaTitulo', () => (this.music.paused ? 0 : this.music.volume));
   }
 
   start(): void {
@@ -73,6 +77,6 @@ export class IntroMusic {
   }
 
   private apply(): void {
-    this.music.volume = Math.min(1, LEVEL * this.volume * this.fade);
+    this.music.volume = Math.min(1, LEVEL * this.volume * this.fade * trim('musicaTitulo'));
   }
 }

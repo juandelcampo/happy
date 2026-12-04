@@ -5,6 +5,7 @@
 // y terminan antes que él.
 
 import { L, type Text, bind } from './i18n.ts';
+import { element, onMix, trim } from './audio/mixer.ts';
 
 const SONG = `${import.meta.env.BASE_URL}audio/credits_song_Masteroftheuniverse_cullah.ogg`;
 /** Duración del tema (s): los créditos y el fundido se acomodan a esto. */
@@ -78,6 +79,8 @@ export class Credits {
     parent.appendChild(this.root);
     this.music = new Audio(SONG);
     this.music.preload = 'auto';
+    onMix(() => this.setVolume(this.volume));
+    element('musicaFinal', () => (this.music.paused ? 0 : this.music.volume));
   }
 
   /** Que el tema ya esté cargado cuando haga falta. */
@@ -92,7 +95,7 @@ export class Credits {
     this.root.classList.remove('hidden');
     for (const c of this.cards) c.el.classList.remove('on', 'off');
     this.music.currentTime = 0;
-    this.music.volume = 0.9 * this.volume;
+    this.music.volume = Math.min(1, 0.9 * this.volume * trim('musicaFinal'));
     if (!this.paused) void this.music.play().catch(() => {});
   }
 
@@ -107,7 +110,7 @@ export class Credits {
   /** Volumen del jugador (opciones), 0..1. */
   setVolume(v: number): void {
     this.volume = v;
-    this.music.volume = Math.min(1, 0.9 * v);
+    this.music.volume = Math.min(1, 0.9 * v * trim('musicaFinal'));
   }
 
   setPaused(p: boolean): void {

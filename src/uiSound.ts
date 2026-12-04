@@ -2,15 +2,18 @@
 // más grave al aceptar. Sintetizados (madera golpeada, corta). El contexto se
 // crea con el primer gesto; antes, no suena nada.
 
+import { bus } from './audio/mixer.ts';
 import { settings } from './settings.ts';
 
 let ctx: AudioContext | null = null;
+let out: GainNode | null = null;
 let last = 0;
 
 function context(): AudioContext | null {
   if (!ctx) {
     try {
       ctx = new AudioContext();
+      out = bus(ctx, 'interfaz', ctx.destination);
     } catch {
       return null;
     }
@@ -35,7 +38,7 @@ function knock(freq: number, gain: number, decay: number): void {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(v, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-  o.connect(f).connect(g).connect(c.destination);
+  o.connect(f).connect(g).connect(out ?? c.destination);
   o.start(t);
   o.stop(t + decay + 0.02);
 }

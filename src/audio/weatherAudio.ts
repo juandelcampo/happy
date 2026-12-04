@@ -5,6 +5,7 @@
 
 import type { WeatherState } from '../world/weather.ts';
 import { levelTo, seamless } from './loops.ts';
+import { bus } from './mixer.ts';
 
 function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
   const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
@@ -28,6 +29,7 @@ export class WeatherAudio {
   private windGain: GainNode;
   private windFilter: BiquadFilterNode;
   private out: GainNode;
+  private thunderOut: GainNode;
   private noise: AudioBuffer;
   private thunderNear: AudioBuffer | null = null;
   private thunderFar: AudioBuffer | null = null;
@@ -40,6 +42,10 @@ export class WeatherAudio {
     out.gain.value = 0.9;
     out.connect(ctx.destination);
     this.out = out;
+    // Canales de la mezcla (mixer.ts).
+    const rain = bus(ctx, 'lluvia', out);
+    const wind = bus(ctx, 'rafagas', out);
+    this.thunderOut = bus(ctx, 'truenos', out);
     const loop = (buf: AudioBuffer) => {
       const s = ctx.createBufferSource();
       s.buffer = buf;
@@ -61,7 +67,7 @@ export class WeatherAudio {
         // en estéreo: el bucle de 40 s no se reconoce.
         const rec = ctx.createGain();
         rec.gain.value = 0;
-        rec.connect(out);
+        rec.connect(rain);
         const trim = ctx.createGain();
         trim.gain.value = levelTo(b, -20) * Math.SQRT1_2;
         trim.connect(rec);
@@ -83,13 +89,13 @@ export class WeatherAudio {
     rumble.frequency.value = 900;
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = 0;
-    loop(buf).connect(rumble).connect(this.rainGain).connect(out);
+    loop(buf).connect(rumble).connect(this.rainGain).connect(rain);
     const hiss = ctx.createBiquadFilter();
     hiss.type = 'highpass';
     hiss.frequency.value = 3500;
     this.rainHiss = ctx.createGain();
     this.rainHiss.gain.value = 0;
-    loop(buf).connect(hiss).connect(this.rainHiss).connect(out);
+    loop(buf).connect(hiss).connect(this.rainHiss).connect(rain);
 
     // Viento: ruido con un filtro que se mueve (ráfagas).
     this.windFilter = ctx.createBiquadFilter();
@@ -98,7 +104,7 @@ export class WeatherAudio {
     this.windFilter.Q.value = 0.8;
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
-    loop(buf).connect(this.windFilter).connect(this.windGain).connect(out);
+    loop(buf).connect(this.windFilter).connect(this.windGain).connect(wind);
   }
 
   resume(): Promise<void> {
@@ -128,7 +134,7 @@ export class WeatherAudio {
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = near ? 16000 : Math.max(500, 4000 - distance * 1.1);
-    lp.connect(gain).connect(this.out);
+    lp.connect(gain).connect(this.thunderOut);
     if (buf) {
       const src = ctx.createBufferSource();
       src.buffer = buf;

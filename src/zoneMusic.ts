@@ -3,6 +3,8 @@
 // no suena música: solo la lluvia.
 // Con el final (los créditos tienen su tema) se apaga lo que suene.
 
+import { element, trim } from './audio/mixer.ts';
+
 const BASE = `${import.meta.env.BASE_URL}audio/`;
 const NIGHT_SONG = `${BASE}after_clouds_when_in_the_night-cullah_through_another_mans_eyes.ogg`;
 /** Lo fuerte que suenan con el volumen al máximo (debajo del ambiente). */
@@ -20,6 +22,7 @@ class Track {
   constructor(url: string, private fadeIn: number) {
     this.el = new Audio(url);
     this.el.preload = 'auto';
+    element('musicaNoche', () => (this.playing && !this.el.paused ? this.el.volume : 0));
   }
 
   start(paused: boolean): void {
@@ -43,7 +46,7 @@ class Track {
     if (!this.playing) return;
     this.fade = Math.min(1, Math.max(0, this.fade + this.fadeRate * dt));
     if (this.el.ended || (this.fadeRate < 0 && this.fade <= 0)) return this.stop();
-    this.el.volume = Math.min(1, LEVEL * volume * this.fade * this.fade);
+    this.el.volume = Math.min(1, LEVEL * volume * this.fade * this.fade * trim('musicaNoche'));
   }
 
   setPaused(p: boolean): void {

@@ -1,7 +1,9 @@
 // Inscripciones a lo largo de la subida: lo que dejaron otros que subieron
 // antes. Todas como la primera: grabadas en griego (proyectadas sobre la
 // superficie) en una roca del modelo de laja, y gastadas: de cerca se leen,
-// de lejos casi no se ven. Mirando una de cerca, abajo aparece lo que dice.
+// de lejos casi no se ven. Cómo se ve lo tallado (letras a mano,
+// desconchados, grietas, desgaste) es igual para todas y está en carving.ts:
+// acá solo va el texto y cuánto está gastada cada una. Mirando una de cerca, abajo aparece lo que dice.
 //
 // - Al comienzo, en la roca grande junto a la partida.
 // - En los rellanos: frases sueltas (PHRASES), cada roca puesta de otra
@@ -17,6 +19,7 @@ import type { Physics } from '../physics.ts';
 import { heightAt, terrain } from './terrain.ts';
 import { slabModel } from './scene.ts';
 import { L, t, type Text } from '../i18n.ts';
+import { carvedText } from './carvedTexture.ts';
 
 /** Piedras paradas agregadas acá: al caminar no se atraviesan (walk.ts). */
 export const BLOCKERS: { x: number; z: number; r: number }[] = [];
@@ -45,22 +48,6 @@ function erode(ctx: CanvasRenderingContext2D, w: number, h: number, amount: numb
   ctx.putImageData(img, 0, 0);
 }
 
-/** Texto grabado: el surco oscuro y un borde claro abajo (la luz en el filo). */
-function carvedTexture(draw: (ctx: CanvasRenderingContext2D, color: string, dx: number, dy: number) => void, wear: number): THREE.CanvasTexture {
-  const w = 1024, h = 512;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
-  draw(ctx, 'rgba(235,225,205,0.55)', 2, 3); // filo iluminado
-  draw(ctx, 'rgba(28,20,14,0.95)', 0, 0); // surco
-  erode(ctx, w, h, wear);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
 /** La del comienzo. Lo que se lee abajo al mirarla: la frase del meme. */
 const GREEK_SUBTITLE = L(
   'Ah, mierda. Acá vamos de nuevo. El peor lugar del mundo: la tierra de las piedras de Loma Rodante.',
@@ -69,27 +56,9 @@ const GREEK_SUBTITLE = L(
 
 const GREEK = ['ΕΣ ΚΟΡΑΚΑΣ · ΑΥΘΙΣ ΑΥ ΠΑΛΙΝ', 'ΚΑΚΙΣΤΟΣ ΤΩΝ ΤΟΠΩΝ', 'ΚΥΛΙΝΔΟΜΕΝΑ ΥΨΗ · ΧΩΡΑ ΛΑΩΝ'];
 
-/** Mayúsculas griegas talladas a mano; la letra se achica hasta que entra. */
+/** Mayúsculas griegas talladas a mano y gastadas (el estilo, en carving.ts). */
 function greekTexture(lines: string[], wear: number): THREE.CanvasTexture {
-  return carvedTexture((ctx, color, dx, dy) => {
-    ctx.fillStyle = color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    let size = 84;
-    for (; size > 40; size -= 2) {
-      ctx.font = `600 ${size}px "Times New Roman", "DejaVu Serif", Georgia, serif`;
-      if (Math.max(...lines.map((l) => ctx.measureText(l).width)) <= 940 && lines.length * size * 1.65 <= 470) break;
-    }
-    const lh = size * 1.65, top = 256 - ((lines.length - 1) * lh) / 2, mid = (lines.length - 1) / 2;
-    lines.forEach((line, i) => {
-      // Letras un poco desparejas, como talladas a mano.
-      ctx.save();
-      ctx.translate(512 + dx, top + i * lh + dy);
-      ctx.rotate((i - mid) * 0.012);
-      ctx.fillText(line, 0, 0);
-      ctx.restore();
-    });
-  }, wear);
+  return carvedText(lines, wear);
 }
 
 /**
@@ -542,6 +511,11 @@ export class Inscriptions {
       f.entry.at.copy(at);
       f.entry.normal.copy(n);
     }
+  }
+
+  /** Dónde está cada una y hacia dónde mira (desarrollo y capturas). */
+  spots(): { at: THREE.Vector3; normal: THREE.Vector3 }[] {
+    return this.list.map((e) => ({ at: e.at.clone(), normal: e.normal.clone() }));
   }
 
   /** Por cuadro: si se mira una de cerca, lo que dice abajo. */

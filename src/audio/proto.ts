@@ -4,6 +4,7 @@
 
 import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { levelTo, seamless } from './loops.ts';
+import { type ChannelId, bus } from './mixer.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -128,6 +129,11 @@ export class ProtoAudio {
   private nextWolf = 0;
   /** Eco de montaña para lo que suena lejos (los lobos). */
   private farEcho: ConvolverNode;
+  // Canales de la mezcla (mixer.ts): el ripio y los golpes van al canal de
+  // la piedra; lo demás, directo a la salida o al filtro del ambiente.
+  private rockGrit: GainNode;
+  private rockHits: GainNode;
+  private out: Record<'pasos' | 'manos' | 'respiracion' | 'quejidos' | 'corazon' | 'cuerpo' | 'cartel' | 'meteorito' | 'mosca' | 'lobos', GainNode>;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -158,7 +164,20 @@ export class ProtoAudio {
       o.connect(og).connect(humFilter);
       o.start();
     }
-    humFilter.connect(this.humGain).connect(this.master);
+    const ch = (id: ChannelId, dest: AudioNode = this.master) => bus(this.ctx, id, dest);
+    this.out = {
+      pasos: ch('pasos'),
+      manos: ch('manos'),
+      respiracion: ch('respiracion'),
+      quejidos: ch('quejidos'),
+      corazon: ch('corazon'),
+      cuerpo: ch('cuerpo'),
+      cartel: ch('cartel'),
+      meteorito: ch('meteorito'),
+      mosca: ch('mosca', this.ambient),
+      lobos: ch('lobos', this.ambient),
+    };
+    humFilter.connect(this.humGain).connect(this.out.cartel);
 
     // Canal de la piedra.
     this.rockIn = this.ctx.createGain();
@@ -182,6 +201,8 @@ export class ProtoAudio {
     const echo = this.ctx.createConvolver();
     echo.buffer = this.makeMountainEcho();
     this.rockAir.connect(this.rockWet).connect(echo).connect(this.master);
+    this.rockGrit = ch('ripio', this.rockIn);
+    this.rockHits = ch('golpes', this.rockIn);
     this.farEcho = this.ctx.createConvolver();
     this.farEcho.buffer = echo.buffer;
 
@@ -198,7 +219,7 @@ export class ProtoAudio {
     this.windGain.gain.value = 0.05;
     this.windSynthGain = this.ctx.createGain();
     this.windAlt = this.ctx.createGain();
-    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.windAlt).connect(this.ambient);
+    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.windAlt).connect(ch('viento', this.ambient));
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.07;
     const lfoGain = this.ctx.createGain();
@@ -216,11 +237,11 @@ export class ProtoAudio {
     this.cicadaBus = this.ctx.createGain();
     this.cricketBus = this.ctx.createGain();
     this.birdBus = this.ctx.createGain();
-    for (const b of [this.cicadaBus, this.cricketBus, this.birdBus]) {
+    for (const [b, id] of [[this.cicadaBus, 'chicharras'], [this.cricketBus, 'grillos'], [this.birdBus, 'pajaros']] as const) {
       b.gain.value = 0;
-      b.connect(this.ambient);
+      b.connect(ch(id, this.ambient));
     }
-    this.farEcho.connect(this.ambient);
+    this.farEcho.connect(this.out.lobos);
     this.cicadaSynth = this.makeCicadas();
     this.makeCrickets();
 
@@ -287,7 +308,7 @@ export class ProtoAudio {
     const k = clamp(strength / (air > 0 ? 5 : 1.2), 0, 1);
     const g = (0.15 + 0.85 * k) * att * (0.85 + Math.random() * 0.3);
     const freq = (hard ? 62 : gravel ? 52 : 44) * (0.9 + Math.random() * 0.2);
-    this.thump(0.55 * g, freq, hard ? 0.18 : 0.28, 0, undefined, this.rockIn);
+    this.thump(0.55 * g, freq, hard ? 0.18 : 0.28, 0, undefined, this.rockHits);
     // El golpe aplasta el ripio de abajo: una avalancha de chasquidos.
     this.avalanche(this.ctx.currentTime + 0.004, Math.round(4 + 14 * k), 0.04 + 0.08 * k, 0.6 * att, surface);
   }
@@ -359,29 +380,29 @@ export class ProtoAudio {
     while (this.sandT < end) {
       if (this.sandT >= now) {
         const buf = bank[Math.floor(Math.random() * bank.length)];
-        this.grain(this.sandT, buf, 0.85 + Math.random() * 0.3, amp * (0.4 + Math.random() * 0.6), this.rockIn);
+        this.grain(this.sandT, buf, 0.85 + Math.random() * 0.3, amp * (0.4 + Math.random() * 0.6), this.rockGrit);
       }
       this.sandT += -Math.log(1 - Math.random()) / rate;
     }
   }
 
   /** Muchos chasquidos casi juntos: lo que pasa abajo en un golpe. */
-  private avalanche(at: number, n: number, spread: number, amp: number, surface: string): void {
+  private avalanche(at: number, n: number, spread: number, amp: number, surface: string, out: AudioNode = this.rockGrit): void {
     // Arenilla que se escurre con el golpe.
     for (let i = 0; i < n * 2; i++) {
       const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
-      this.grain(at + Math.random() * spread * 2.5, buf, 1, amp * 0.25 * (0.4 + Math.random() * 0.6), this.rockIn);
+      this.grain(at + Math.random() * spread * 2.5, buf, 1, amp * 0.25 * (0.4 + Math.random() * 0.6), out);
     }
     for (let i = 0; i < n; i++) {
       const t = at + Math.pow(Math.random(), 1.5) * spread;
-      this.particle(t, amp * powerLaw() * (1 - 0.5 * (t - at) / spread), surface, false);
+      this.particle(t, amp * powerLaw() * (1 - 0.5 * (t - at) / spread), surface, false, out);
     }
   }
 
   /** Un choque entre piedritas: un chasquido seco de milisegundos.
    *  Los grandes suenan más graves (piedras más grandes). A veces
    *  arrastra a otros enseguida: la racha "trk". */
-  private particle(at: number, a: number, surface: string, chain: boolean): void {
+  private particle(at: number, a: number, surface: string, chain: boolean, out: AudioNode = this.rockGrit): void {
     if (a < 0.004) return;
     // Cuanto más energía, más grande el pedazo: arenilla, piedrita, cascote.
     const r = Math.random();
@@ -391,7 +412,7 @@ export class ProtoAudio {
     const buf = bank[Math.floor(Math.random() * bank.length)];
     // Tierra: más sordo; roca: un poco más seco y agudo.
     const rate = (surface === 'rock' ? 1.1 : surface === 'gravel' ? 1 : 0.8) * (0.9 + Math.random() * 0.2);
-    this.grain(at, buf, rate, Math.min(a, 1.2), this.rockIn);
+    this.grain(at, buf, rate, Math.min(a, 1.2), out);
     if (!chain) return;
     if (bank === this.clicks.chunk && Math.random() < 0.3) {
       // Un cascote que se suelta y rebota: clac... clac.. clac.clac
@@ -539,7 +560,7 @@ export class ProtoAudio {
   /** La piedra se detiene: un último crujido y arena que sigue cayendo. */
   private settle(att: number, surface: string): void {
     const now = this.ctx.currentTime;
-    this.thump(0.25 * att, 36 + Math.random() * 8, 0.45, 0, undefined, this.rockIn);
+    this.thump(0.25 * att, 36 + Math.random() * 8, 0.45, 0, undefined, this.rockHits);
     // Lo último que cede abajo, y unas piedritas sueltas que se acomodan.
     this.avalanche(now + 0.01, surface === 'gravel' ? 14 : 8, 0.18, 0.5 * att, surface);
     const n = surface === 'gravel' ? 10 : 6;
@@ -557,7 +578,7 @@ export class ProtoAudio {
     if (!p) {
       p = this.handPans[side] = this.ctx.createStereoPanner();
       p.pan.value = side === 0 ? -0.45 : 0.45;
-      p.connect(this.master);
+      p.connect(this.out.manos);
     }
     return p;
   }
@@ -576,7 +597,7 @@ export class ProtoAudio {
     if (wound > 0.35 && now - this.lastSting > 4 && Math.random() < wound * 0.6) {
       this.lastSting = now;
       // Aire entre los dientes.
-      this.burst({ at: now + 0.06, dur: 0.3 + Math.random() * 0.15, gain: 0.045 + 0.04 * wound, type: 'bandpass', freq: 4800 + Math.random() * 1200, q: 1.2, attack: 0.04 });
+      this.burst({ at: now + 0.06, dur: 0.3 + Math.random() * 0.15, gain: 0.045 + 0.04 * wound, type: 'bandpass', freq: 4800 + Math.random() * 1200, q: 1.2, attack: 0.04, dest: this.out.manos });
     }
   }
 
@@ -859,7 +880,7 @@ export class ProtoAudio {
     p.pan.setValueAtTime(0.8 * side, t);
     p.pan.linearRampToValueAtTime(-0.6 * side, t + dur * 0.55);
     p.pan.linearRampToValueAtTime(0.3 * side * (Math.random() * 2 - 1), t + dur);
-    src.connect(g).connect(p).connect(this.ambient);
+    src.connect(g).connect(p).connect(this.out.mosca);
     src.start(t, from);
     src.stop(t + dur + 0.05);
     return dur;
@@ -880,7 +901,7 @@ export class ProtoAudio {
     g.gain.value = level * this.wolfTrim * loud;
     const p = this.ctx.createStereoPanner();
     p.pan.value = clamp(pan, -1, 1);
-    src.connect(lp).connect(g).connect(p).connect(this.ambient);
+    src.connect(lp).connect(g).connect(p).connect(this.out.lobos);
     const wet = this.ctx.createGain();
     wet.gain.value = 0.9;
     g.connect(wet).connect(this.farEcho);
@@ -1025,7 +1046,7 @@ export class ProtoAudio {
     f.frequency.value = lowpass;
     const g = this.ctx.createGain();
     g.gain.value = gain;
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.out.respiracion);
     src.start(at);
     const d = buffer.duration / rate;
     this.setVoice([src], [g], at + d);
@@ -1072,7 +1093,7 @@ export class ProtoAudio {
     if (short) g.gain.setTargetAtTime(0.0001, now + 0.03 + dur * 0.8, 0.05);
     const at = now + 0.03; // deja terminar el fundido de lo cortado
     g.gain.setValueAtTime(vol, at);
-    src.connect(color).connect(lp).connect(g).connect(this.master);
+    src.connect(color).connect(lp).connect(g).connect(this.out.quejidos);
     src.start(at, offset);
     src.stop(at + dur + 0.3);
     this.setVoice([src], [g], at + dur);
@@ -1110,7 +1131,7 @@ export class ProtoAudio {
       g.gain.setValueAtTime(0.0001, at);
       g.gain.exponentialRampToValueAtTime(vol, at + 0.07);
       g.gain.setTargetAtTime(0.0001, at + dur * 0.35, dur * 0.25);
-      src.connect(lp).connect(g).connect(this.master);
+      src.connect(lp).connect(g).connect(this.out.respiracion);
       src.start(at);
       src.stop(at + dur + 0.3);
       srcs.push(src);
@@ -1118,7 +1139,7 @@ export class ProtoAudio {
     }
     // Aire: dos formantes de "ah" que bajan, como una exhalación larga.
     for (const [f0, f1, k] of [[760, 560, 1], [1250, 950, 0.6]] as const) {
-      const b = this.burst({ at, dur, gain: vol * 0.12 * k, type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, attack: 0.09 });
+      const b = this.burst({ at, dur, gain: vol * 0.12 * k, type: 'bandpass', freq: f0, freqEnd: f1, q: 1.6, attack: 0.09, dest: this.out.respiracion });
       srcs.push(b.src);
       gains.push(b.g);
     }
@@ -1148,7 +1169,7 @@ export class ProtoAudio {
   }
 
   /** Reproduce una grabación una vez. Devuelve cuánto dura (s). */
-  private play(buffer: AudioBuffer, gain: number, rate = 1, opts: { lowpass?: number; at?: number } = {}): number {
+  private play(buffer: AudioBuffer, gain: number, rate = 1, opts: { lowpass?: number; at?: number; dest?: AudioNode } = {}): number {
     const t = opts.at ?? this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
@@ -1162,7 +1183,7 @@ export class ProtoAudio {
       f.frequency.value = opts.lowpass;
       out = out.connect(f);
     }
-    out.connect(g).connect(this.master);
+    out.connect(g).connect(opts.dest ?? this.master);
     src.start(t);
     return buffer.duration / rate;
   }
@@ -1208,14 +1229,14 @@ export class ProtoAudio {
 
   /** Clic de relé. */
   relay(): void {
-    this.burst({ dur: 0.04, gain: 0.25, type: 'highpass', freq: 1800, q: 0.7 });
-    this.thump(0.12, 120, 0.06, 0.3);
+    this.burst({ dur: 0.04, gain: 0.25, type: 'highpass', freq: 1800, q: 0.7, dest: this.out.cartel });
+    this.thump(0.12, 120, 0.06, 0.3, undefined, this.out.cartel);
   }
 
   /** Chisporroteo de una lamparita que se quema. */
   spark(): void {
     const t = this.ctx.currentTime;
-    for (let i = 0; i < 4; i++) this.burst({ at: t + Math.random() * 0.12, dur: 0.02 + Math.random() * 0.03, gain: 0.08 + Math.random() * 0.1, type: 'highpass', freq: 3000 + Math.random() * 3000, q: 0.5 });
+    for (let i = 0; i < 4; i++) this.burst({ at: t + Math.random() * 0.12, dur: 0.02 + Math.random() * 0.03, gain: 0.08 + Math.random() * 0.1, type: 'highpass', freq: 3000 + Math.random() * 3000, q: 0.5, dest: this.out.cartel });
   }
 
   /** Correa: el mundo se apaga; en el fundido a blanco, casi silencio. */
@@ -1232,16 +1253,16 @@ export class ProtoAudio {
 
   /** Atajar la piedra: golpe pesado contra el cuerpo y un quejido. */
   catchRock(strength: number): void {
-    this.thump(0.4 + 0.4 * strength, 48, 0.4, 0.7);
+    this.thump(0.4 + 0.4 * strength, 48, 0.4, 0.7, undefined, this.out.cuerpo);
     if (this.grunt(0.6 + 0.3 * strength, 0.3, 1, { urgent: true, effort: 0.6 + 0.4 * strength })) return;
-    this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600 });
+    this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600, dest: this.out.quejidos });
   }
 
   /** La piedra pasa y lo aparta de un golpe. */
   knocked(): void {
-    this.thump(0.5, 60, 0.3, 0.6);
+    this.thump(0.5, 60, 0.3, 0.6, undefined, this.out.cuerpo);
     if (this.grunt(0.8, 0.3, 1.08, { urgent: true, effort: 0.9 })) return;
-    this.burst({ dur: 0.35, gain: 0.15, type: 'bandpass', freq: 1100, q: 1.2, attack: 0.01, freqEnd: 700 });
+    this.burst({ dur: 0.35, gain: 0.15, type: 'bandpass', freq: 1100, q: 1.2, attack: 0.01, freqEnd: 700, dest: this.out.quejidos });
   }
 
   private makeNoise(seconds: number): AudioBuffer {
@@ -1321,17 +1342,17 @@ export class ProtoAudio {
   }
 
   escape(): void {
-    this.thump(0.6, 45, 0.6, 0.8);
-    this.burst({ dur: 1.4, gain: 0.12, type: 'bandpass', freq: 2600, q: 0.5, attack: 0.05 });
-    this.burst({ at: this.ctx.currentTime + 0.08, dur: 0.5, gain: 0.2, type: 'bandpass', freq: 1100, q: 1.5, attack: 0.03, freqEnd: 700 });
+    this.thump(0.6, 45, 0.6, 0.8, undefined, this.out.cuerpo);
+    this.burst({ dur: 1.4, gain: 0.12, type: 'bandpass', freq: 2600, q: 0.5, attack: 0.05, dest: this.out.cuerpo });
+    this.burst({ at: this.ctx.currentTime + 0.08, dur: 0.5, gain: 0.2, type: 'bandpass', freq: 1100, q: 1.5, attack: 0.03, freqEnd: 700, dest: this.out.quejidos });
   }
 
   /** Impacto durante una caída, atenuado por la distancia. */
   impact(strength: number, distance: number): void {
     const att = 1 / (1 + distance / 10);
     const g = clamp(strength / 4, 0.05, 1) * att;
-    this.thump(0.7 * g, lerp(70, 40, clamp(strength / 5, 0, 1)), 0.5, 0.9, undefined, this.rockIn);
-    this.burst({ dur: 0.6, gain: 0.1 * g, type: 'bandpass', freq: 1300, q: 0.6, attack: 0.01, dest: this.rockIn });
+    this.thump(0.7 * g, lerp(70, 40, clamp(strength / 5, 0, 1)), 0.5, 0.9, undefined, this.rockHits);
+    this.burst({ dur: 0.6, gain: 0.1 * g, type: 'bandpass', freq: 1300, q: 0.6, attack: 0.01, dest: this.rockHits });
   }
 
   // -------------------------------------------------------------------------
@@ -1358,21 +1379,21 @@ export class ProtoAudio {
     band.frequency.value = 300;
     band.Q.value = 0.6;
     loop(band);
-    band.connect(roar).connect(this.master);
+    band.connect(roar).connect(this.out.meteorito);
     const rumble = this.ctx.createGain();
     rumble.gain.value = 0;
     const low = this.ctx.createBiquadFilter();
     low.type = 'lowpass';
     low.frequency.value = 90;
     loop(low);
-    low.connect(rumble).connect(this.master);
+    low.connect(rumble).connect(this.out.meteorito);
     const hiss = this.ctx.createGain();
     hiss.gain.value = 0;
     const high = this.ctx.createBiquadFilter();
     high.type = 'highpass';
     high.frequency.value = 3800;
     loop(high);
-    high.connect(hiss).connect(this.master);
+    high.connect(hiss).connect(this.out.meteorito);
     this.sky = { roar, band, rumble, hiss };
     return this.sky;
   }
@@ -1396,7 +1417,7 @@ export class ProtoAudio {
     if (rate > 0.3) {
       if (this.tickT < now) this.tickT = now;
       while (this.tickT < now + 0.12) {
-        this.particle(this.tickT, (level * 0.25 + hiss * 0.12) * powerLaw(), 'rock', false);
+        this.particle(this.tickT, (level * 0.25 + hiss * 0.12) * powerLaw(), 'rock', false, this.out.meteorito);
         this.tickT += -Math.log(1 - Math.random()) / rate;
       }
     }
@@ -1408,14 +1429,15 @@ export class ProtoAudio {
     const near = 1 / (1 + distance / 60);
     const far = 1 / (1 + distance / 400);
     // El golpe seco (de cerca) y el trueno grave (de cerca y de lejos).
-    this.thump(0.9 * near, 70, 0.7, 1, at);
-    this.thump(Math.max(0.35 * far, 0.9 * near), 38, 3.2, 0.6 * near, at);
-    this.burst({ at, dur: 1.4, gain: 0.3 * near, type: 'bandpass', freq: 900, q: 0.5, attack: 0.004, freqEnd: 300 });
-    this.burst({ at, dur: 2.8, gain: 0.5 * Math.max(far * 0.6, near), type: 'lowpass', freq: 240, attack: 0.02, freqEnd: 60 });
+    const m = this.out.meteorito;
+    this.thump(0.9 * near, 70, 0.7, 1, at, m);
+    this.thump(Math.max(0.35 * far, 0.9 * near), 38, 3.2, 0.6 * near, at, m);
+    this.burst({ at, dur: 1.4, gain: 0.3 * near, type: 'bandpass', freq: 900, q: 0.5, attack: 0.004, freqEnd: 300, dest: m });
+    this.burst({ at, dur: 2.8, gain: 0.5 * Math.max(far * 0.6, near), type: 'lowpass', freq: 240, attack: 0.02, freqEnd: 60, dest: m });
     // Tierra y piedritas que vuelven a caer.
     if (near > 0.2) {
-      this.avalanche(at + 0.05, 40, 0.5, 0.9 * near, 'dirt');
-      this.avalanche(at + 0.6, 30, 2.6, 0.5 * near, 'gravel');
+      this.avalanche(at + 0.05, 40, 0.5, 0.9 * near, 'dirt', m);
+      this.avalanche(at + 0.6, 30, 2.6, 0.5 * near, 'gravel', m);
     }
   }
 
@@ -1428,9 +1450,9 @@ export class ProtoAudio {
       const rate = (surface === 'rock' ? 1.18 : surface === 'landing' ? 1.06 : 1) * (0.93 + Math.random() * 0.14);
       // Caminando, pasos discretos; empujando, el pie se clava con más peso.
       const gain = (pushing ? 0.32 : run ? 0.25 : 0.17) * (0.85 + Math.random() * 0.3);
-      this.play(buf, gain, rate, surface === 'rock' ? { lowpass: 2500 } : {});
+      this.play(buf, gain, rate, { lowpass: surface === 'rock' ? 2500 : undefined, dest: this.out.pasos });
       // En el pedregal, encima, el crujido de piedritas.
-      if (gravel) this.burst({ dur: 0.14, gain: 0.04, type: 'bandpass', freq: 3000, q: 0.6, attack: 0.01 });
+      if (gravel) this.burst({ dur: 0.14, gain: 0.04, type: 'bandpass', freq: 3000, q: 0.6, attack: 0.01, dest: this.out.pasos });
       return;
     }
     this.burst({
@@ -1440,6 +1462,7 @@ export class ProtoAudio {
       freq: gravel ? 3000 : 700,
       q: 0.6,
       attack: 0.01,
+      dest: this.out.pasos,
     });
   }
 
@@ -1453,7 +1476,7 @@ export class ProtoAudio {
       this.nextBreath = Math.max(this.nextBreath, now + d + 0.1);
       return;
     }
-    this.burst({ dur: 1.3, gain: 0.2, type: 'bandpass', freq: 650, q: 0.7, attack: 0.05, freqEnd: 420 });
+    this.burst({ dur: 1.3, gain: 0.2, type: 'bandpass', freq: 650, q: 0.7, attack: 0.05, freqEnd: 420, dest: this.out.respiracion });
   }
 
   /** Un latido: "lub" grave y "dub" más suave. Más fuerte con el cansancio
@@ -1468,8 +1491,8 @@ export class ProtoAudio {
     if (g < 0.01) return;
     const t = this.ctx.currentTime;
     const thud = 0.25 * clamp(racing * 2.2, 0, 1);
-    this.thump(g, 52, 0.16, thud);
-    this.thump(g * 0.6, 44, 0.14, thud * 0.6, t + 0.17);
+    this.thump(g, 52, 0.16, thud, t, this.out.corazon);
+    this.thump(g * 0.6, 44, 0.14, thud * 0.6, t + 0.17, this.out.corazon);
   }
 
   /** Por cuadro: capas continuas y respiración. */
@@ -1572,12 +1595,12 @@ export class ProtoAudio {
         this.nextBreath = now + d + lerp(0.7, 0.05, k) * (0.8 + Math.random() * 0.4);
         this.breathIn = true;
       } else if (this.breathIn) {
-        const b = this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25 });
+        const b = this.burst({ dur: period * 0.4, gain: vol * 0.7, type: 'bandpass', freq: 1300, q: 0.7, attack: period * 0.25, dest: this.out.respiracion });
         this.setVoice([b.src], [b.g], now + period * 0.4);
         this.chestSeg(now, now + period * 0.4, 'in', lerp(0.35, 1, effort));
         this.nextBreath = now + period * 0.42;
       } else {
-        const b = this.burst({ dur: period * 0.5, gain: vol, type: 'bandpass', freq: 750, q: 0.8, attack: period * 0.08 });
+        const b = this.burst({ dur: period * 0.5, gain: vol, type: 'bandpass', freq: 750, q: 0.8, attack: period * 0.08, dest: this.out.respiracion });
         this.setVoice([b.src], [b.g], now + period * 0.5);
         this.chestSeg(now, now + period * 0.5, 'out', 1);
         this.nextBreath = now + period * 0.58;

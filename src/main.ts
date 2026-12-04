@@ -22,6 +22,8 @@ import {
 } from './debug/devStart.ts';
 import { FreeCam } from './debug/freeCam.ts';
 import { DebugPanel } from './debug/panel.ts';
+import { MixerPanel } from './debug/mixerPanel.ts';
+import * as mixer from './audio/mixer.ts';
 import { Input } from './input.ts';
 import { Arrival } from './arrival.ts';
 import { Credits } from './credits.ts';
@@ -376,6 +378,20 @@ async function main(): Promise<void> {
     setTimeScale,
     toggleFreeCam,
   });
+
+  // El mixer (F2, junto al panel): niveles por canal y en qué sector suena cada uno.
+  const mixerPanel = new MixerPanel(root);
+  // El sector: el de el rellano más alto que quedó debajo del jugador.
+  const landingY = T.landings.map((l) => heightAt(l.x, l.z));
+  const sectorName = (): string => {
+    if (titleShown) return 'título';
+    if (ascent.finale) return 'final';
+    let best = 0;
+    for (let i = 0; i < landingY.length; i++) if (landingY[i] <= s.pos.y + 1.5 && landingY[i] >= landingY[best]) best = i;
+    const name = T.landings[best]?.name ?? T.name;
+    return name.includes(' · ') ? name.split(' · ').slice(1).join(' · ') : name;
+  };
+  let mixT = 0;
 
   // Opciones del jugador: se aplican ya y cada vez que cambian. Después del
   // panel de depuración, que carga sus parámetros guardados (resolución y fps
@@ -813,6 +829,7 @@ async function main(): Promise<void> {
     // F2: panel de depuración (libera el puntero para poder usarlo).
     if (started && input.wasPressed('F2')) {
       debug.toggle();
+      mixerPanel.setVisible(debug.visible);
       if (debug.visible) {
         setPaused(false);
         document.exitPointerLock();
@@ -924,6 +941,14 @@ async function main(): Promise<void> {
     // Terminó el final: al título.
     if (started && ascent.finished) backToTitle();
     debug.update();
+    // Medir la mezcla unas veces por segundo (anota qué suena en cada sector).
+    mixT += dt;
+    if (mixT > 0.2) {
+      mixer.setSector(sectorName());
+      mixer.poll(mixT);
+      mixT = 0;
+    }
+    mixerPanel.update();
     input.endFrame();
   };
   requestAnimationFrame(frame);
@@ -963,6 +988,7 @@ async function main(): Promise<void> {
         updateBadge();
       },
       ruins: () => T.ruins ?? [],
+      inscriptions: () => inscriptions.spots(),
       height: (x: number, z: number) => heightAt(x, z),
       /** Un clic de esa mano (0 izquierda, 1 derecha), sin mouse tomado. */
       climbClick: (i: number) => {
