@@ -46,7 +46,7 @@ import { WeatherAudio } from './audio/weatherAudio.ts';
 import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
 import { Inscriptions } from './world/inscriptions.ts';
-import { updateWear } from './player/wear.ts';
+import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
 import { armLeash, createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
@@ -288,6 +288,9 @@ async function main(): Promise<void> {
     ascent.maxHeight = heightAt(l.x, l.z) - heightAt(T.start.x, T.start.z);
     ascent.drift = 0;
     ascent.lastLanding = i;
+    // Las manos, como si hubiera subido hasta acá.
+    s.turns = turnsAtLanding(i, T.landings.length);
+    settleWear(s);
   };
   const toSummit = T.summit
     ? () => {
@@ -296,6 +299,8 @@ async function main(): Promise<void> {
         const k = (sm.r - 7) / Math.hypot(l.x - sm.x, l.z - sm.z);
         placeAt(sm.x + (l.x - sm.x) * k, sm.z + (l.z - sm.z) * k);
         ascent.maxHeight = sm.y - heightAt(T.start.x, T.start.z);
+        s.turns = P.turnsToRuin;
+        settleWear(s);
       }
     : null;
 
@@ -478,6 +483,8 @@ async function main(): Promise<void> {
     s.dirt = [...checkpoint.dirt];
     s.wound = [...checkpoint.wound];
     s.scar = [...checkpoint.scar];
+    if (checkpoint.turns !== undefined) s.turns = checkpoint.turns;
+    settleWear(s);
     savedLanding = checkpoint.landing;
   };
   let framesDrawn = 0;
@@ -689,7 +696,8 @@ async function main(): Promise<void> {
         break;
     }
     updateFatigue(s, dt);
-    updateWear(s, events, dt);
+    const av = ph.rock.angvel();
+    updateWear(s, events, dt, Math.hypot(av.x, av.y, av.z));
     // En la cinemática, el clima es el de donde va cayendo la piedra.
     const cine = ascent.finale;
     // En el final el cielo se abre (deja de nevar) para ver pasar la piedra.
@@ -731,6 +739,7 @@ async function main(): Promise<void> {
         dirt: [...s.dirt],
         wound: [...s.wound],
         scar: [...s.scar],
+        turns: s.turns,
       });
       screens.flashSaved();
     }

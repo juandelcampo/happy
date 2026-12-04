@@ -102,6 +102,8 @@ export function applyTweaks(o: DevTweaks, s: PlayerState, ascent: Ascent): void 
     s.dirt = [d, d];
     s.wound = [w, w];
     s.scar = [w * P.woundScar, w * P.woundScar];
+    // Las vueltas, de acuerdo: si no, la marca de las vueltas pisa lo elegido.
+    s.turns = o.hands === 'limpias' ? 0 : o.hands === 'media' ? P.turnsToRuin * 0.45 : P.turnsToRuin;
   }
   if (o.hour !== null) ascent.forcedTime = Math.min(1, Math.max(0, o.hour));
   if (o.noFatigue) P.fatigueEnabled = false;

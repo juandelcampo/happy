@@ -146,6 +146,7 @@ export interface PlayerState {
   dirt: [number, number]; // 0..1 por mano: tierra (wear.ts)
   wound: [number, number]; // 0..1 por mano: heridas abiertas
   scar: [number, number]; // por debajo de esto ya no cierran
+  turns: number; // vueltas que dio la piedra bajo las manos en esta subida
   wasPlanted: [boolean, boolean];
 
   // Derivados por cuadro (para cámara, audio, manos y depuración)
@@ -221,6 +222,7 @@ export function createPlayerState(): PlayerState {
     dirt: [0, 0],
     wound: [0, 0],
     scar: [0, 0],
+    turns: 0,
     wasPlanted: [false, false],
     slopeDeg: 0,
     onLanding: true,

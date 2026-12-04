@@ -14,6 +14,7 @@ export interface Checkpoint {
   dirt: [number, number];
   wound: [number, number];
   scar: [number, number];
+  turns?: number; // vueltas de la piedra hasta acá (los guardados viejos no lo tienen)
   at: number; // Date.now()
 }
 
@@ -27,6 +28,7 @@ export function readCheckpoint(terrain: string): Checkpoint | null {
     const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x));
     if (c.v !== 1 || c.terrain !== terrain || !Number.isInteger(c.landing) || c.landing < 0) return null;
     if (!Number.isFinite(c.maxHeight) || !pair(c.dirt) || !pair(c.wound) || !pair(c.scar)) return null;
+    if (c.turns !== undefined && !Number.isFinite(c.turns)) return null;
     return c;
   } catch {
     return null;

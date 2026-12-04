@@ -164,15 +164,16 @@ export class DebugPanel {
     wx.add(P, 'snowFooting', 0, 0.9, 0.01).name('nieve: fuerza (pies) −');
 
     const wear = g.addFolder('Manos (tierra y heridas)');
-    const setWear = (d: number, w: number) => {
+    const setWear = (d: number, w: number, turns: number) => {
       const s = hooks.state();
       s.dirt = [d, d];
       s.wound = [w, w];
       s.scar = [w * P.woundScar, w * P.woundScar];
+      s.turns = turns;
     };
-    wear.add({ go: () => setWear(0, 0) }, 'go').name('Limpias');
-    wear.add({ go: () => setWear(0.6, 0.3) }, 'go').name('A media subida');
-    wear.add({ go: () => setWear(1, 0.8) }, 'go').name('Destrozadas');
+    wear.add({ go: () => setWear(0, 0, 0) }, 'go').name('Limpias');
+    wear.add({ go: () => setWear(0.6, 0.3, P.turnsToRuin * 0.45) }, 'go').name('A media subida');
+    wear.add({ go: () => setWear(1, 0.8, P.turnsToRuin) }, 'go').name('Destrozadas');
     if (hooks.lookNow) wear.add({ go: () => hooks.lookNow!() }, 'go').name('Mirarse las palmas ahora');
     wear.add(P, 'lookAfter', 1, 60, 0.5).name('mirarse tras (s quieto)');
     wear.add(P, 'lookSeconds', 1, 20, 0.5).name('mirarse durante (s)');
@@ -188,6 +189,10 @@ export class DebugPanel {
     wear.add(P, 'catchScrape', 0, 0.3, 0.005).name('raspón al atajar');
     wear.add(P, 'woundScar', 0, 1, 0.01).name('queda de la peor');
     wear.add(P, 'healSeconds', 10, 1200, 1).name('cierra en (s lejos)');
+    wear.add(P, 'turnsToRuin', 20, 600, 5).name('vueltas hasta la cima');
+    wear.add(P, 'turnScarMax', 0, 1, 0.01).name('marca de todas las vueltas');
+    wear.add(P, 'turnScarCurve', 0.5, 3, 0.05).name('curva de la marca');
+    wear.add(P, 'turnWound', 0, 0.03, 0.0005).name('herida por vuelta (a fondo)');
 
     const cam = g.addFolder('Cuerpo y cámara');
     cam.add(P, 'mouseSens', 0.0005, 0.006, 0.0001).name('sensibilidad');
@@ -249,7 +254,7 @@ export class DebugPanel {
       `fuerza      ${bar(Math.min(1, s.strain))} ${(s.strain * 100).toFixed(0)}% de la máxima · ${(s.power / 1000).toFixed(1)} kW\n` +
       `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > P.aerobic ? ' · cansa' : ''}\n` +
       (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm\n` : '') +
-      `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')}\n` +
+      `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')} · vueltas ${s.turns.toFixed(0)}\n` +
       `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +

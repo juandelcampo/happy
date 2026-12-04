@@ -75,3 +75,51 @@ test('atajar la piedra lastima más cuanto más rápido venía', () => {
   assert.ok(Math.abs(hit(1) - P.catchScrape) < 1e-9);
   assert.equal(hit(5), hit(1.5), 'se satura en 1,5');
 });
+
+// Las vueltas de la piedra bajo las manos mandan (wear.ts).
+const TAU = 2 * Math.PI;
+
+function rolling(s: ReturnType<typeof createPlayerState>, turns: number) {
+  // Una vuelta por segundo, de a décimas.
+  for (let k = 0; k < turns * 10; k++) updateWear(s, [], 0.1, TAU);
+}
+
+test('cuenta las vueltas solo con las manos en la piedra', () => {
+  const s = pushing(0.3);
+  rolling(s, 10);
+  assert.ok(Math.abs(s.turns - 10) < 1e-6, `vueltas ${s.turns}`);
+  s.phase = 'walking';
+  rolling(s, 10);
+  assert.ok(Math.abs(s.turns - 10) < 1e-6, 'caminando no suma');
+});
+
+test('a la cima se llega con las manos destrozadas, aunque se descanse', () => {
+  const s = pushing(0.5);
+  rolling(s, P.turnsToRuin);
+  s.phase = 'walking';
+  tick(s, P.healSeconds * 3);
+  for (const w of s.wound) assert.ok(w >= P.turnScarMax - 1e-9, `herida ${w}`);
+});
+
+test('las primeras vueltas marcan poco; la marca crece con la subida', () => {
+  const s = pushing(0.3);
+  rolling(s, P.turnsToRuin * 0.1);
+  const early = s.scar[0];
+  rolling(s, P.turnsToRuin * 0.4);
+  const mid = s.scar[0];
+  assert.ok(early < 0.1, `al principio ${early}`);
+  assert.ok(mid > early * 3, `a media subida ${mid}`);
+});
+
+test('una vuelta con más fuerza abre más la herida', () => {
+  const at = (force: number) => {
+    const s = pushing(force);
+    s.dirt = [1, 1];
+    s.turns = P.turnsToRuin * 0.3; // con marca ya hecha
+    updateWear(s, [], 0.01, 0);
+    const before = s.wound[0];
+    rolling(s, 5);
+    return s.wound[0] - before;
+  };
+  assert.ok(at(0.9) > at(0.2));
+});

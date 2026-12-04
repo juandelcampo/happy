@@ -78,6 +78,10 @@ export const P = {
   catchScrape: 0.015, // herida por atajar la piedra (× lo rápido que venía)
   woundScar: 0.7, // lo que queda de la peor herida aunque se descanse
   healSeconds: 300, // s lejos de la piedra para cerrar una herida entera
+  turnsToRuin: 260, // vueltas de la piedra bajo las manos hasta la cima (una subida limpia son ~250)
+  turnScarMax: 0.85, // la marca que dejan todas esas vueltas (no cierra)
+  turnScarCurve: 1.3, // > 1: las primeras vueltas marcan poco, las de arriba más
+  turnWound: 0.004, // herida abierta por vuelta, a fuerza máxima (cierra hasta la marca)
 
   // Clima (world/weather.ts): la lluvia moja el suelo.
   weatherForce: -1, // panel: forzar lluvia 0..1 (-1 = según la zona)
