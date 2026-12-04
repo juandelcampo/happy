@@ -2,6 +2,7 @@
 // cerca del jugador, el banco de nubes y el cartel. Geometría básica: la
 // apariencia final es el hito 3.
 
+import { accelerateRaycast } from './fastRaycast.ts';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
@@ -70,10 +71,12 @@ export function buildWorld(): World3D {
   // el horizonte está casi abierto (0–4°) y sigue en cuadro mientras se
   // empuja el primer tramo (que dobla hacia ese lado).
   sky.dawnAz = (Math.atan2(-Math.cos(T.start.yaw), -Math.sin(T.start.yaw)) * 180) / Math.PI - DAWN_SIDE;
+  sky.group.name = 'cielo';
   scene.add(sky.group);
 
   const ground = new TerrainMesh();
   ground.buildAll(T.start.x, T.start.z);
+  ground.group.name = 'terreno';
   scene.add(ground.group);
 
   // Piedra
@@ -84,10 +87,12 @@ export function buildWorld(): World3D {
   rock.castShadow = true;
   rock.receiveShadow = true;
   rock.layers.enable(ROCK_LAYER);
+  // Las manos y la sombra le tiran rayos varias veces por cuadro.
+  accelerateRaycast(rock);
   scene.add(rock);
   loadRockModel(rock);
 
-  scene.add(buildObstacles());
+  scene.add(Object.assign(buildObstacles(), { name: 'obstaculos' }));
   scene.add(buildOutcrops());
   scene.add(buildRuins(T.ruins ?? []));
 
@@ -101,6 +106,7 @@ export function buildWorld(): World3D {
     mesh.receiveShadow = true;
     mesh.count = 0;
     mesh.frustumCulled = false;
+    mesh.name = 'piedritas';
     scene.add(mesh);
   }
   let pebbleCenter = { x: 1e9, z: 1e9 };
@@ -153,6 +159,7 @@ export function buildWorld(): World3D {
     const al = Math.hypot(ax, az) || 1;
     const sx = T.summit.x - (ax / al) * (T.summit.r - 3), sz = T.summit.z - (az / al) * (T.summit.r - 3);
     sign = new Sign(sx, heightAt(sx, sz) - 0.3, sz, Math.atan2(ax, az), heightAt);
+    sign.group.name = 'cartel';
     scene.add(sign.group);
   }
 
@@ -437,19 +444,37 @@ function pebbleGeometry(detail: number, seed: number): THREE.BufferGeometry {
   return g;
 }
 
-/** Lajas por la ladera: tres formas, instanciadas. */
+/** Lado de los bloques en que se reparten las lajas (m): así se descartan las que quedan fuera de cuadro. */
+const OUTCROP_TILE = 100;
+
+/**
+ * Lajas por la ladera, instanciadas. Repartidas en bloques de la montaña:
+ * un bloque fuera de cuadro no se dibuja (todas juntas abarcaban el mapa y
+ * se dibujaban siempre, también las de atrás). Mientras carga el modelo de la
+ * laja, tres formas provisorias.
+ */
 function buildOutcrops(): THREE.Group {
   const T = terrain();
   const group = new THREE.Group();
+  group.name = 'lajas';
   const list = T.outcrops ?? [];
   if (!list.length) return group;
   const mat = new THREE.MeshStandardMaterial({ color: 0xb8a080, roughness: 0.97, flatShading: true });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
   const col = new THREE.Color();
   const meshes: THREE.InstancedMesh[] = [];
-  for (let variant = 0; variant < 3; variant++) {
-    const mine = list.filter((o) => o.variant === variant);
-    const mesh = new THREE.InstancedMesh(craggyGeometry(1, 3 + variant * 4), mat, mine.length);
+  const tiles = new Map<string, typeof list>();
+  for (const o of list) {
+    const key = `${Math.floor(o.x / OUTCROP_TILE)},${Math.floor(o.z / OUTCROP_TILE)},${o.variant}`;
+    const t = tiles.get(key);
+    if (t) t.push(o);
+    else tiles.set(key, [o]);
+  }
+  const placeholder = [0, 1, 2].map((variant) => craggyGeometry(1, 3 + variant * 4));
+  for (const [key, mine] of tiles) {
+    const variant = Number(key.split(',')[2]);
+    const mesh = new THREE.InstancedMesh(placeholder[variant], mat, mine.length);
+    mesh.name = `lajas ${key}`;
     mine.forEach((o, i) => {
       // Que la misma laja no se repita igual: a veces dada vuelta, de
       // costado, inclinada, más alta o más larga.
@@ -469,8 +494,15 @@ function buildOutcrops(): THREE.Group {
     group.add(mesh);
     meshes.push(mesh);
   }
+  outcropMeshes = meshes;
   loadSlab(meshes);
   return group;
+}
+
+/** Las mallas de las lajas (para el interruptor de medición). */
+let outcropMeshes: THREE.InstancedMesh[] = [];
+export function setOutcropCulling(on: boolean): void {
+  for (const m of outcropMeshes) m.frustumCulled = on;
 }
 
 /** Laja de piedra (bilgehan.korkmaz, CC BY): geometría con radio ~1 por eje y

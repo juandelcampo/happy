@@ -3,6 +3,7 @@
 // baja por debajo del borde para tapar grietas entre niveles de detalle.
 
 import * as THREE from 'three';
+import { PERF_FLAGS } from '../debug/perfFlags.ts';
 import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
 import { terrain } from './terrain.ts';
 
@@ -14,11 +15,26 @@ const LODS = [
   { until: Infinity, step: 8 },
 ];
 
+/**
+ * Lejos (detalle 4 u 8: sin sombras), los bloques de cada cuadrado de
+ * SUPER×SUPER se dibujan juntos, en una sola malla con las mismas
+ * geometrías pegadas: se ve igual y son muchas menos llamadas a la GPU.
+ */
+const SUPER = 4;
+const MERGE_FROM_STEP = 4;
+
 interface Chunk {
   x0: number;
   z0: number;
   step: number;
   mesh: THREE.Mesh | null;
+  sup: Super;
+}
+
+interface Super {
+  chunks: Chunk[];
+  mesh: THREE.Mesh | null;
+  dirty: boolean;
 }
 
 export class TerrainMesh {
@@ -27,12 +43,50 @@ export class TerrainMesh {
   private material: THREE.MeshStandardMaterial;
   private queue: Chunk[] = [];
   private runoffDone = false;
+  private supers = new Map<string, Super>();
+  private merging = PERF_FLAGS.terrainMerge;
 
   constructor() {
     this.material = groundMaterial();
     const b = terrain().bounds;
     for (let z0 = Math.floor(b.zMin / CHUNK) * CHUNK; z0 < b.zMax; z0 += CHUNK)
-      for (let x0 = Math.floor(b.xMin / CHUNK) * CHUNK; x0 < b.xMax; x0 += CHUNK) this.chunks.push({ x0, z0, step: 0, mesh: null });
+      for (let x0 = Math.floor(b.xMin / CHUNK) * CHUNK; x0 < b.xMax; x0 += CHUNK) {
+        const key = `${Math.floor(x0 / (CHUNK * SUPER))},${Math.floor(z0 / (CHUNK * SUPER))}`;
+        let sup = this.supers.get(key);
+        if (!sup) this.supers.set(key, (sup = { chunks: [], mesh: null, dirty: true }));
+        const c: Chunk = { x0, z0, step: 0, mesh: null, sup };
+        sup.chunks.push(c);
+        this.chunks.push(c);
+      }
+  }
+
+  /**
+   * Junta (o separa) los bloques lejanos de cada cuadrado que cambió: si
+   * todos están armados y lejos, una malla sola; si no, cada uno la suya.
+   */
+  private regroup(): void {
+    if (this.merging !== PERF_FLAGS.terrainMerge) {
+      this.merging = PERF_FLAGS.terrainMerge;
+      for (const sup of this.supers.values()) sup.dirty = true;
+    }
+    for (const sup of this.supers.values()) {
+      if (!sup.dirty) continue;
+      sup.dirty = false;
+      const far = this.merging && sup.chunks.every((c) => c.mesh && c.step >= MERGE_FROM_STEP);
+      if (sup.mesh) {
+        sup.mesh.geometry.dispose();
+        this.group.remove(sup.mesh);
+        sup.mesh = null;
+      }
+      if (far) {
+        sup.mesh = new THREE.Mesh(mergeGeometries(sup.chunks.map((c) => c.mesh!.geometry)), this.material);
+        sup.mesh.matrixAutoUpdate = false;
+        sup.mesh.receiveShadow = false;
+        sup.mesh.castShadow = false;
+        this.group.add(sup.mesh);
+      }
+      for (const c of sup.chunks) if (c.mesh) c.mesh.visible = !far;
+    }
   }
 
   /** Decide el detalle de cada bloque según la cámara; arma unos pocos por cuadro. */
@@ -50,6 +104,7 @@ export class TerrainMesh {
     // Primero los más cercanos.
     this.queue.sort((a, b) => a.step - b.step);
     for (let i = 0; i < budget && this.queue.length; i++) this.build(this.queue.shift()!);
+    this.regroup();
   }
 
   /**
@@ -66,13 +121,16 @@ export class TerrainMesh {
       const pos = g.attributes.position, flow = g.attributes.flow as THREE.BufferAttribute;
       for (let i = 0; i < flow.count; i++) flow.setX(i, runoffMeanderAt(pos.getX(i), pos.getZ(i)));
       flow.needsUpdate = true;
+      c.sup.dirty = true;
     }
+    this.regroup();
   }
 
   /** Arma todo de una vez (al cargar). */
   buildAll(cx: number, cz: number): void {
     this.update(cx, cz, 0);
     while (this.queue.length) this.build(this.queue.shift()!);
+    this.regroup();
   }
 
   /** Los bloques que tocan el cuadrado de lado 2r alrededor de (x, z). */
@@ -83,6 +141,7 @@ export class TerrainMesh {
   /** Rearma ya los bloques de alrededor (el terreno cambió ahí). */
   rebuildNear(x: number, z: number, r: number): void {
     for (const c of this.near(x, z, r)) this.build(c);
+    this.regroup();
   }
 
   /**
@@ -102,11 +161,14 @@ export class TerrainMesh {
           geo.dispose();
           this.build(c);
         }
+        c.sup.dirty = true;
       }
+      this.regroup();
     };
   }
 
   private build(c: Chunk): void {
+    c.sup.dirty = true;
     const geo = this.geometry(c);
     const step = c.step;
     if (c.mesh) {
@@ -204,6 +266,38 @@ export class TerrainMesh {
     geo.computeBoundingSphere();
     return geo;
   }
+}
+
+/** Las geometrías de los bloques, pegadas en una (los mismos vértices y triángulos). */
+function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const names = Object.keys(geos[0].attributes);
+  let verts = 0, idxCount = 0;
+  for (const g of geos) {
+    verts += g.attributes.position.count;
+    idxCount += g.index!.count;
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of names) {
+    const size = geos[0].attributes[name].itemSize;
+    const arr = new Float32Array(verts * size);
+    let off = 0;
+    for (const g of geos) {
+      const a = (g.attributes[name] as THREE.BufferAttribute).array as Float32Array;
+      arr.set(a, off);
+      off += a.length;
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  }
+  const idx = verts > 65535 ? new Uint32Array(idxCount) : new Uint16Array(idxCount);
+  let base = 0, at = 0;
+  for (const g of geos) {
+    const src = g.index!.array;
+    for (let i = 0; i < src.length; i++) idx[at++] = src[i] + base;
+    base += g.attributes.position.count;
+  }
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
 }
 
 /**

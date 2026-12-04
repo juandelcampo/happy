@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import './style.css';
+import './render/darkLights.ts';
 import { Ascent } from './ascent.ts';
 import { ProtoAudio } from './audio/proto.ts';
 import { RockFeel } from './audio/rockFeel.ts';
@@ -22,6 +23,8 @@ import {
 } from './debug/devStart.ts';
 import { FreeCam } from './debug/freeCam.ts';
 import { DebugPanel } from './debug/panel.ts';
+import { Profiler } from './debug/profiler.ts';
+import { PERF_FLAGS } from './debug/perfFlags.ts';
 import { MixerPanel } from './debug/mixerPanel.ts';
 import * as mixer from './audio/mixer.ts';
 import { Input } from './input.ts';
@@ -63,7 +66,7 @@ import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
 import { craterSite, setCrater } from './world/crater.ts';
 import { Relics } from './world/relics.ts';
-import { buildWorld } from './world/scene.ts';
+import { buildWorld, setOutcropCulling } from './world/scene.ts';
 import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 
 const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
@@ -119,10 +122,11 @@ async function main(): Promise<void> {
   const world = buildWorld();
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
   const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
+  inscriptions.group.name = 'inscripciones';
   world.scene.add(inscriptions.group);
   inscriptions.addColliders(ph);
   // Las piedras de los que subieron antes, en la cima.
-  world.scene.add(new Relics().group);
+  world.scene.add(Object.assign(new Relics().group, { name: 'cima:piedras' }));
   // La piedra que cae del cielo (al empezar y en el final): fuego, humo,
   // polvo y el destello (la luz está siempre, apagada: agregarla después
   // recompilaría todos los materiales).
@@ -143,6 +147,12 @@ async function main(): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 1200);
   const post = new Post(renderer);
+  // Medición del rendimiento (desarrollo: tools/perf-bench.mjs la prende).
+  const profiler = new Profiler(renderer);
+  if (import.meta.env.DEV) {
+    post.profiler = profiler;
+    profiler.wrapShadows();
+  }
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -825,6 +835,8 @@ async function main(): Promise<void> {
     const dt = Math.min(renderAcc, 0.1);
     renderAcc = 0;
     fps = fps * 0.9 + (1 / dt) * 0.1;
+    profiler.beginFrame();
+    if (import.meta.env.DEV) setOutcropCulling(PERF_FLAGS.outcropCulling);
 
     // F2: panel de depuración (libera el puntero para poder usarlo).
     if (started && input.wasPressed('F2')) {
@@ -845,8 +857,10 @@ async function main(): Promise<void> {
     if (!paused) {
       time += sdt;
       if (started) {
+        profiler.cpu('update', true);
         const n = Math.ceil(sdt / 0.1 - 1e-9);
         for (let i = 0; i < n; i++) update(sdt / n, i === 0);
+        profiler.cpu('update', false);
       } else {
         updateDerived(s, ph);
         updateContact(s, ph, NO_INPUT, dt, []);
@@ -864,9 +878,12 @@ async function main(): Promise<void> {
     world.rock.quaternion.set(rq.x, rq.y, rq.z, rq.w);
     world.rock.updateMatrixWorld();
 
+    profiler.cpu('scene', true);
     // El pecho sigue a las respiraciones que se oyen.
     s.breathLift = audio ? audio.breathLift() : -1;
+    profiler.cpu('s:camera', true);
     placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip, hands.climbLean, hands.rise);
+    profiler.cpu('s:camera', false);
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
       camera.getWorldPosition(earPos);
@@ -875,9 +892,15 @@ async function main(): Promise<void> {
       audio.setSpace(earPos, earFwd, rp);
     }
     if (!paused) hands.idle = input.active() ? 0 : hands.idle + sdt;
+    profiler.cpu('s:hands', true);
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
+    profiler.cpu('s:hands', false);
+    profiler.cpu('s:shadowBody', true);
     shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow ? hands.group : null);
+    profiler.cpu('s:shadowBody', false);
+    profiler.cpu('s:inscriptions', true);
     inscriptions.update(camera);
+    profiler.cpu('s:inscriptions', false);
     // La cinemática del final: la cámara deja al jugador y sigue a la piedra.
     const finale = ascent.finale;
     // Los brazos se van cuando la cámara deja los ojos (la sombra queda arriba).
@@ -898,8 +921,12 @@ async function main(): Promise<void> {
       zoneMusic.update(sdt, s.pos.y, terrain().clouds?.top ?? null, world.inCloud, !!finale);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
+    profiler.cpu('s:world', true);
     world.update(camera, ascent.timeOfDay(), paused ? 0 : sdt);
+    profiler.cpu('s:world', false);
+    profiler.cpu('s:weatherFx', true);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
     weatherAudio?.update(weather());
     renderer.toneMappingExposure = world.exposure * settings.brightness;
@@ -930,6 +957,8 @@ async function main(): Promise<void> {
       spaceShown = inSpace;
       resize();
     }
+    profiler.cpu('scene', false);
+    profiler.cpu('render', true);
     if (titleShown) titleScene.render(renderer, now / 1000);
     else if (finale && inSpace) finale.render(post, renderer.domElement.width, renderer.domElement.height, paused ? 0 : sdt);
     else {
@@ -938,6 +967,8 @@ async function main(): Promise<void> {
       finale?.renderOverlay(renderer, renderer.domElement.width, renderer.domElement.height);
       framesDrawn++;
     }
+    profiler.cpu('render', false);
+    profiler.endFrame();
     // Terminó el final: al título.
     if (started && ascent.finished) backToTitle();
     debug.update();
@@ -989,6 +1020,69 @@ async function main(): Promise<void> {
       },
       ruins: () => T.ruins ?? [],
       inscriptions: () => inscriptions.spots(),
+      landings: () => T.landings.map((l) => ({ name: l.name, x: l.x, z: l.z })),
+      /** Rendimiento: prender la medición, leerla y empezar de nuevo. */
+      perf: {
+        on: (v = true) => (profiler.enabled = v),
+        reset: () => profiler.reset(),
+        stats: () => profiler.stats(),
+        flags: PERF_FLAGS,
+        /** Ocultar (o mostrar) lo que cuelga de la escena con ese nombre, para medir cuánto cuesta. */
+        hide: (name: string, hidden = true) => {
+          for (const o of world.scene.children) if (o.name === name) o.visible = !hidden;
+        },
+        names: () => world.scene.children.map((o) => o.name || o.type),
+        /** Todo con un material plano (para separar lo que cuesta la geometría de lo que cuesta pintar). */
+        flat: (on = true, name?: string) => {
+          const flat = (world.scene.userData.flat ??= new THREE.MeshBasicMaterial({ color: 0x808080 })) as THREE.Material;
+          if (!name) {
+            world.scene.overrideMaterial = on ? flat : null;
+            return;
+          }
+          for (const g of world.scene.children)
+            if (g.name === name)
+              g.traverse((o) => {
+                const m = o as THREE.Mesh;
+                if (!m.isMesh) return;
+                if (on && m.material !== flat) {
+                  m.userData.realMaterial = m.material;
+                  m.material = flat;
+                } else if (!on && m.userData.realMaterial) {
+                  m.material = m.userData.realMaterial;
+                  delete m.userData.realMaterial;
+                }
+              });
+        },
+        /** Qué se dibuja: por objeto visible, triángulos (× instancias), en el cuadro de la cámara. */
+        census: () => {
+          const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+          const rows: { name: string; type: string; tris: number; inst: number; inView: boolean; shadow: boolean; mat: string; dist: number }[] = [];
+          world.scene.traverseVisible((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh && !(o as THREE.Points).isPoints && !(o as THREE.Line).isLine) return;
+            const g = m.geometry as THREE.BufferGeometry;
+            const n = g.index ? g.index.count : g.getAttribute('position')?.count ?? 0;
+            const inst = (m as unknown as THREE.InstancedMesh).isInstancedMesh ? (m as unknown as THREE.InstancedMesh).count : 1;
+            if (!g.boundingSphere) g.computeBoundingSphere();
+            const sph = g.boundingSphere!.clone().applyMatrix4(m.matrixWorld);
+            const im = m as unknown as THREE.InstancedMesh;
+            if (im.isInstancedMesh && !im.boundingSphere) im.computeBoundingSphere();
+            const inView = !m.frustumCulled || frustum.intersectsSphere(im.isInstancedMesh ? im.boundingSphere!.clone().applyMatrix4(m.matrixWorld) : sph);
+            let path = o.name || o.type;
+            for (let p = o.parent; p && p !== world.scene; p = p.parent) path = (p.name || p.type) + '/' + path;
+            const mat = Array.isArray(m.material) ? 'multi' : (m.material as THREE.Material).type;
+            rows.push({ name: path, type: o.type, tris: (n / 3) * inst, inst, inView, shadow: m.castShadow, mat, dist: sph.center.distanceTo(camera.position) });
+          });
+          return rows;
+        },
+        gpu: () => (renderer.getContext().getExtension('WEBGL_debug_renderer_info') ? renderer.getContext().getParameter(renderer.getContext().getExtension('WEBGL_debug_renderer_info')!.UNMASKED_RENDERER_WEBGL) : '?'),
+      },
+      /** Apaga la cámara libre (vuelve a los ojos). */
+      freeCamOff: () => {
+        if (freeCam.on) toggleFreeCam();
+      },
+      /** El clima ya asentado para donde está el jugador (capturas comparables). */
+      settleWeather: () => updateWeather(s.pos.y, 600),
       height: (x: number, z: number) => heightAt(x, z),
       /** Un clic de esa mano (0 izquierda, 1 derecha), sin mouse tomado. */
       climbClick: (i: number) => {

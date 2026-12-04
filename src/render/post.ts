@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import type { CloudSea } from '../world/cloudSea.ts';
+import type { Profiler } from '../debug/profiler.ts';
 
 export const ROCK_LAYER = 1;
 
@@ -204,6 +205,8 @@ export class Post {
   // Sin propiedades de parámetro (`private renderer` en el constructor):
   // Node no las entiende, y las pruebas sin navegador llegan a este archivo.
   private renderer: THREE.WebGLRenderer;
+  /** Medición de desarrollo (debug/profiler.ts). */
+  profiler: Profiler | null = null;
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
@@ -264,8 +267,11 @@ export class Post {
   /** `clouds`: el mar de nubes que se suma sobre la escena (o ninguno). */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, clouds: CloudSea | null = null): void {
     const r = this.renderer;
+    const prof = this.profiler;
     r.setRenderTarget(this.main);
+    prof?.gpuBegin('scene');
     r.render(scene, camera);
+    prof?.gpuEnd();
 
     const useMask = this.desat > 0.005;
     if (useMask) {
@@ -277,8 +283,10 @@ export class Post {
       scene.background = null;
       camera.layers.set(ROCK_LAYER);
       r.setRenderTarget(this.rockOnly);
+      prof?.gpuBegin('rockMask');
       r.clear();
       r.render(scene, camera);
+      prof?.gpuEnd();
       camera.layers.mask = layers;
       scene.background = bg;
       r.shadowMap.autoUpdate = autoShadow;
@@ -311,6 +319,8 @@ export class Post {
       u.pixAng.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, this.main.height) / camera.zoom;
     }
     r.setRenderTarget(null);
+    prof?.gpuBegin('post');
     r.render(this.quadScene, this.quadCam);
+    prof?.gpuEnd();
   }
 }
