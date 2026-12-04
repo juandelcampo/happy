@@ -18,6 +18,8 @@ const CONTROLS = L(
   'hold W to push · left or right click turns it on its axis · the mouse steers · S lets go',
 );
 
+const QUIT = L('menú principal', 'main menu');
+
 export class Screens {
   readonly options: Options;
   private credits: CreditsPanel;
@@ -42,6 +44,10 @@ export class Screens {
   private startBtn: HTMLButtonElement;
   private hasSave = false;
   private confirmNew = false;
+  private quitBtn: HTMLButtonElement;
+  private confirmQuit = false;
+  /** "Menú principal" desde la pausa (lo pone main.ts). */
+  onQuit: (() => void) | null = null;
 
   constructor(root: HTMLElement) {
     const overlay = () => this.options.isOpen || this.credits.isOpen;
@@ -76,6 +82,9 @@ export class Screens {
     this.pauseMenu = new Menu(this.pause, 'main-menu', () => !!this.onResume && !overlay());
     this.pauseMenu.add(L('continuar', 'resume'), () => this.onResume?.());
     this.pauseMenu.add(L('opciones', 'options'), () => this.openOver(this.pause, (cb) => this.options.open(cb)));
+    // Salir al título pide un segundo clic: lo subido desde el último rellano se pierde.
+    this.quitBtn = this.pauseMenu.add(QUIT, () => this.quit());
+    this.quitBtn.addEventListener('blur', () => this.resetQuit());
     bind(el(el(this.pause, 'screen-foot', ''), '', ''), CONTROLS);
 
     this.options = new Options(root);
@@ -116,6 +125,22 @@ export class Screens {
     }
     this.confirmNew = true;
     bind(this.startBtn, L('¿seguro? se pierde lo subido', 'sure? your progress will be lost'));
+  }
+
+  private quit(): void {
+    if (!this.confirmQuit) {
+      this.confirmQuit = true;
+      bind(this.quitBtn, L('¿salir? se pierde lo subido desde el último rellano', 'quit? progress since the last landing will be lost'));
+      return;
+    }
+    this.resetQuit();
+    this.onQuit?.();
+  }
+
+  private resetQuit(): void {
+    if (!this.confirmQuit) return;
+    this.confirmQuit = false;
+    bind(this.quitBtn, QUIT);
   }
 
   /** Hay un rellano guardado: "continuar" primero, y "empezar" pasa a "nueva partida". */
@@ -206,8 +231,16 @@ export class Screens {
     requestAnimationFrame(() => (this.fade.style.opacity = '0'));
   }
 
+  /** A negro (por ejemplo, al salir de la partida al título). */
+  fadeOut(seconds: number): Promise<void> {
+    this.fade.style.transition = `opacity ${seconds}s ease`;
+    this.fade.style.opacity = '1';
+    return new Promise((r) => setTimeout(r, seconds * 1000 + 100));
+  }
+
   showPause(show: boolean, onResume?: () => void): void {
     const was = !this.pause.classList.contains('hidden');
+    if (!show) this.resetQuit();
     this.pause.classList.toggle('hidden', !show);
     this.onResume = show && onResume ? onResume : null;
     if (!show) {

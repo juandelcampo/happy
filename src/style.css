@@ -158,13 +158,13 @@ canvas {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
   transition: opacity 1s ease;
 }
 
 .main-menu .link {
   position: relative;
-  font-size: 15px;
+  font-size: clamp(17px, 1.35vw, 22px);
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.24em;
@@ -222,7 +222,7 @@ canvas {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0.1em;
   opacity: 0.4;
   pointer-events: none;
@@ -267,7 +267,7 @@ canvas {
 .main-menu .link .sub {
   display: block;
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 300;
   letter-spacing: 0.12em;
   text-transform: none;

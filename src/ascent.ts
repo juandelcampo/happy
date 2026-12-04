@@ -114,9 +114,11 @@ export class Ascent {
         this.stillT = 0;
       }
 
-      // La cima
+      // La cima: en cualquier parte de la explanada (no solo en el medio:
+      // llegando por un costado ya se llegó), quieta, y con el jugador ahí.
       const sm = T.summit;
-      if (sm && Math.hypot(r.x - sm.x, r.z - sm.z) < sm.r - 5 && s.rockSpeed < 0.6 && s.phase === 'contact') {
+      const near = s.phase === 'contact' || Math.hypot(s.pos.x - r.x, s.pos.z - r.z) < 3;
+      if (sm && Math.hypot(r.x - sm.x, r.z - sm.z) < sm.r - 2 && s.rockSpeed < 0.6 && near) {
         this.go('summit');
       }
       return;

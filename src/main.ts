@@ -271,8 +271,10 @@ async function main(): Promise<void> {
   const teleport = (i: number) => {
     const l = T.landings[i];
     placeAt(l.x, l.z);
-    // La hora acompaña: como si se hubiera llegado hasta ahí.
-    ascent.maxHeight = Math.max(ascent.maxHeight, heightAt(l.x, l.z) - heightAt(T.start.x, T.start.z));
+    // La hora acompaña: la de haber llegado hasta ahí subiendo (también si se
+    // salta hacia abajo: si no, quedaba la hora de más arriba).
+    ascent.maxHeight = heightAt(l.x, l.z) - heightAt(T.start.x, T.start.z);
+    ascent.drift = 0;
     ascent.lastLanding = i;
   };
   const toSummit = T.summit
@@ -508,6 +510,20 @@ async function main(): Promise<void> {
       introMusic.start();
     } else introMusic.restart();
     void runTitle();
+  };
+
+  /** Desde la pausa: a negro y al título. "Continuar" retoma el último rellano. */
+  let quitting = false;
+  screens.onQuit = async () => {
+    if (!started || quitting) return;
+    quitting = true;
+    started = false; // que un clic no retome el juego mientras se va a negro
+    screens.showPause(false);
+    await screens.fadeOut(1.2);
+    // Primero se reinicia todo (y el mundo se calla); recién ahí se despausa.
+    backToTitle();
+    setPaused(false);
+    quitting = false;
   };
 
   if (dev.menu) {
