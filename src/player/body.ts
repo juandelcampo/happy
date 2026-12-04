@@ -36,10 +36,15 @@ export function updateFatigue(s: PlayerState, dt: number): void {
         ? P.runFatigue * s.running
         : -1 / P.recoverRestSeconds;
   }
+  // Recién llegado al límite, recuperarse cuesta más que si se paró antes.
+  if (rate < 0) rate *= 1 - P.spentRecover * s.spent;
   s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
+  if (s.exhausted || s.fatigue >= 0.999) s.spent = 1;
+  else s.spent = Math.max(0, s.spent - dt / P.spentSeconds);
   if (!P.fatigueEnabled) {
     s.fatigue = 0;
     s.exhausted = false;
+    s.spent = 0;
   }
   if (s.exhausted && s.fatigue < P.exhaustedUntil) s.exhausted = false;
 

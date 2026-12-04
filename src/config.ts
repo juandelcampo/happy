@@ -60,6 +60,14 @@ export const P = {
   kneelDrop: 0.55, // m que bajan los ojos (y los hombros) de rodillas
   fatigueWeakness: 0.4, // cansado, a ratos la fuerza cae hasta esto (× la máxima, agotado)
   fatigueTremor: 1, // cuánto tiemblan brazos y vista con el cansancio (×)
+  // Llegar al límite (agotarse) deja secuelas un rato: se recupera más lento
+  // que si se hubiera parado antes, las manos tiemblan, agarran peor y se
+  // lastiman más.
+  spentSeconds: 150, // s hasta que se pasa el haber llegado al límite
+  spentRecover: 0.55, // recién agotado, recupera el cansancio esto más lento (×)
+  tiredGrip: 0.4, // muy cansado, la piedra se escapa con esto menos (× velocidad y tiempo de escape)
+  tiredWound: 2, // muy cansado, las manos se lastiman esto más (+× herida)
+  tiredSpots: 1, // puntitos negros en la vista, muy cansado (×; 0 = nunca)
   heartRest: 60, // latidos por minuto descansado
   heartMax: 170, // ... agotado
 

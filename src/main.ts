@@ -60,7 +60,7 @@ import {
   updateContact,
   updateDerived,
 } from './player/push.ts';
-import { type Intent, type SimEvent, createPlayerState, smoothstep } from './player/state.ts';
+import { type Intent, type SimEvent, createPlayerState, smoothstep, tiredness } from './player/state.ts';
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
@@ -623,6 +623,7 @@ async function main(): Promise<void> {
 
   let resetHold = 0;
   let faint = 0;
+  let spots = 0;
   let lens = 0;
   const rockFeel = new RockFeel();
   const rockLift = { h: 0, rise: 0 };
@@ -953,6 +954,10 @@ async function main(): Promise<void> {
     const fdt = paused ? 0 : sdt;
     faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
     post.faint = settings.visionFx ? faint : 0;
+    // Al límite, puntitos negros: suben despacio y tardan en irse.
+    const spotsWant = finale ? 0 : P.tiredSpots * smoothstep(0.35, 1, tiredness(s)) * (s.exhausted || s.collapsed ? 1 : 0.6);
+    spots += (spotsWant - spots) * (1 - Math.exp(-fdt * (spotsWant > spots ? 0.6 : 0.25)));
+    post.spots = settings.visionFx ? spots : 0;
     // Gotas sobre la vista: aparecen con la lluvia (más mirando hacia arriba)
     // y tardan en secarse cuando para.
     const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));

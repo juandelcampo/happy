@@ -8,7 +8,7 @@
 // llega con las manos destrozadas, se haya parado mucho o poco.
 
 import { P } from '../config.ts';
-import { type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
+import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from './state.ts';
 
 /** La marca que dejan las vueltas hechas: por debajo de esto ya no cierra. */
 export function turnScar(turns: number): number {
@@ -41,6 +41,8 @@ export function updateWear(s: PlayerState, events: SimEvent[], dt: number, spin 
   const dTurns = held ? (Math.abs(spin) * dt) / (2 * Math.PI) : 0;
   s.turns += dTurns;
   const base = turnScar(s.turns);
+  // Muy cansado, las manos no acompañan: cada cosa lastima más.
+  const frail = 1 + P.tiredWound * tiredness(s);
   for (let i = 0; i < 2; i++) {
     const g = s.grips[i];
     const force = clamp((i === 0 ? s.forceL : s.forceR) / fMax, 0, 1.5);
@@ -62,7 +64,7 @@ export function updateWear(s: PlayerState, events: SimEvent[], dt: number, spin 
 
     // Primero se ensucian; recién con la piel gastada empieza a lastimar, y
     // de a poco (la herida entra suave a medida que la tierra pasa el umbral).
-    hurt *= smoothstep(P.woundAfterDirt, Math.min(1, P.woundAfterDirt + 0.25), s.dirt[i]);
+    hurt *= frail * smoothstep(P.woundAfterDirt, Math.min(1, P.woundAfterDirt + 0.25), s.dirt[i]);
     // Lo que dejaron las vueltas no se va.
     s.scar[i] = Math.max(s.scar[i], base);
     if (hurt > 0) {

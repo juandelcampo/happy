@@ -31,6 +31,7 @@ uniform float black;
 uniform float useMask;
 uniform float faint;
 uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
+uniform float spots;  // 0..1: puntitos negros (antes de desmayarse)
 uniform float time;
 uniform float aspect;
 uniform float iris;   // radio del círculo (en altos de pantalla); afuera, negro
@@ -50,6 +51,33 @@ uniform float pixAng; // radianes por píxel (para elegir el nivel de la textura
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Puntitos negros, como antes de desmayarse: cada celda de una grilla puede
+// tener uno, que aparece y se va despacio (segundos, nunca un parpadeo) y
+// baja apenas, como lo que flota en el ojo. Más y más grandes con spots.
+float blackSpots(vec2 uv) {
+  float k = 0.0;
+  for (int L = 0; L < 2; L++) {
+    float cells = L == 0 ? 6.0 : 11.0;
+    vec2 g = vec2(uv.x * aspect, uv.y) * cells;
+    vec2 id = floor(g);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 c = id + vec2(float(i), float(j));
+      float h = hash(c + float(L) * 17.3);
+      if (h > spots * (L == 0 ? 0.3 : 0.22)) continue;
+      float period = 2.5 + 3.0 * hash(c + 5.1);
+      float ph = fract(time / period + hash(c + 9.7));
+      float life = sin(3.14159 * ph);
+      life *= life;
+      vec2 at = c + vec2(hash(c + 2.3), hash(c + 7.9)) * 0.8 + 0.1;
+      at.y -= ph * 0.35; // baja de a poco mientras dura
+      float r = (L == 0 ? 0.2 : 0.13) * (0.6 + 0.8 * spots) * (0.7 + 0.6 * hash(c + 3.3));
+      float d = length(g - at);
+      k = max(k, life * (1.0 - smoothstep(r * 0.1, r, d)));
+    }
+  }
+  return k;
+}
 
 // Gotas de lluvia sobre la vista: cada celda de una grilla puede tener una
 // gota que aparece, se desliza hacia abajo y se seca. Devuelve cuánto se
@@ -175,6 +203,7 @@ void main() {
   c = mix(c, vec3(lf) * 0.92, faint * 0.75);
   c *= 1.0 - smoothstep(0.1, 0.95, d) * faint * 0.92;
   c *= 1.0 - 0.3 * faint;
+  if (spots > 0.001) c *= 1.0 - 0.85 * blackSpots(vUv) * smoothstep(0.0, 0.25, spots);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -196,6 +225,8 @@ export class Post {
   faint = 0;
   /** 0..1: gotas de lluvia sobre la vista. */
   lens = 0;
+  /** 0..1: puntitos negros en la vista (muy cansado). */
+  spots = 0;
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -227,6 +258,7 @@ export class Post {
         useMask: { value: 0 },
         faint: { value: 0 },
         lens: { value: 0 },
+        spots: { value: 0 },
         time: { value: 0 },
         aspect: { value: 1 },
         cloudOn: { value: 0 },
@@ -301,6 +333,7 @@ export class Post {
     u.useMask.value = useMask ? 1 : 0;
     u.faint.value = this.faint;
     u.lens.value = this.lens;
+    u.spots.value = this.spots;
     u.time.value = performance.now() / 1000;
     u.aspect.value = r.domElement.width / Math.max(1, r.domElement.height);
     const cloudOn = !!clouds && camera.position.y > clouds.bottom - 1;

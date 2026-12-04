@@ -16,7 +16,7 @@ import { PHYSICS_DT, type Physics } from '../physics.ts';
 import { SURFACE_FOOTING, SURFACE_FRICTION, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt, terrain } from '../world/terrain.ts';
 import { ROCK_AXES } from '../world/rockShape.ts';
 import { weather } from '../world/weather.ts';
-import { type Grip, type Intent, type PlayerState, type EscapeCause, type SimEvent, clamp, lerp, smoothstep, wrapAngle } from './state.ts';
+import { type Grip, type Intent, type PlayerState, type EscapeCause, type SimEvent, clamp, lerp, smoothstep, tiredness, wrapAngle } from './state.ts';
 
 const G = 9.81;
 const DEG = Math.PI / 180;
@@ -139,7 +139,7 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
  * camino, mirándola.
  */
 export function canCatch(s: PlayerState, ph: Physics): boolean {
-  if (s.exhausted || s.tumble > 0 || s.lying > 0.3 || s.rockSpeed < 0.3 || s.rockSpeed > P.catchSpeed) return false;
+  if (s.exhausted || s.tumble > 0 || s.lying > 0.3 || s.rockSpeed < 0.3 || s.rockSpeed > P.catchSpeed * (1 - P.tiredGrip * tiredness(s))) return false;
   const t = ph.rock.translation();
   const v = ph.rock.linvel();
   const hv = Math.hypot(v.x, v.z);
@@ -328,14 +328,17 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   // O se le va de a poco: rueda cuesta abajo (para atrás o de costado) sin
   // que las manos la frenen ni la lleven adelante. Dejarse arrastrar no
   // sirve de nada: la suelta.
+  // Muy cansado, las manos agarran peor: se le escapa antes.
+  const grip = 1 - P.tiredGrip * tiredness(s);
+  const escapeSpeed = P.escapeSpeed * grip;
   const v = ph.rock.linvel();
   const down = groundSlope(t.x, t.z, 1.6);
   const vDown = v.x * down.downX + v.z * down.downZ;
-  const losing = !s.onLanding && !s.anchored && vDown > P.loseSpeed && s.rockSpeedAlong < 0.1;
+  const losing = !s.onLanding && !s.anchored && vDown > P.loseSpeed * (0.5 + 0.5 * grip) && s.rockSpeedAlong < 0.1;
   s.loseT = losing ? s.loseT + dt : Math.max(0, s.loseT - dt * 2);
-  const dragged = s.loseT > P.loseTime;
-  if (s.rockSpeedAlong < -P.escapeSpeed || tooFar || dragged) {
-    const cause = tooFar ? 'tooFar' : s.rockSpeedAlong < -P.escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
+  const dragged = s.loseT > P.loseTime * grip;
+  if (s.rockSpeedAlong < -escapeSpeed || tooFar || dragged) {
+    const cause = tooFar ? 'tooFar' : s.rockSpeedAlong < -escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
     escape(s, events, cause);
     return;
   }

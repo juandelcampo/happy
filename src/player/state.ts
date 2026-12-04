@@ -1,6 +1,8 @@
 // Estado del jugador. Todo invisible: nada de esto se muestra en pantalla
 // salvo en el panel de depuración.
 
+import { P } from '../config.ts';
+
 export type Phase = 'contact' | 'engaging' | 'slipping' | 'walking';
 
 export interface Intent {
@@ -123,6 +125,7 @@ export interface PlayerState {
   effort: number; // 0..1: qué tan duro se trabaja (fuerza contra algo trabado, o potencia)
   fatigue: number; // 0..1
   exhausted: boolean;
+  spent: number; // 0..1: llegó al límite hace poco (se recupera más lento, agarra peor)
   holdT: number; // segundos desde que se dejó de empujar en pendiente
   weak: number; // 0..1: flojera de este momento (cansado, la fuerza cae a ratos)
   collapsed: boolean; // cayó de rodillas (agotado, insistiendo)
@@ -199,6 +202,7 @@ export function createPlayerState(): PlayerState {
     effort: 0,
     fatigue: 0,
     exhausted: false,
+    spent: 0,
     holdT: 0,
     weak: 0,
     collapsed: false,
@@ -250,4 +254,14 @@ export function lerp(a: number, b: number, t: number): number {
 export function smoothstep(a: number, b: number, x: number): number {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * Qué tan al límite está (0..1): el cansancio muy alto, o haber llegado al
+ * límite hace poco. De esto salen el temblor, el mal agarre, las heridas de
+ * más y los puntitos en la vista.
+ */
+export function tiredness(s: PlayerState): number {
+  if (!P.fatigueEnabled) return 0;
+  return Math.max(smoothstep(0.7, 1, s.fatigue), s.spent * (0.35 + 0.65 * smoothstep(0.2, 0.7, s.fatigue)));
 }

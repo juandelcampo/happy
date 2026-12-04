@@ -147,6 +147,11 @@ export class DebugPanel {
     fat.add(perMin('runFatigue'), 'v', 0, 3, 0.05).name('subida corriendo /min');
     fat.add(P, 'fatigueWeakness', 0, 0.9, 0.01).name('flojeras: cae la fuerza ×');
     fat.add(P, 'fatigueTremor', 0, 3, 0.05).name('temblor ×');
+    fat.add(P, 'spentSeconds', 10, 600, 5).name('al límite: se pasa en (s)');
+    fat.add(P, 'spentRecover', 0, 0.9, 0.01).name('al límite: recupera más lento');
+    fat.add(P, 'tiredGrip', 0, 0.8, 0.01).name('al límite: agarre −');
+    fat.add(P, 'tiredWound', 0, 6, 0.1).name('al límite: heridas +×');
+    fat.add(P, 'tiredSpots', 0, 1, 0.05).name('al límite: puntitos negros');
     fat.add(P, 'heartRest', 30, 120, 1).name('latidos descansado');
     fat.add(P, 'heartMax', 80, 220, 1).name('latidos agotado');
 
@@ -253,7 +258,7 @@ export class DebugPanel {
       `codos       izq ${this.hooks.elbows()[0].toFixed(0)}°  der ${this.hooks.elbows()[1].toFixed(0)}°  (180° = estirado)\n` +
       `fuerza      ${bar(Math.min(1, s.strain))} ${(s.strain * 100).toFixed(0)}% de la máxima · ${(s.power / 1000).toFixed(1)} kW\n` +
       `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > P.aerobic ? ' · cansa' : ''}\n` +
-      (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm\n` : '') +
+      (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm${s.spent > 0.01 ? ` · al límite ${(s.spent * 100).toFixed(0)}%` : ''}\n` : '') +
       `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')} · vueltas ${s.turns.toFixed(0)}\n` +
       `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +

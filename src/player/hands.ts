@@ -8,7 +8,7 @@ import { P } from '../config.ts';
 import { heightAt } from '../world/terrain.ts';
 import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
 import { slopeFrame } from './climb.ts';
-import { type PlayerState, clamp, lerp, smoothstep } from './state.ts';
+import { type PlayerState, clamp, lerp, smoothstep, tiredness } from './state.ts';
 
 /** Normal del terreno en un punto (para apoyar la mano escalando). */
 function groundNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
@@ -347,7 +347,8 @@ export class Hands {
 
     const tension = s.pushing ? 1 : 0.3;
     // Temblor del cansancio: crece con él y se dispara en las flojeras.
-    const tiredShake = (smoothstep(0.25, 1, s.fatigue) * 0.5 + s.weak) * P.fatigueTremor;
+    // Llegado al límite, tiemblan más y por más tiempo.
+    const tiredShake = (smoothstep(0.25, 1, s.fatigue) * 0.5 + s.weak + 0.6 * tiredness(s)) * P.fatigueTremor;
 
     this.group.position.copy(cam.position);
     this.group.quaternion.copy(cam.quaternion);
