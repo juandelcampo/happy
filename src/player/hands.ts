@@ -94,7 +94,10 @@ export class Hands {
   private tmpD = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
   private qId = new THREE.Quaternion();
-  private lowered = 0; // 0 a la vista, 1 abajo fuera de cuadro
+  // Empieza abajo: al arrancar no aparecen en el aire, suben desde abajo a la piedra.
+  private lowered = 1; // 0 a la vista, 1 abajo fuera de cuadro
+  /** Cuánto cuelgan las manos sueltas: muñeca floja, dedos hacia abajo, palma hacia el cuerpo (0..1). */
+  private drop = 1;
   /**
    * Si la sombra de los brazos la hacen estos (apoyados en la piedra o en la
    * ladera, donde caen justo bajo las manos) o los del cuerpo invisible
@@ -254,6 +257,24 @@ export class Hands {
   }
 
   /** Lleva el objetivo de la mano `i` hacia la pose de mirarse la palma. */
+  /**
+   * Manos sueltas (al soltar la piedra, al arrancar): cuelgan como las de
+   * alguien cansado. La palma mira al cuerpo, los dedos apuntan abajo y
+   * flojos, el codo atrás. Sin esto quedaban derechas, palmas adelante,
+   * como quien levanta las manos.
+   */
+  private dropPose(t: HandTarget, side: number, q: THREE.Quaternion): void {
+    const a = smoothstep(0, 1, this.drop);
+    if (a <= 0.001) return;
+    t.facing.lerp(this.tmpN.set(-side, -0.1, 0.25).normalize().applyQuaternion(q), a).normalize();
+    t.fingers.lerp(this.tmpF.set(side * 0.1, -1, -0.2).normalize().applyQuaternion(q), a);
+    t.fingers.addScaledVector(t.facing, -t.fingers.dot(t.facing)).normalize();
+    t.pole.lerp(this.tmpN.set(side * 0.45, -1, 0.35).applyQuaternion(q), a).normalize();
+    t.curl = lerp(t.curl, 0.5, a);
+    t.contact *= 1 - a;
+    t.press *= 1 - a;
+  }
+
   private lookPose(t: HandTarget, i: number, side: number, q: THREE.Quaternion, time: number): void {
     const a = smoothstep(0, 1, this.lookAmt[i]);
     if (a <= 0.001) return;
@@ -343,7 +364,12 @@ export class Hands {
     const climbing = s.phase === 'walking' && s.tumble <= 0 && (s.climb[0].shown || s.climb[1].shown);
     const frame = slopeFrame(s.climbN, s.lookYaw);
     const targetLow = (contact || climbing) && !s.freeLook ? 0 : s.phase === 'slipping' ? 0.2 : 1;
-    this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? 2.5 : 4)));
+    // Al soltar caen como brazos cansados: rápido, y más pesadas cuanto más cansado.
+    const fall = lerp(4.5, 6.5, tiredness(s));
+    this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? fall : 4)));
+    // La muñeca se afloja primero (antes de que la mano baje) y se vuelve a armar al subir.
+    const wantDrop = (contact || climbing) && !s.freeLook ? 0 : s.phase === 'slipping' ? 0 : 1;
+    this.drop += (wantDrop - this.drop) * (1 - Math.exp(-dt * (wantDrop > this.drop ? 12 : 9)));
 
     const tension = s.pushing ? 1 : 0.3;
     // Temblor del cansancio: crece con él y se dispara en las flojeras.
@@ -363,6 +389,7 @@ export class Hands {
       x += h.side * this.open * 0.28; // abrirse de golpe
       y -= this.open * 0.05;
       y -= this.lowered * 0.5; // bajadas fuera de cuadro al caminar
+      x += h.side * this.drop * 0.04; // colgando, al costado del cuerpo
       // Escalando, la mano que no está en la ladera queda abajo, fuera de cuadro.
       if (climbing && !s.climb[i].shown) y -= 0.5;
       // Temblor: cansancio general y, en cada brazo, empujar con toda su fuerza.
@@ -442,7 +469,7 @@ export class Hands {
 
       h.root.position.copy(h.at);
       // Palmas apoyadas: dedos hacia arriba, un poco hacia afuera.
-      h.palm.rotation.set(-0.25 - tension * 0.1 + this.open * 0.6, 0, -h.side * (0.25 + this.open * 0.5));
+      h.palm.rotation.set(-0.25 - tension * 0.1 + this.open * 0.6 - this.drop * 2.6, h.side * this.drop * 1.2, -h.side * (0.25 + this.open * 0.5));
       // Dedos: abiertos al empujar, flojos al descansar.
       for (let i = 0; i < h.fingers.length; i++) {
         const f = h.fingers[i];
@@ -509,6 +536,7 @@ export class Hands {
         }
         t.curl = h.touching ? curl : Math.max(curl, 0.35);
         this.gripStyle(h, t, dt);
+        this.dropPose(t, h.side, q);
         this.lookPose(t, i, h.side, q, time);
       }
       // Codos: el cuerpo se mete o se aleja para que el brazo quede doblado
