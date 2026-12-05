@@ -207,14 +207,16 @@ export class TerrainMesh {
     const water = runoffReady();
     const rgb: [number, number, number] = [0, 0, 0];
     const e = Math.max(0.5, step * 0.5);
+    // La que se ve (la cueva no se cava en el dibujo).
+    const H = T.renderHeightAt ?? T.heightAt;
     for (let iz = 0; iz < rows; iz++) {
       const z = z0 + ((z1 - z0) * iz) / nz;
       for (let ix = 0; ix < cols; ix++) {
         const x = x0 + ((x1 - x0) * ix) / nx;
         const i = iz * cols + ix;
-        const y = T.heightAt(x, z);
-        const gx = (T.heightAt(x + e, z) - T.heightAt(x - e, z)) / (2 * e);
-        const gz = (T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e);
+        const y = H(x, z);
+        const gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
+        const gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
         const inv = 1 / Math.hypot(gx, 1, gz);
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
         nor[i * 3] = -gx * inv; nor[i * 3 + 1] = inv; nor[i * 3 + 2] = -gz * inv;
@@ -362,6 +364,29 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   const snowMap = tex('snow_02_diff.jpg', true);
   const snowNormal = tex('snow_02_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
+    // El hueco de la cueva: lo de la montaña que cae adentro no se dibuja.
+    const cv = terrain().cave;
+    sh.uniforms.caveO = { value: new THREE.Vector3(cv?.x ?? 0, cv?.y ?? 0, cv?.z ?? 0) };
+    sh.uniforms.caveTN = { value: new THREE.Vector4(cv?.tx ?? 1, cv?.tz ?? 0, cv?.nx ?? 0, cv?.nz ?? 1) };
+    sh.uniforms.caveDim = { value: new THREE.Vector3(cv && cv.len ? cv.halfW + 0.35 : 0, (cv?.height ?? 0) + 0.3, (cv?.len ?? 0) + 0.5) };
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <clipping_planes_fragment>',
+      `#include <clipping_planes_fragment>
+      if (caveDim.x > 0.0) {
+        vec2 d = vCaveW.xz - caveO.xz;
+        float cu = dot(d, caveTN.xy), cv = dot(d, caveTN.zw), cy = vCaveW.y - caveO.y;
+        if (cv > -0.6 && cv < caveDim.z && cy > 0.12) {
+          // Un poco más chico que el hueco de la gruta (caveView.ts), que en
+          // la boca es más angosto y bajo: el borde lo hace la montaña.
+          vec2 ab = cv < 0.4 ? vec2(1.6, 3.85)
+            : cv < 1.9 ? mix(vec2(1.65, 3.95), vec2(2.75, 4.28), (cv - 0.4) / 1.5)
+            : cv < 3.4 ? mix(vec2(2.75, 4.28), vec2(3.3, 4.46), (cv - 1.9) / 1.5)
+            : vec2(3.3, 4.46);
+          vec2 q = vec2(cu / ab.x, max(cy, 0.0) / ab.y);
+          if (dot(q, q) < 1.0) discard;
+        }
+      }`,
+    );
     sh.uniforms.snowMap = { value: snowMap };
     sh.uniforms.snowNormal = { value: snowNormal };
     sh.uniforms.wet = wet;
@@ -370,12 +395,12 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',

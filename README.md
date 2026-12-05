@@ -238,6 +238,11 @@ pesen menos; la geometría es la original.
   mosca (`fly.ogg`): ["fly near microphone"](https://freesound.org/people/mudflea2/sounds/703589/) de mudflea2;
   lobos (`wolf1.ogg`, `wolf2.ogg`, `wolf3.ogg`): recortes de
   ["Cooper Creek 20160313_014852 solitary wolf howl very clear"](https://freesound.org/people/betchkal/sounds/500646/) de betchkal.
+- Las cosas del camino (`public/models/props/`, `src/world/props.ts`): 41 modelos de
+  Sketchfab, todos con licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/);
+  título, autor y enlace de cada uno en `src/world/propCredits.gen.ts` (sacados de los
+  datos que trae cada GLB; `tools/props.mjs`). Modificados: geometría simplificada,
+  texturas reducidas y reencodadas en WebP, materiales especular-brillo convertidos.
 - Piedra: ["Realistic boulder"](https://sketchfab.com/3d-models/realistic-boulder-620936a382274ab5bc108e1a64e17adc)
   de Luke.G, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
   Escalada a ~1,6 m y con los ejes algo emparejados para que ruede (`tools/rock-model.mjs`).

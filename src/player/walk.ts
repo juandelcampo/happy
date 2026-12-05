@@ -18,6 +18,7 @@ import { groundSlope, heightAt, surfaceAt, terrain } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { BLOCKERS } from '../world/inscriptions.ts';
 import { FALLEN } from '../world/rockfall.ts';
+import { PROP_BLOCKERS } from '../world/propPlaces.ts';
 import { advanceSteps } from './body.ts';
 import { holding as climbHolding, releaseClimb, updateClimb } from './climb.ts';
 import { type Intent, type PlayerState, type SimEvent, clamp } from './state.ts';
@@ -313,6 +314,10 @@ function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, 
   }
   for (const b of BLOCKERS) [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r);
   for (const f of FALLEN) [nx, nz] = pushOut(nx, nz, f.x, f.z, f.r + 0.35);
+  for (const b of PROP_BLOCKERS) {
+    if (Math.abs(b.x - nx) > 4 || Math.abs(b.z - nz) > 4) continue;
+    [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r + 0.35);
+  }
   for (const o of terrain().obstacles) {
     if (Math.abs(o.x - nx) > 6 || Math.abs(o.z - nz) > 6) continue;
     if (o.kind === 'boulder' || o.kind === 'relic') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);

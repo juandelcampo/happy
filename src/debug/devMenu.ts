@@ -191,7 +191,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
 
     const foot = document.createElement('p');
     foot.className = 'foot';
-    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · la presentación también con <b>?intro</b> en la URL`;
+    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · <b>F8</b> coordenadas (<b>F9</b> las copia) · la presentación también con <b>?intro</b> en la URL`;
     box.appendChild(foot);
 
     const readTweaks = (): DevTweaks => ({

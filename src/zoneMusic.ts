@@ -1,5 +1,6 @@
 // La música de la subida: "Through Another Man's Eyes" de MC Cullah, una
-// vez, al salir de las nubes y ver la noche por primera vez. Mientras llueve
+// vez, al salir de las nubes y ver la noche por primera vez. Sale del equipo
+// que alguien dejó en el rellano de arriba (main.ts → ProtoAudio.placeMusic). Mientras llueve
 // no suena música: solo la lluvia.
 // Con el final (los créditos tienen su tema) se apaga lo que suene.
 
@@ -64,6 +65,11 @@ export class ZoneMusic {
   private belowTop = false;
   private nightDone = false;
   private ended = false;
+
+  /** El tema de la noche (para hacerlo salir del equipo: ProtoAudio.placeMusic). */
+  get nightElement(): HTMLAudioElement {
+    return this.night.el;
+  }
 
   /** Al reiniciar la subida: todo de nuevo. */
   reset(): void {

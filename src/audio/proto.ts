@@ -1006,6 +1006,72 @@ export class ProtoAudio {
     this.rockWet.gain.setTargetAtTime(clamp((d - 12) / 80, 0, 0.4), t, 0.1);
   }
 
+  private placed = new Map<HTMLAudioElement, PannerNode>();
+
+  /**
+   * Música que sale de un lugar del mundo (el equipo del rellano): parlante
+   * chico (sin graves ni agudos de más), con dirección y distancia, y una
+   * reverb que no se apaga con la distancia (de lejos llega más el rebote en
+   * la montaña que el equipo). Va directo a la salida: el volumen lo lleva el
+   * elemento (el de la música, no el de los efectos).
+   */
+  placeMusic(el: HTMLAudioElement, at: Vec3): void {
+    let pan = this.placed.get(el);
+    if (!pan) {
+      const src = this.ctx.createMediaElementSource(el);
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 140;
+      hp.Q.value = 0.8;
+      const box = this.ctx.createBiquadFilter();
+      box.type = 'peaking';
+      box.frequency.value = 1700;
+      box.Q.value = 0.9;
+      box.gain.value = 4;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 6500;
+      pan = this.ctx.createPanner();
+      pan.panningModel = 'HRTF';
+      pan.distanceModel = 'inverse';
+      pan.refDistance = 10;
+      pan.rolloffFactor = 0.45;
+      pan.maxDistance = 10000;
+      src.connect(hp).connect(box).connect(lp).connect(pan).connect(this.ctx.destination);
+      const wet = this.ctx.createGain();
+      wet.gain.value = 0.42;
+      const rev = this.ctx.createConvolver();
+      rev.buffer = this.makeHall(3.4);
+      lp.connect(wet).connect(rev).connect(this.ctx.destination);
+      this.placed.set(el, pan);
+    }
+    pan.positionX.value = at.x;
+    pan.positionY.value = at.y;
+    pan.positionZ.value = at.z;
+  }
+
+  /** Reverb larga y abierta: primeros rebotes en las paredes y una cola oscura. */
+  private makeHall(seconds: number): AudioBuffer {
+    const sr = this.ctx.sampleRate;
+    const len = Math.floor(sr * seconds);
+    const b = this.ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const tt = i / sr;
+        // Cada vez más oscura: el filtro se cierra con el tiempo.
+        lp += (0.5 * Math.exp(-tt / 1.2) + 0.04) * ((Math.random() * 2 - 1) - lp);
+        d[i] = lp * 0.5 * Math.exp(-tt / (seconds / 5)) * Math.min(1, tt / 0.03);
+      }
+      for (const [delay, g] of [[0.07, 0.45], [0.16, 0.3], [0.29, 0.22], [0.48, 0.14]] as const) {
+        const at = Math.floor((delay + (ch ? 0.017 : 0) + Math.random() * 0.015) * sr);
+        for (let k = 0; k < 300 && at + k < len; k++) d[at + k] += g * (Math.random() * 2 - 1) * Math.exp(-k / 90);
+      }
+    }
+    return b;
+  }
+
   /** Eco de montaña: algunos rebotes sueltos y una cola difusa y oscura. */
   private makeMountainEcho(): AudioBuffer {
     const sr = this.ctx.sampleRate;

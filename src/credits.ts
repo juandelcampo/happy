@@ -6,6 +6,14 @@
 
 import { L, type Text, bind } from './i18n.ts';
 import { element, onMix, trim } from './audio/mixer.ts';
+import { PROP_CREDITS, type PropKey } from './world/propCredits.gen.ts';
+import { PLACES } from './world/propPlaces.ts';
+
+/** Los autores de las cosas que están en el camino (más la cueva; los datos completos, con los enlaces: propCredits.gen.ts). */
+const USED = new Set<string>([...PLACES.map((p) => p.key), 'cave']);
+const PROP_AUTHORS = [...new Set((Object.keys(PROP_CREDITS) as PropKey[]).filter((k) => USED.has(k)).map((k) => PROP_CREDITS[k]).map((c) => c.author.replace(/ /g, '\u00a0')).filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+  .join(' · ');
 
 const SONG = `${import.meta.env.BASE_URL}audio/credits_song_Masteroftheuniverse_cullah.ogg`;
 /** Duración del tema (s): los créditos y el fundido se acomodan a esto. */
@@ -27,6 +35,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('el suelo', 'the ground'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la luna', 'the moon'), 'NASA · LRO · CGI Moon Kit', L('dominio público', 'public domain')],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
+  [L('lo que quedó en el camino', 'what was left along the way'), PROP_AUTHORS, 'Sketchfab · CC BY 4.0'],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
   [L('quejidos', 'groans'), 'DeqstersLab', 'Freesound · CC0'],
   [L('lluvia', 'rain'), 'vibe_crc', 'Freesound · CC0'],
@@ -40,10 +49,11 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 /** Las áreas: qué líneas (de LINES), con qué título, y cuándo (s desde que arranca el tema). */
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
-  { head: L('música', 'music'), from: 2, to: 6, at: 18, until: 24 },
-  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 14, at: 25, until: 32 },
-  { head: L('sonido', 'sound'), from: 14, to: 21, at: 33, until: 40 },
-  { head: null, from: 21, to: 22, at: 41, until: 46.5 },
+  { head: L('música', 'music'), from: 2, to: 6, at: 18, until: 23.8 },
+  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 14, at: 24.6, until: 30.6 },
+  { head: null, from: 14, to: 15, at: 31.3, until: 37.3 },
+  { head: L('sonido', 'sound'), from: 15, to: 22, at: 38, until: 44 },
+  { head: null, from: 22, to: 23, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {
@@ -67,6 +77,8 @@ export class Credits {
       LINES.slice(c.from, c.to).forEach(([role, name, note], i) => {
         const b = document.createElement('div');
         b.className = role ? 'credit' : 'credit title';
+        // Una lista larga de nombres (los objetos): más chica, en un párrafo.
+        if (typeof name === 'string' && name.length > 120) b.classList.add('many');
         b.style.setProperty('--i', String(i));
         if (role) b.appendChild(span('role', role));
         b.appendChild(span('name', name));

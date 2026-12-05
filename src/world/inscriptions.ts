@@ -264,6 +264,29 @@ export class Inscriptions {
   private stones: { pos: THREE.Vector3; quat: THREE.Quaternion; half: THREE.Vector3 }[] = [];
 
   /**
+   * Lo más alto de cada roca grabada, empezando por la de la partida (para
+   * apoyar algo encima: props.ts perch). Cuando cargó la forma de las rocas.
+   */
+  tops(): Promise<{ x: number; y: number; z: number }[]> {
+    return slabModel()
+      .then(() => new Promise<void>((r) => setTimeout(r, 0)))
+      .then(() => {
+        const rc = new THREE.Raycaster();
+        const out: { x: number; y: number; z: number }[] = [];
+        for (const f of this.faces) {
+          const m = f.mesh;
+          m.updateMatrixWorld(true);
+          const c = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+          rc.set(new THREE.Vector3(c.x, c.y + 20, c.z), new THREE.Vector3(0, -1, 0));
+          const hit = rc.intersectObject(m, false)[0];
+          if (hit) out.push({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+        }
+        return out;
+      });
+  }
+
+
+  /**
    * `scene`: para encontrar la roca del comienzo. `route`: puntos de la ruta
    * (para ubicar las piedras); sin ruta (la rampa) no hay inscripciones.
    */

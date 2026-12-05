@@ -49,6 +49,9 @@ import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
 import { Rockfall } from './world/rockfall.ts';
 import { RockfallView } from './world/rockfallView.ts';
+import { Props } from './world/props.ts';
+import { locate } from './world/propPlaces.ts';
+import { buildCave } from './world/caveView.ts';
 import { armLeash, createLeash, leashLocked, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
@@ -124,9 +127,14 @@ async function main(): Promise<void> {
   // Desprendimientos en el desierto (rockfall.ts), con su dibujo.
   const rockfall = new Rockfall();
   const rockfallView = new RockfallView();
+  // Las cosas del camino (propPlaces.ts).
+  const props = new Props();
+  props.addColliders(ph);
   const world = buildWorld();
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
   const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
+  // El camello va parado arriba de la piedra grabada más cercana.
+  void inscriptions.tops().then((tops) => props.perch('camelToy', tops));
   inscriptions.group.name = 'inscripciones';
   world.scene.add(inscriptions.group);
   inscriptions.addColliders(ph);
@@ -143,6 +151,8 @@ async function main(): Promise<void> {
   screens.bootProgress(0.4);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
+  // Planos de recorte por material (la boca de la cueva, caveView.ts).
+  renderer.localClippingEnabled = true;
   renderer.setPixelRatio(1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -176,6 +186,9 @@ async function main(): Promise<void> {
   const hands = new Hands();
   world.scene.add(hands.group);
   world.scene.add(rockfallView.group);
+  world.scene.add(props.group);
+  const cave = buildCave();
+  if (cave) world.scene.add(cave);
   // El cuerpo no se ve, pero proyecta sombra.
   const shadowBody = new ShadowBody();
   world.scene.add(shadowBody.group);
@@ -364,6 +377,25 @@ async function main(): Promise<void> {
     badge.textContent = parts.join(' · ');
     badge.style.display = parts.length ? '' : 'none';
   };
+  // Desarrollo: dónde estoy (F8), en los términos de propPlaces.ts; F9 lo copia.
+  const coords = document.createElement('div');
+  coords.style.cssText =
+    'position:absolute;bottom:12px;left:12px;z-index:15;font:13px ui-monospace,Menlo,Consolas,monospace;color:#e8e2d4;white-space:pre;' +
+    'background:rgba(0,0,0,.55);padding:6px 10px;border-radius:3px;pointer-events:none;display:none';
+  root.appendChild(coords);
+  const n1 = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1).replace('.', ',');
+  const coordsText = (): string => {
+    const p = camera.position;
+    const g = heightAt(p.x, p.z);
+    const L = locate(p.x, p.z);
+    const lines: string[] = [];
+    if (L) {
+      lines.push(`rellano ${L.landing + 1}  adelante ${n1(L.a)}  pared ${n1(L.c)}   (a ${L.dLanding.toFixed(0)} m)`);
+      lines.push(`ruta ${L.s.toFixed(0)} m  lado ${n1(L.off)}  (+ pared, − afuera)`);
+    }
+    lines.push(`x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  suelo ${g.toFixed(1)} m${freeCam.on ? `  (cámara a ${(p.y - g).toFixed(1)} m)` : ''}`);
+    return lines.join('\n');
+  };
   const setTimeScale = (v: number) => {
     timeScale = v;
     updateBadge();
@@ -462,6 +494,9 @@ async function main(): Promise<void> {
     void audio.resume();
     weatherAudio = new WeatherAudio();
     void weatherAudio.resume();
+    // La música de la noche sale del equipo del rellano.
+    const radio = props.list().find((p) => p.key === 'radio');
+    if (radio) audio.placeMusic(zoneMusic.nightElement, { x: radio.x, y: heightAt(radio.x, radio.z) + 0.3, z: radio.z });
     applyVolumes();
   };
   let pendingCredits = dev.credits;
@@ -885,6 +920,15 @@ async function main(): Promise<void> {
 
     // Solo en desarrollo por tecla (el público no tiene que encontrarlas).
     if (import.meta.env.DEV && started && input.wasPressed('F3')) toggleFreeCam();
+    if (import.meta.env.DEV && started && input.wasPressed('F8')) coords.style.display = coords.style.display === 'none' ? '' : 'none';
+    if (import.meta.env.DEV && started && coords.style.display !== 'none') {
+      coords.textContent = coordsText();
+      if (input.wasPressed('F9')) {
+        void navigator.clipboard?.writeText(coordsText().replace(/\s+\(\+ pared.*\)/, ''));
+        coords.style.outline = '1px solid #e8e2d4';
+        setTimeout(() => (coords.style.outline = ''), 400);
+      }
+    }
     if (import.meta.env.DEV && started && input.wasPressed('F4')) setTimeScale(SPEEDS[(SPEEDS.indexOf(timeScale) + 1) % SPEEDS.length]);
 
     // Tiempo del juego (con la velocidad de desarrollo); en pasos de hasta 0,1 s.
@@ -961,6 +1005,7 @@ async function main(): Promise<void> {
     profiler.cpu('s:world', false);
     profiler.cpu('s:weatherFx', true);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    props.update(camera.position, world.scene.fog?.color);
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, renderer.domElement.height, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
@@ -1053,6 +1098,8 @@ async function main(): Promise<void> {
       lookInfo: () => hands.lookInfo(),
       weather: () => weather(),
       rockfall: () => rockfall,
+      props: () => props.list(),
+      cave: () => terrain().cave,
       params: P,
       /** Cámara libre en (x, y, z) mirando a (tx, ty, tz). */
       look: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {

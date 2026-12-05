@@ -116,6 +116,10 @@ export interface TerrainDef {
   bareHeightAt?(x: number, z: number): number;
   /** Banco de nubes (zona 4): alturas de abajo y arriba. */
   clouds?: { bottom: number; top: number };
+  /** La cueva (mountain.ts CAVE): boca en el piso, t a lo largo, n hacia adentro; len 0 = no hay. */
+  cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
+  /** La altura que se dibuja, si no es la que se pisa (la cueva: la montaña se ve entera). */
+  renderHeightAt?(x: number, z: number): number;
   /** ¿Puede llegar el jugador ahí? (para devolver la piedra si no). */
   reachable(x: number, z: number): boolean;
 }

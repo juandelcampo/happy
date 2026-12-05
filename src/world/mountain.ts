@@ -28,6 +28,7 @@ import {
   valueNoise,
 } from './terrain.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
+import { groundPads } from './propPlaces.ts';
 
 // ---------------------------------------------------------------------------
 // Parámetros de la montaña
@@ -100,6 +101,22 @@ let HEND = 0;
 // 2. El cono
 
 const SUMMIT_R = 14; // radio de la explanada de la cima
+// La cueva: una gruta (el modelo, caveView.ts) metida en la pared de un
+// rellano. La montaña que se ve no se toca: el terreno que cae dentro del
+// hueco no se dibuja (terrainMesh.ts) y adentro se pisa el piso de la gruta
+// (mountainHeight). Afuera, solo se aplana la entrada.
+const CAVE_LANDING = 14;
+/** Medidas por dentro (m, con la escala del modelo): medio ancho, alto, largo desde la boca. */
+const CAVE_IN_HALF_W = 2.9;
+const CAVE_IN_H = 4.5;
+const CAVE_LEN = 16.5;
+/** Alto por fuera (techo de roca incluido) y cuánto asoma la boca de la pared. */
+const CAVE_OUT_H = 5.4;
+const CAVE_LIP = 0.6;
+/** Hasta dónde (m desde la boca del modelo) se aplana la entrada; lo de adelante del modelo no se dibuja (caveView.ts): el borde lo hace la montaña. */
+const CAVE_CUT = 2.4;
+/** Dónde quedó: la boca en el piso (x, y, z), adelante (t) y hacia adentro (n); `len` 0 = sin cueva. */
+export const CAVE = { landing: CAVE_LANDING, halfW: CAVE_IN_HALF_W, height: CAVE_IN_H, len: 0, lip: CAVE_LIP, cut: CAVE_CUT, x: 0, z: 0, y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
 function shape(u: number): number {
   return CONE_A * u * u + (1 - CONE_A) * u;
 }
@@ -462,7 +479,83 @@ export let GEN_MS = 0;
       }
     }
   }
+  carveCave();
+  flattenPads();
   if (typeof performance !== 'undefined') GEN_MS = performance.now() - t0;
+}
+
+/**
+ * La boca de la cueva: hacia la pared desde el rellano, donde la ladera ya
+ * tapa el techo de la gruta; un poco más afuera, para que asome el labio.
+ * Adelante se aplana la entrada (de eso sí queda marca en la montaña).
+ */
+function carveCave(): void {
+  const L = LANDINGS[CAVE_LANDING];
+  if (!L) return;
+  const tx = -Math.sin(L.yaw), tz = -Math.cos(L.yaw);
+  let nx = -L.x, nz = -L.z;
+  const along = nx * tx + nz * tz;
+  nx -= tx * along;
+  nz -= tz * along;
+  const nl = Math.hypot(nx, nz) || 1;
+  nx /= nl;
+  nz /= nl;
+  let c = 6;
+  while (c < 30 && sample(HMAP, L.x + nx * c, L.z + nz * c) - L.h < CAVE_OUT_H) c += 0.25;
+  c -= CAVE_LIP;
+  const mx = L.x + nx * c, mz = L.z + nz * c;
+  Object.assign(CAVE, { x: mx, z: mz, y: L.h, tx, tz, nx, nz, len: CAVE_LEN });
+  for (let iz = Math.floor((mz - 12 + EXT) / CELL); iz <= Math.ceil((mz + 12 + EXT) / CELL); iz++)
+    for (let ix = Math.floor((mx - 12 + EXT) / CELL); ix <= Math.ceil((mx + 12 + EXT) / CELL); ix++) {
+      const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
+      const u = (x - mx) * tx + (z - mz) * tz, v = (x - mx) * nx + (z - mz) * nz;
+      // La entrada: de la boca hacia afuera, del ancho de la gruta.
+      // (hasta un poco adentro: con celdas de 2 m, la pared se levantaría delante de la boca)
+      if (v > CAVE_CUT || v < -8) continue;
+      const k = (1 - smoothstep(CAVE_IN_HALF_W, CAVE_IN_HALF_W + 2.5, Math.abs(u))) * (1 - smoothstep(-6, -8, v));
+      const i = iz * STRIDE + ix;
+      if (k > 0 && HMAP[i] > L.h) HMAP[i] += (L.h - HMAP[i]) * k;
+      if (k > 0.5) {
+        KIND[i] = 2;
+        MASK[i] = 255;
+      }
+    }
+}
+
+/**
+ * Debajo de las cosas grandes (la casa, el auto) el piso se aplana a su
+ * altura media, con un borde suave: no quedan enterradas de un lado ni
+ * flotando del otro.
+ */
+function flattenPads(): void {
+  for (const p of groundPads()) {
+    const R = p.r + 4;
+    let sum = 0, n = 0;
+    for (let a = 0; a < 12; a++)
+      for (const f of [0, 0.5, 1]) {
+        sum += sample(HMAP, p.x + Math.cos(a * 0.5236) * p.r * f, p.z + Math.sin(a * 0.5236) * p.r * f);
+        n++;
+      }
+    const h = sum / n;
+    for (let iz = Math.floor((p.z - R + EXT) / CELL); iz <= Math.ceil((p.z + R + EXT) / CELL); iz++)
+      for (let ix = Math.floor((p.x - R + EXT) / CELL); ix <= Math.ceil((p.x + R + EXT) / CELL); ix++) {
+        const d = Math.hypot(-EXT + ix * CELL - p.x, -EXT + iz * CELL - p.z);
+        const k = 1 - smoothstep(p.r, R, d);
+        if (k <= 0) continue;
+        const i = iz * STRIDE + ix;
+        HMAP[i] += (h - HMAP[i]) * k;
+      }
+  }
+}
+
+/** El piso de la gruta si (x, z) está adentro; si no, null. */
+export function caveFloorAt(x: number, z: number): number | null {
+  if (!CAVE.len) return null;
+  const u = (x - CAVE.x) * CAVE.tx + (z - CAVE.z) * CAVE.tz, v = (x - CAVE.x) * CAVE.nx + (z - CAVE.z) * CAVE.nz;
+  // La boca es más angosta que adentro.
+  const hw = Math.min(CAVE.halfW, 1.7 + Math.max(0, v) * 0.6);
+  if (v < -0.3 || v > CAVE.len || Math.abs(u) > hw) return null;
+  return CAVE.y;
 }
 
 function sample(arr: ArrayLike<number>, x: number, z: number): number {
@@ -559,8 +652,14 @@ function ledgeBump(x: number, z: number): number {
   return 0;
 }
 
-function mountainHeight(x: number, z: number): number {
+/** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
+function mountainRenderHeight(x: number, z: number): number {
   return sample(HMAP, x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z);
+}
+
+/** La montaña como se pisa: adentro de la cueva, su piso. */
+function mountainHeight(x: number, z: number): number {
+  return caveFloorAt(x, z) ?? mountainRenderHeight(x, z);
 }
 
 /** Ladera de pedregal suelto fuera de la ruta: frena a la piedra que cae (1/s). */
@@ -739,6 +838,7 @@ function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble
       const big = hash2(cx * 3 + 11, cz * 5 + 17) < 0.007;
       const t = hash2(cx + 59, cz + 61);
       const r = big ? 0.1 + t * 0.04 : 0.03 + t * t * 0.055;
+      if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
       out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.3 });
     }
   }
@@ -1078,6 +1178,7 @@ function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[
       if (roll > 0.6 * (1 - m / 90)) continue;
       const t = hash2(cx + 59, cz + 613);
       const r = 0.04 + t * t * 0.16;
+      if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
       out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.15 });
     }
   }
@@ -1091,6 +1192,7 @@ export function mountainTerrain(): TerrainDef {
     name: 'montaña',
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
     heightAt: mountainHeight,
+    renderHeightAt: mountainRenderHeight,
     surfaceAt: mountainSurface,
     screeAt: mountainScree,
     colorAt: mountainColor,
@@ -1106,6 +1208,7 @@ export function mountainTerrain(): TerrainDef {
     progressAt: (h) => Math.min(1, Math.max(0, h / HEND)),
     fixedTime: null,
     summit: { x: 0, z: 0, y: HEND, r: SUMMIT_R },
+    cave: CAVE,
     clouds: { bottom: ZONE_TOPS[2], top: ZONE_TOPS[3] },
     // El sol sale mientras se empuja el primer tramo: a los ¾ ya está afuera
     // (0.05 en sky.ts), antes de que el rellano lo tape y la ruta dé la

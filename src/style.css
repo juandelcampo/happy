@@ -771,6 +771,12 @@ canvas {
   letter-spacing: 0.03em;
 }
 
+.credit.many .name {
+  font-size: 14px;
+  line-height: 1.75;
+  opacity: 0.85;
+}
+
 .credit .note {
   font-size: 11px;
   letter-spacing: 0.04em;
