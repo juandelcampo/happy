@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { createPhysics } from '../src/physics.ts';
 import { segmentStarts } from '../src/world/course.ts';
+import { groundSlope } from '../src/world/terrain.ts';
 import { DT, type Sim, frame, idle, run, simAtRock, simWalking, useTerrain } from './harness.ts';
 
 await useTerrain('ramp');
@@ -74,6 +75,31 @@ describe('soltar W en pendiente', () => {
       assert.ok(anchored / n >= c.minAnchored, `ancló ${anchored}/${n}`);
     });
   }
+});
+
+describe('dejarse arrastrar', () => {
+  // Algo la lleva cuesta abajo 2 s (más de lo que las manos frenan) sin
+  // empujar: se le va de a poco. Al soltar W, en cambio, se acomoda para
+  // atrás frenando y no cuenta (arriba: "soltar W en pendiente").
+  test('si la piedra baja sin que la frene, se le va', () => {
+    const ph = createPhysics();
+    let dragged = 0;
+    for (const x of [-1.5, 0, 1.5]) {
+      const sim = simAtRock(x, SEG(1) + 12, { ph });
+      run(sim, 6, (m) => {
+        if (m.s.phase === 'slipping') return null;
+        const shove = m.t > 1 && m.t < 3;
+        if (shove) {
+          const r = m.ph.rock.translation(), g = groundSlope(r.x, r.z, 1.6), k = m.ph.rock.mass() * 6;
+          m.ph.rock.resetForces(true);
+          m.ph.rock.addForce({ x: g.downX * k, y: 0, z: g.downZ * k }, true);
+        } else m.ph.rock.resetForces(true);
+        return idle();
+      });
+      if (sim.s.lastEscape === 'dragged') dragged++;
+    }
+    assert.equal(dragged, 3, `se le fue ${dragged}/3`);
+  });
 });
 
 describe('atajar la piedra que baja', () => {

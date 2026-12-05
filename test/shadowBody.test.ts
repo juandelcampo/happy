@@ -198,6 +198,7 @@ test('empujando, el brazo del cuerpo llega a la muñeca visible y la mano de la 
   arms.add(skin);
   for (const [side, x] of [['l', -1], ['r', 1]] as const) {
     bone(`upperarm_${side}_012`, x * 0.19, 1.25, -0.35);
+    bone(`lowerarm_${side}_023`, x * 0.21, 1.15, -0.6);
     bone(`hand_${side}_034`, x * 0.22, 1.2, -0.85);
     bone(`middle_01_${side}_056`, x * 0.22, 1.25, -0.95);
   }

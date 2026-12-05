@@ -130,6 +130,7 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.engageT = 0;
   s.holdT = 0;
   s.loseT = 0;
+  s.loseV = 0;
   s.freeLook = false;
   events.push({ type: 'engage' });
 }
@@ -335,7 +336,13 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const down = groundSlope(t.x, t.z, 1.6);
   const vDown = v.x * down.downX + v.z * down.downZ;
   const losing = !s.onLanding && !s.anchored && vDown > P.loseSpeed * (0.5 + 0.5 * grip) && s.rockSpeedAlong < 0.1;
-  s.loseT = losing ? s.loseT + dt : Math.max(0, s.loseT - dt * 2);
+  // Si viene perdiendo velocidad, las manos la están frenando (al soltar W
+  // se acomoda para atrás un momento y se para): eso no es dejarse arrastrar.
+  const braking = vDown < s.loseV - 0.4 * dt;
+  s.loseV = vDown;
+  if (losing) {
+    if (!braking) s.loseT += dt;
+  } else s.loseT = Math.max(0, s.loseT - dt * 2);
   const dragged = s.loseT > P.loseTime * grip;
   if (s.rockSpeedAlong < -escapeSpeed || tooFar || dragged) {
     const cause = tooFar ? 'tooFar' : s.rockSpeedAlong < -escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
@@ -402,6 +409,7 @@ function escape(s: PlayerState, events: SimEvent[], cause: EscapeCause): void {
   letGo(s);
   s.slipT = 0;
   s.loseT = 0;
+  s.loseV = 0;
   s.shake = 1;
   s.holdT = 0;
   s.freeLook = false;

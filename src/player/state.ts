@@ -143,6 +143,7 @@ export interface PlayerState {
   engageT: number;
   slipT: number;
   loseT: number; // s que la piedra lo viene arrastrando cuesta abajo
+  loseV: number; // m/s cuesta abajo de la piedra en el cuadro anterior (si baja, la están frenando)
   shake: number;
   stepPhase: number;
   stillTime: number;
@@ -221,6 +222,7 @@ export function createPlayerState(): PlayerState {
     engageT: 0,
     slipT: 0,
     loseT: 0,
+    loseV: 0,
     shake: 0,
     stepPhase: 0,
     stillTime: 0,
