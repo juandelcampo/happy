@@ -81,9 +81,11 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const sv = Math.hypot(s.slide.x, s.slide.z);
   if (sv > 0.05) {
     const [nx, nz] = collide(s, ph, s.pos.x + s.slide.x * dt, s.pos.z + s.slide.z * dt);
+    const y0 = s.pos.y;
     s.pos.x = nx;
     s.pos.z = nz;
     s.pos.y = heightAt(nx, nz);
+    if (overEdge(s, y0, s.slide.x, s.slide.z, events)) return;
     s.running = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
     const grabbing = s.climb.some((h) => h.shown && h.move < 1);
@@ -172,11 +174,32 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   [nx, nz] = collide(s, ph, nx, nz);
 
   const moved = Math.hypot(nx - s.pos.x, nz - s.pos.z);
+  const vx = (nx - s.pos.x) / dt, vz = (nz - s.pos.z) / dt, y0 = s.pos.y;
   s.pos.x = nx;
   s.pos.z = nz;
   s.pos.y = heightAt(nx, nz);
+  if (overEdge(s, y0, vx, vz, events)) return;
   s.surface = surfaceAt(nx, nz);
   advanceSteps(s, moved, events);
+}
+
+/** Un paso más bajo que esto (m) es el borde de un barranco: se cae. */
+const EDGE_DROP = 1.5;
+
+/**
+ * Si el paso lo dejó sobre el vacío (el suelo, de golpe, mucho más abajo:
+ * el borde del puente, de una cornisa), cae: sigue con la velocidad que
+ * traía, la gravedad lo baja y al llegar abajo rueda (tumble).
+ */
+function overEdge(s: PlayerState, y0: number, vx: number, vz: number, events: SimEvent[]): boolean {
+  const drop = y0 - s.pos.y;
+  if (drop < EDGE_DROP) return false;
+  startTumble(s, events);
+  s.hop = drop;
+  s.hopV = 0.3;
+  s.slide.x = vx;
+  s.slide.z = vz;
+  return true;
 }
 
 const _q = new THREE.Quaternion();
@@ -275,7 +298,8 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
       events.push({ type: 'hit', strength });
     }
     s.hop = 0;
-    s.hopV = s.hopV < -1.5 ? -s.hopV * 0.25 : 0;
+    // De muy alto no rebota como una pelota: el golpe se lo come.
+    s.hopV = s.hopV < -1.5 ? Math.min(-s.hopV * 0.25, 2.4) : 0;
   }
 
   let nx = s.pos.x + s.slide.x * dt;
@@ -289,9 +313,12 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
     s.shake = 1;
     events.push({ type: 'hit', strength: 1 });
   }
+  // Rodando por el borde de un barranco: el suelo se va y el cuerpo sigue en el aire.
+  const y1 = heightAt(cx, cz);
+  if (s.pos.y - y1 > EDGE_DROP) s.hop += s.pos.y - y1;
   s.pos.x = cx;
   s.pos.z = cz;
-  s.pos.y = heightAt(cx, cz);
+  s.pos.y = y1;
   // Frenó en algo más plano y está en el suelo: queda tirado. La vista
   // queda donde estaba y de ahí se acomoda (settle).
   // Trabado contra algo (casi quieto un rato aunque sea empinado): también.
