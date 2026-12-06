@@ -84,7 +84,7 @@ export const P = {
   spentRecover: 0.55, // recién agotado, recupera el cansancio esto más lento (×)
   tiredGrip: 0.4, // muy cansado, la piedra se escapa con esto menos (× velocidad y tiempo de escape)
   tiredWound: 2, // muy cansado, las manos se lastiman esto más (+× herida)
-  tiredSpots: 1, // puntitos negros en la vista, muy cansado (×; 0 = nunca)
+  tiredBlur: 1, // la mirada se desenfoca, muy cansado (×; 0 = nunca)
   heartRest: 60, // latidos por minuto descansado
   heartMax: 170, // ... agotado
 
@@ -111,8 +111,8 @@ export const P = {
   // Clima (world/weather.ts): la lluvia moja el suelo.
   weatherForce: -1, // panel: forzar lluvia 0..1 (-1 = según la zona)
   // El aire (render/haze.ts): niebla exponencial y por altura.
-  hazeK: 2.2, // cuánto aire: a fog.far queda cerrado 1 − e^(−k) (3: 95 %)
-  hazeLow: 0.012, // 1/m: la capa baja de polvo, al pie de la montaña
+  hazeK: 3.0, // cuánto aire: a fog.far queda cerrado 1 − e^(−k) (3: 95 %)
+  hazeLow: 0.016, // 1/m: la capa baja de polvo, al pie de la montaña
   hazeLowH: 22, // m: cada cuánto se afina por e al subir
   hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
   hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
@@ -123,6 +123,7 @@ export const P = {
   sunGlare: 2.4, // cuánto encandila el sol a la vista (el resplandor)
   glareDim: 0.6, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
   skyWhite: 0.6, // cuánto tira a blanco grisáceo el cielo velado (de día)
+  skyClouds: 0, // las vetas de nubes del cielo (0: sin nubes; el mar de nubes de la mitad sigue)
   skyVeil: 0.95, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo

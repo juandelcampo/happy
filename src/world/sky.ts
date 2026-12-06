@@ -410,7 +410,7 @@ export class Sky {
     u.sunDisc.value = 1.6 * Math.max(0, Math.min(1, (elev + 3) / 5)) * (t < 0.85 ? 1 : 0);
     lerpHex(a.cloudDark, b.cloudDark, k, u.cloudDark.value);
     lerpHex(a.cloudLit, b.cloudLit, k, u.cloudLit.value);
-    u.clouds.value = L(a.clouds, b.clouds);
+    u.clouds.value = L(a.clouds, b.clouds) * P.skyClouds;
     u.time.value = performance.now() / 1000;
 
     lerpHex(a.sun, b.sun, k, sun.color);

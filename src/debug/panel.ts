@@ -152,7 +152,7 @@ export class DebugPanel {
     fat.add(P, 'spentRecover', 0, 0.9, 0.01).name('al límite: recupera más lento');
     fat.add(P, 'tiredGrip', 0, 0.8, 0.01).name('al límite: agarre −');
     fat.add(P, 'tiredWound', 0, 6, 0.1).name('al límite: heridas +×');
-    fat.add(P, 'tiredSpots', 0, 1, 0.05).name('al límite: puntitos negros');
+    fat.add(P, 'tiredBlur', 0, 1, 0.05).name('al límite: mirada desenfocada');
     fat.add(P, 'heartRest', 30, 120, 1).name('latidos descansado');
     fat.add(P, 'heartMax', 80, 220, 1).name('latidos agotado');
 
@@ -164,6 +164,7 @@ export class DebugPanel {
     wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
+    wx.add(P, 'skyClouds', 0, 1, 0.01).name('nubes del cielo');
     wx.add(P, 'skyWhite', 0, 1, 0.01).name('aire: cielo blanco grisáceo');
     wx.add(P, 'sandDiffuse', 0, 1, 0.01).name('aire: luz difusa abajo');
     wx.add(P, 'airNight', 0, 1, 0.01).name('aire: bruma de noche (abajo)');

@@ -260,7 +260,11 @@ async function main(): Promise<void> {
     // (De ese lado se llega a la piedra caminando, sin los bordes empinados
     // de la meseta: 75° del eje, a 34 m.)
     const th = Math.atan2(u.z, u.x) - (75 * Math.PI) / 180;
-    const spawn = rest.clone().add(new THREE.Vector3(Math.cos(th) * 34, 0, Math.sin(th) * 34));
+    // En la montaña, un lugar elegido: en la arena, sin piedras abajo (en el
+    // de antes podía quedar parado sobre un bloque y arrancar rodando).
+    const spawn = T.name === 'montaña'
+      ? new THREE.Vector3(22.2, 0, 524.7)
+      : rest.clone().add(new THREE.Vector3(Math.cos(th) * 34, 0, Math.sin(th) * 34));
     s.phase = 'walking';
     s.pos = { x: spawn.x, y: heightAt(spawn.x, spawn.z), z: spawn.z };
     // Mirando entre la piedra y la montaña (de ahí va a venir).
@@ -1109,10 +1113,10 @@ async function main(): Promise<void> {
     const fdt = paused ? 0 : sdt;
     faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
     post.faint = settings.visionFx ? faint : 0;
-    // Al límite, puntitos negros: suben despacio y tardan en irse.
-    const spotsWant = finale ? 0 : P.tiredSpots * smoothstep(0.35, 1, tiredness(s)) * (s.exhausted || s.collapsed ? 1 : 0.6);
+    // Al límite, la mirada se desenfoca: sube despacio y tarda en irse.
+    const spotsWant = finale ? 0 : P.tiredBlur * smoothstep(0.35, 1, tiredness(s)) * (s.exhausted || s.collapsed ? 1 : 0.6);
     spots += (spotsWant - spots) * (1 - Math.exp(-fdt * (spotsWant > spots ? 0.6 : 0.25)));
-    post.spots = settings.visionFx ? spots : 0;
+    post.unfocus = settings.visionFx ? spots : 0;
     // Gotas sobre la vista: aparecen con la lluvia (más mirando hacia arriba)
     // y tardan en secarse cuando para.
     const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));

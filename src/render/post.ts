@@ -33,7 +33,7 @@ uniform float faint;
 uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
 uniform float heat;   // 0..1: el aire tiembla sobre la piedra caliente (lejos)
 uniform vec2 nearFar; // de la cámara, para pasar la profundidad a metros
-uniform float spots;  // 0..1: puntitos negros (antes de desmayarse)
+uniform float unfocus; // 0..1: la mirada se desenfoca (al límite del cansancio)
 uniform float time;
 uniform float aspect;
 uniform float iris;   // radio del círculo (en altos de pantalla); afuera, negro
@@ -72,32 +72,6 @@ varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
-// Puntitos negros, como antes de desmayarse: cada celda de una grilla puede
-// tener uno, que aparece y se va despacio (segundos, nunca un parpadeo) y
-// baja apenas, como lo que flota en el ojo. Más y más grandes con spots.
-float blackSpots(vec2 uv) {
-  float k = 0.0;
-  for (int L = 0; L < 2; L++) {
-    float cells = L == 0 ? 6.0 : 11.0;
-    vec2 g = vec2(uv.x * aspect, uv.y) * cells;
-    vec2 id = floor(g);
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 c = id + vec2(float(i), float(j));
-      float h = hash(c + float(L) * 17.3);
-      if (h > spots * (L == 0 ? 0.3 : 0.22)) continue;
-      float period = 2.5 + 3.0 * hash(c + 5.1);
-      float ph = fract(time / period + hash(c + 9.7));
-      float life = sin(3.14159 * ph);
-      life *= life;
-      vec2 at = c + vec2(hash(c + 2.3), hash(c + 7.9)) * 0.8 + 0.1;
-      at.y -= ph * 0.35; // baja de a poco mientras dura
-      float r = (L == 0 ? 0.2 : 0.13) * (0.6 + 0.8 * spots) * (0.7 + 0.6 * hash(c + 3.3));
-      float d = length(g - at);
-      k = max(k, life * (1.0 - smoothstep(r * 0.1, r, d)));
-    }
-  }
-  return k;
-}
 
 // Gotas de lluvia sobre la vista: cada celda de una grilla puede tener una
 // gota que aparece, se desliza hacia abajo y se seca. Devuelve cuánto se
@@ -356,6 +330,23 @@ void main() {
   if (dore > 0.001) c = mix(c, doreTone(c, smoothstep(3.0, 9.0, linZ(uv))), dore);
   c *= 1.0 + rim; // brillo abajo de la gota, borde un poco más oscuro
   float d = distance(vUv, vec2(0.5)) * 1.41;
+  // Al límite: la mirada no sostiene el foco. Se desenfoca toda (no solo
+  // los bordes), va y viene despacio, y se desdobla apenas hacia un costado,
+  // como los ojos que dejan de converger.
+  if (unfocus > 0.001) {
+    float wob = 0.5 + 0.5 * sin(time * 0.83) * sin(time * 0.31 + 1.3);
+    float r = unfocus * (0.0025 + 0.0065 * wob);
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      float a = float(i) * 0.5235988 + 0.26;
+      float rr = r * (mod(float(i), 2.0) < 0.5 ? 1.0 : 0.5);
+      acc += texture2D(tColor, uv + vec2(cos(a) / aspect, sin(a)) * rr).rgb;
+    }
+    vec3 soft = acc / 12.0;
+    float split = unfocus * (0.004 + 0.007 * wob) / aspect;
+    vec3 ghost = 0.5 * (texture2D(tColor, uv + vec2(split, 0.0)).rgb + texture2D(tColor, uv + vec2(split, 0.0) + vec2(r / aspect, r * 0.5)).rgb);
+    c = mix(c, mix(soft, 0.5 * (soft + ghost), 0.6 * wob), smoothstep(0.0, 0.35, unfocus));
+  }
   // Desmayo: desenfoque, más hacia los bordes.
   if (faint > 0.001) {
     float r = faint * (0.002 + 0.012 * d);
@@ -380,7 +371,6 @@ void main() {
   c = mix(c, vec3(lf) * 0.92, faint * 0.75);
   c *= 1.0 - smoothstep(0.1, 0.95, d) * faint * 0.92;
   c *= 1.0 - 0.3 * faint;
-  if (spots > 0.001) c *= 1.0 - 0.85 * blackSpots(vUv) * smoothstep(0.0, 0.25, spots);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -405,8 +395,8 @@ export class Post {
   lens = 0;
   /** 0..1: el aire tiembla a lo lejos (calor). */
   heat = 0;
-  /** 0..1: puntitos negros en la vista (muy cansado). */
-  spots = 0;
+  /** 0..1: la mirada se desenfoca (muy cansado). */
+  unfocus = 0;
   /** 0..1: grabado (tinta y papel). */
   engrave = 0;
   /** px entre líneas del grabado. */
@@ -466,7 +456,7 @@ export class Post {
         lens: { value: 0 },
         heat: { value: 0 },
         nearFar: { value: new THREE.Vector2(0.1, 1000) },
-        spots: { value: 0 },
+        unfocus: { value: 0 },
         time: { value: 0 },
         aspect: { value: 1 },
         cloudOn: { value: 0 },
@@ -554,7 +544,7 @@ export class Post {
     u.lens.value = this.lens;
     u.heat.value = this.heat;
     (u.nearFar.value as THREE.Vector2).set(camera.near, camera.far);
-    u.spots.value = this.spots;
+    u.unfocus.value = this.unfocus;
     u.engrave.value = this.engrave;
     u.dore.value = this.dore;
     (u.doreK.value as THREE.Vector4).set(this.doreContrast, this.doreLift, this.doreCool, this.doreMid);
