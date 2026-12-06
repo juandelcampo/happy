@@ -473,6 +473,9 @@ async function main(): Promise<void> {
       world.refreshPebbles();
     },
   });
+  // Los valores guardados de F2 se cargan recién ahora: lo que ya se armó
+  // del terreno, con el pulido que quedó guardado.
+  world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
 
   // El mixer (F2, junto al panel): niveles por canal y en qué sector suena cada uno.
   const mixerPanel = new MixerPanel(root);

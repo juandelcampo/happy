@@ -220,6 +220,8 @@ export class TerrainMesh {
     const e = Math.max(0.5, step * 0.5);
     // La que se ve (la cueva no se cava en el dibujo).
     const H = T.renderHeightAt ?? T.heightAt;
+    // Los cantos, pulidos (de cerca): la grilla de este bloque y un margen.
+    const pol = polish(T, H, x0, z0, (x1 - x0) / nx, (z1 - z0) / nz, cols, rows, step);
     for (let iz = 0; iz < rows; iz++) {
       const z = z0 + ((z1 - z0) * iz) / nz;
       for (let ix = 0; ix < cols; ix++) {
@@ -229,20 +231,28 @@ export class TerrainMesh {
         // de un solo punto, una pared que corre en diagonal a la grilla cae
         // arriba o abajo de vértice en vértice, y el borde contra el cielo
         // sale en escalones.
-        let y = H(x, z);
-        if (step >= 4) {
+        let y = pol ? pol.h[(iz + pol.m) * pol.w + ix + pol.m] : H(x, z);
+        if (step >= 4 && !pol) {
           const q = step * 0.3;
           y = (2 * y + H(x - q, z - q) + H(x + q, z - q) + H(x - q, z + q) + H(x + q, z + q)) / 6;
         }
-        let gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
-        let gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
+        let gx: number, gz: number;
+        if (pol) {
+          // La pendiente de la forma pulida: el sombreado también redondea el canto.
+          const k = (iz + pol.m) * pol.w + ix + pol.m;
+          gx = (pol.h[k + 1] - pol.h[k - 1]) / (2 * pol.dx);
+          gz = (pol.h[k + pol.w] - pol.h[k - pol.w]) / (2 * pol.dz);
+        } else {
+          gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
+          gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
+        }
         // Al pie o en el borde de una pared, la pendiente de cerca es la del
         // suelo, pero la malla une este punto con el de al lado, ya en la
         // pared: con esa normal la pared se iluminaba como si fuera llana
         // (manchas claras). Si la de la malla es más empinada, vale esa.
         const gx2 = (H(x + step, z) - H(x - step, z)) / (2 * step);
         const gz2 = (H(x, z + step) - H(x, z - step)) / (2 * step);
-        if (gx2 * gx2 + gz2 * gz2 > (gx * gx + gz * gz) * 1.5 + 0.5) { gx = gx2; gz = gz2; }
+        if (!pol && gx2 * gx2 + gz2 * gz2 > (gx * gx + gz * gz) * 1.5 + 0.5) { gx = gx2; gz = gz2; }
         // Pared (0..1) a la escala de la malla: la cara de cada triángulo
         // sola, en una pared en diagonal, alterna empinado y llano (dientes).
         const gw = Math.max(Math.hypot(gx, gz), Math.hypot(gx2, gz2));
@@ -671,4 +681,60 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       );
   };
   return mat;
+}
+
+/**
+ * Pulir los cantos: sobre la grilla del bloque (y un margen, para que los
+ * bordes de dos bloques coincidan), lo que es más filoso que un canto de
+ * radio R baja (aristas, puntas) o se llena (rincones) lo justo para quedar
+ * con esa curva; las caras, planas o apenas curvas, no cambian. Con el
+ * promedio de 3×3, lo que una curva de radio R sobresale de él es c²/(4R)
+ * (c: el paso). Cuánto, en cada lugar, lo dice el terreno (polishAt: donde
+ * se pisa, nada). R = 3,5 m × P.terrainRound.
+ */
+const POLISH_DROP = 2.5; // m: lo más que baja un canto
+const POLISH_FILL = 1.5; // m: lo más que se llena un rincón
+const POLISH_REACH = 12; // m de margen alrededor del bloque
+function polish(
+  T: ReturnType<typeof terrain>, H: (x: number, z: number) => number,
+  x0: number, z0: number, dx: number, dz: number, cols: number, rows: number, step: number,
+): { h: Float32Array; w: number; m: number; dx: number; dz: number } | null {
+  if (!(P.terrainRound > 0) || !T.polishAt || step > 4) return null;
+  const R = 3.5 * P.terrainRound;
+  const m = Math.ceil(POLISH_REACH / step) + 1;
+  const w = cols + 2 * m, hgt = rows + 2 * m, n = w * hgt;
+  const base = new Float32Array(n), h = new Float32Array(n), tmp = new Float32Array(n);
+  const wDrop = new Float32Array(n), wFill = new Float32Array(n);
+  const o: [number, number] = [0, 0];
+  for (let j = 0; j < hgt; j++)
+    for (let i = 0; i < w; i++) {
+      const x = x0 + (i - m) * dx, z = z0 + (j - m) * dz, k = j * w + i;
+      base[k] = h[k] = H(x, z);
+      T.polishAt(x, z, o);
+      wDrop[k] = o[0];
+      wFill[k] = o[1];
+    }
+  const c2 = dx * dz;
+  const eMax = c2 / (4 * R);
+  const passes = Math.min(160, Math.ceil(2.5 * (R / step) ** 2));
+  let active = 0;
+  for (let it = 0; it < passes; it++) {
+    tmp.set(h);
+    active = 0;
+    for (let j = 1; j < hgt - 1; j++)
+      for (let i = 1; i < w - 1; i++) {
+        const k = j * w + i;
+        const avg = (4 * tmp[k] + 2 * (tmp[k - 1] + tmp[k + 1] + tmp[k - w] + tmp[k + w]) + tmp[k - w - 1] + tmp[k - w + 1] + tmp[k + w - 1] + tmp[k + w + 1]) / 16;
+        const e = tmp[k] - avg;
+        if (e > eMax && wDrop[k] > 0) {
+          const v = Math.max(base[k] - POLISH_DROP, tmp[k] - 0.5 * (e - eMax) * wDrop[k]);
+          if (v < h[k] - 1e-3) { h[k] = v; active++; }
+        } else if (e < -eMax && wFill[k] > 0) {
+          const v = Math.min(base[k] + POLISH_FILL, tmp[k] - 0.5 * (e + eMax) * wFill[k]);
+          if (v > h[k] + 1e-3) { h[k] = v; active++; }
+        }
+      }
+    if (!active) break;
+  }
+  return { h, w, m, dx, dz };
 }

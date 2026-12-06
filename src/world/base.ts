@@ -508,6 +508,17 @@ function findNear(x: number, z: number): Near | null {
 }
 
 /** Distancia al camino de la base (∞ lejos de él). */
+/** Cuánto pulir los cantos acá (terrainMesh.ts): [bajar, llenar]. El piso del camino y su borde, nada. */
+export function basePolish(x: number, z: number, out: [number, number]): void {
+  const n = nearPath(x, z);
+  if (!n) {
+    out[0] = out[1] = 1;
+    return;
+  }
+  out[0] = smoothstep(n.hw + 1, n.hw + 4, n.d);
+  out[1] = smoothstep(n.hw + 4, n.hw + 10, n.d);
+}
+
 export function baseRouteDistance(x: number, z: number): number {
   return nearPath(x, z)?.d ?? Infinity;
 }

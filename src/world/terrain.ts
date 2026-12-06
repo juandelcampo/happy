@@ -136,6 +136,8 @@ export interface TerrainDef {
   shelterAt?(x: number, z: number, y: number): number;
   /** La altura que se dibuja, si no es la que se pisa (la cueva: la montaña se ve entera). */
   renderHeightAt?(x: number, z: number): number;
+  /** Cuánto se pueden pulir los cantos en el dibujo (terrainMesh.ts): [bajar, llenar], 0..1. Cerca de la ruta, nada (ahí se pisa). */
+  polishAt?(x: number, z: number, out: [number, number]): void;
   /** ¿Puede llegar el jugador ahí? (para devolver la piedra si no). */
   reachable(x: number, z: number): boolean;
 }
