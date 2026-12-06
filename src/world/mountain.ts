@@ -1300,7 +1300,7 @@ function baseColor(x: number, z: number, slopeDeg: number, out: [number, number,
   if (route > 0) mix3(out, C.polvo, route * 0.18 * (1 - rocky), out);
   // La huella, sí: angosta, fina y clara; es lo que dice por dónde se va.
   const tr = trailAt(x, z) * (1 - rocky);
-  if (tr > 0) mix3(out, [0.9, 0.83, 0.69], tr * 0.55, out);
+  if (tr > 0) mix3(out, [0.9, 0.83, 0.69], Math.min(1, tr * 0.75), out);
   // Adentro de la grieta, el piso es arena fina, más fría (no le da el sol).
   const slot = slotAt(x, z) * (1 - rocky);
   if (slot > 0) mix3(out, [0.7, 0.6, 0.5], slot * 0.5, out);
