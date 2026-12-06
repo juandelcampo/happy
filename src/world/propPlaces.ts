@@ -46,10 +46,11 @@ export interface Place {
 
 const OUT = -Math.PI / 2;
 
-// Los rellanos están en s = 64, 164, 250 (la base), 338, 428, 510 (la
-// ladera), 592, 660, 732 (los escalones), 797, 863, 927, 991 (las nubes),
-// 1045, 1093, 1147 (sobre las nubes). Los desprendimientos, del lado de la
-// pared en s = 84, 116, 140, 184, 222 y 268: ahí, nada de ese lado.
+// Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
+// los del macizo (massif.ts): el pueblo, las agujas, la escalera (dos), la
+// cornisa, la hondonada, los túneles, el agua quieta, el gran muro (tres),
+// la meseta (dos), el arco, la salida (dos), los planos y la cima (6 a 23).
+// `landing` cuenta desde 0: el oasis es el 4, los planos el 21.
 export const PLACES: Place[] = [
   // --- La base: lo nuestro, tirado en el desierto.
   // Su casa, en el llano, a unos 40 m de donde arranca el camino: acaba de
@@ -101,19 +102,19 @@ export const PLACES: Place[] = [
   { key: 'tree', at: { landing: 4, a: -5.5, c: -10.2 }, size: 3.8, byHeight: true, yaw: 0.9, tilt: [0.24, 0.04], foot: 0.3, color: 0xe4edc0, block: 0.35 },
 
   // La silla de plástico mirando el paisaje, con el vino al lado: el rellano
-  // de la mejor vista, recién salido de las nubes.
-  { key: 'chair', at: { landing: 12, a: 0, c: -4.4 }, size: 0.85, byHeight: true, yaw: OUT, block: 0.45, color: 0xe8e4da, dirt: 0.5 },
-  { key: 'flask', at: { landing: 12, a: 0.75, c: -4.75 }, size: 0.32, byHeight: true, bright: 2.5 },
+  // de la mejor vista: los planos, recién salido de la roca, sobre las nubes.
+  { key: 'chair', at: { landing: 21, a: 0, c: -4.4 }, size: 0.85, byHeight: true, yaw: OUT, block: 0.45, color: 0xe8e4da, dirt: 0.5 },
+  { key: 'flask', at: { landing: 21, a: 0.75, c: -4.75 }, size: 0.32, byHeight: true, bright: 2.5 },
 
   // --- Sobre las nubes. El equipo de donde sale la música (zoneMusic.ts: arranca
   // al salir de las nubes, justo debajo de este rellano).
-  { key: 'radio', at: { landing: 13, a: -1.5, c: 4.6 }, size: 0.5, yaw: OUT + 0.25 },
+  { key: 'radio', at: { landing: 21, a: -1.5, c: 4.6 }, size: 0.5, yaw: OUT + 0.25 },
   // La cueva (mountain.ts: CAVE; caveView.ts): al fondo el trono helado, a un
   // costado el esqueleto, y cerca de él las monedas.
   { key: 'throneFrozen', at: { cave: 13.5, u: 0 }, size: 2.2, byHeight: true, yaw: OUT, block: 0.8 },
   { key: 'skeleton', at: { cave: 9.5, u: -1.9 }, size: 1.1, yaw: OUT + 0.9, block: 0.5 },
   { key: 'coins', at: { cave: 8.6, u: -1.1 }, size: 0.5, yaw: 0.4, sink: -0.005, bright: 2.2 },
-  { key: 'playground', at: { landing: 15, a: -1, c: 2.5 }, size: 5.4, yaw: 0.3, block: 2.2 },
+  { key: 'playground', at: { landing: 18, a: -1, c: 2.5 }, size: 5.4, yaw: 0.3, block: 2.2 },
   { key: 'slide', at: { summit: 0.9, r: 10.5 }, size: 2.1, byHeight: true, yaw: 0, block: 0.9 },
   // La caja que alimenta el cartel (está del lado opuesto a la llegada, a r − 3).
   { key: 'electricBox', at: { summit: Math.PI + 0.28, r: 9.4 }, size: 2.1, byHeight: true, yaw: 0, block: 0.7 },

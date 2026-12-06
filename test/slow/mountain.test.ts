@@ -1,7 +1,8 @@
 // ¿Se puede subir cada tramo de la montaña? El mismo jugador simulado de
 // tools/legs-bot.ts arranca en cada rellano y empuja hasta el siguiente:
 // mira la ruta, descansa en los rellanos y rodea la piedra si hace falta.
-// Medido: los 17 tramos en 2–5,4 min, sin escapes, caída máxima 1 m.
+// Los 24 tramos, cada uno en menos de 7 min (las bajadas hechas a propósito,
+// como la hondonada, no cuentan como caída).
 // Tarda ~5 min. Uso: npm run test:slow
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -14,6 +15,9 @@ import { DT, type Sim, frame, idle, useTerrain } from '../harness.ts';
 const T = await useTerrain('mountain');
 const { routePolyline } = await import('../../src/world/mountain.ts');
 const route = routePolyline();
+// Lo más alto del camino hasta cada punto: las bajadas que tiene (la hondonada) no cuentan como caída.
+const routePeak: number[] = [];
+route.forEach((p, i) => routePeak.push(Math.max(p.h, routePeak[i - 1] ?? -Infinity)));
 const ph = createPhysics();
 const goals = [T.start, ...T.landings, T.summit!];
 const name = (i: number) => (i === 0 ? 'base' : i === goals.length - 1 ? 'cima' : `rellano ${i}`);
@@ -41,8 +45,8 @@ function climbLeg(g: number) {
     updateDerived(s, ph);
     const r = ph.rock.translation();
     peak = Math.max(peak, r.y);
-    maxFall = Math.max(maxFall, peak - r.y);
     const nr = nearest(r.x, r.z);
+    maxFall = Math.max(maxFall, peak - r.y - (routePeak[nr] - route[nr].h));
     ri = Math.abs(nr - ri) < 25 ? Math.max(ri - 2, nr) : nr;
     if ((r.x - b.x) ** 2 + (r.z - b.z) ** 2 < 64 || ri >= goalIdx) {
       return { ok: true, minutes: sim.t / 60, escapes, maxFall };

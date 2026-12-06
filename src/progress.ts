@@ -5,6 +5,7 @@
 
 import { L, type Text } from './i18n.ts';
 import type { SavedFall } from './world/rockfall.ts';
+import { SECTORS as MASSIF_SECTORS } from './world/massif.ts';
 
 export interface Checkpoint {
   v: 1;
@@ -62,6 +63,9 @@ const SECTORS: Record<string, string> = {
   'Las nubes': 'The clouds',
   'Sobre las nubes': 'Above the clouds',
 };
+for (const sp of Object.values(MASSIF_SECTORS)) SECTORS[sp.name] = sp.en;
+SECTORS['La escalera'] = 'The stair';
+SECTORS['La salida'] = 'The way out';
 
 /** «rellano 9 · los escalones» / «landing 9 · the steps», a partir del nombre del rellano. */
 export function landingLabel(name: string, i: number): Text {

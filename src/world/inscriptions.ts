@@ -107,7 +107,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 37,
   },
   {
-    at: 249,
+    at: 273, // el pueblo
     greek: ['ΒΟΥΛΟΙΜΗΝ ΑΝ', 'ΜΗ ΩΘΕΙΝ'],
     sub: L('Preferiría no empujar.', 'I would prefer not to push.'),
     pose: 'inverted',
@@ -116,7 +116,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 17,
   },
   {
-    at: 328,
+    at: 364, // la escalera
     greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'],
     sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'),
     pose: 'fallen',
@@ -126,7 +126,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
   },
   {
     // Odisea XI, 599-600: Sísifo, en el original.
-    at: 401,
+    at: 731, // el gran muro
     greek: ['ΚΑΤΑ Δ’ ΙΔΡΩΣ ΕΡΡΕΕΝ ΕΚ ΜΕΛΕΩΝ', 'ΚΟΝΙΗ Δ’ ΕΚ ΚΡΑΤΟΣ ΟΡΩΡΕΙ'],
     sub: L(
       'El sudor le corría de los miembros y el polvo se levantaba sobre su cabeza.',
@@ -138,7 +138,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 23,
   },
   {
-    at: 470,
+    at: 831, // la meseta
     greek: ['ΟΙ ΛΙΘΟΙ ΧΩΡΑ ΕΙΣΙΝ', 'Η ΔΕ ΧΩΡΑ ΑΠΑΤΗ'],
     sub: L('Las piedras son espacio, y el espacio es ilusión.', 'Rocks are space, and space is illusion.'),
     pose: 'sunk',
@@ -147,7 +147,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 29,
   },
   {
-    at: 533,
+    at: 993, // la salida
     greek: ['ΟΥ ΠΟΙ ΒΑΔΙΖΕΙΣ', 'ΑΛΛΑ ΤΙ ΠΡΑΤΤΕΙΣ'],
     sub: L('No vas a ningún lado. Estás haciendo algo.', 'You are not going somewhere. You are doing something.'),
     pose: 'buried',

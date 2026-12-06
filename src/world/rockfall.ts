@@ -305,9 +305,15 @@ export class Rockfall {
     }
     // La pared, ni pegada al camino (no queda lugar para lo que cae) ni lejos.
     if (foot <= 4 || src < 0 || src - foot > 10) return null;
+    // Ni en un zigzag (el gran muro): desde el tramo de arriba se ve nacer la
+    // piedra y nunca encuentra de dónde caer.
+    for (let j = 0; j < this.route.length; j++)
+      if (Math.abs(this.cum[j] - this.cum[i]) > 60 && Math.hypot(this.route[j].x - p.x, this.route[j].z - p.z) < 30) return null;
     // Del otro lado, abierto (una cornisa): en un corredor entre dos paredes
     // no hay afuera adonde dejar libre.
-    if (heightAt(p.x - ix * (foot + 1), p.z - iz * (foot + 1)) - h > 3) return null;
+    // Y que siga bajando: lo que cruza tiene que poder irse (en los cañones
+    // del macizo, a unos metros, sube la otra pared).
+    for (const d of [1, 4, 8, 12]) if (heightAt(p.x - ix * (foot + d), p.z - iz * (foot + d)) - h > (d === 12 ? -0.5 : 2)) return null;
     return { plan, x: p.x, z: p.z, h, ix, iz, tx, tz, foot, src, fired: false };
   }
 

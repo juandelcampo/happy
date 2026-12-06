@@ -1,16 +1,15 @@
-// La montaña: fija, determinista. Un cono irregular con una ruta viable en
-// zigzag por la ladera, tallada como cornisas que giran en rellanos. En
-// algunos rellanos la cornisa sigue derecho y termina sin salida.
+// La montaña: fija, determinista.
 //
 // Cómo se arma:
-// 1. Se calcula el perfil de la ruta (alturas) con las pendientes de las
-//    cinco zonas del documento.
-// 2. Se elige el cono para que su cima coincida con el final de la ruta.
-// 3. Cada tramo se ubica sobre el cono (radio y ángulo) de modo que suba con
-//    su pendiente y quede apenas tallado en la ladera.
-// 4. El terreno = cono + ruido, con la ruta tallada encima (bancos planos de
-//    ancho variable que se mezclan con la ladera en un borde suave).
-// 5. Todo se precalcula en una grilla de 2 m; el detalle fino se suma al vuelo.
+// 1. La base (base.ts) y la subida hasta el oasis: lo de antes, un cono con
+//    cornisas que giran en rellanos (se sigue armando igual, para que esa
+//    parte quede idéntica; lo que venía después del oasis se descarta).
+// 2. Desde el oasis, el macizo (massif.ts): el camino rodea la montaña por
+//    sectores (abiertos, cerrados, al borde del vacío, paredes en zigzag), y
+//    el terreno se arma primero alrededor de lo que pide cada sector.
+// 3. El camino se talla encima (bancos planos de ancho variable que se
+//    mezclan con la ladera en un borde suave).
+// 4. Todo se precalcula en una grilla de 2 m; el detalle fino se suma al vuelo.
 
 import {
   type Landing,
@@ -30,6 +29,7 @@ import {
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
+import { type Massif, SECTORS, buildRoute, massifNoise, pillarAt, pillarNear, placePillars, solveMassif } from './massif.ts';
 import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +54,8 @@ export const ZONES: ZoneSpec[] = [
   { name: 'Las nubes', until: 0.8, slope: [20, 25], leg: 55, halfWidth: 4.2 },
   { name: 'Sobre las nubes', until: 1, slope: [25, 32], leg: 38, halfWidth: 3.6 },
 ];
+/** Dónde terminan las zonas (m): la hora del día, las nubes y la nieve van por acá. */
+export const ZONE_TOPS = [26.39, 75.17, 182, 226, 318];
 const LANDING_LEN = 16; // largo del rellano (giro) a lo largo de la ruta
 const LANDING_HALF = 6.5; // medio ancho del rellano
 const BAND = 5; // borde de transición entre cornisa y ladera
@@ -140,8 +142,8 @@ function coneRadiusFor(h: number): number {
   return R0 * (1 - Math.min(1, u));
 }
 
-/** Ladera sin tallar: cono + ruido de crestas y canaletas. */
-export function bareHeight(x: number, z: number): number {
+/** La ladera de antes (cono + ruido): queda donde está lo de antes (la base, la subida al oasis). */
+function coneBare(x: number, z: number): number {
   const r = Math.hypot(x, z);
   let h = coneHeight(r);
   const u = Math.min(1, Math.max(0, 1 - r / R0));
@@ -179,6 +181,10 @@ interface Piece {
   index: number; // número de tramo o de rellano
   /** De la base (base.ts): su forma la da base.ts, no el tallado de acá. */
   base?: boolean;
+  /** Del macizo nuevo (massif.ts): su sector. */
+  sector?: number;
+  /** Otro camino (se talla, pero no es la ruta). */
+  alt?: boolean;
 }
 
 const PIECES: Piece[] = [];
@@ -189,7 +195,7 @@ const LEDGES: { x: number; z: number; yaw: number; halfWidth: number }[] = [];
   const rr = mulberry32(11);
   let theta = THETA0 - 0.05;
   let r = R0 - 20;
-  let h = bareHeight(r * Math.cos(theta), r * Math.sin(theta));
+  let h = coneBare(r * Math.cos(theta), r * Math.sin(theta));
   h = Math.max(0, h);
   let dir = 1;
   let landingCount = 0;
@@ -357,6 +363,86 @@ const REMOVED = new Set<Piece>();
   LANDINGS.splice(0, 2, ...built.landings.map((l) => ({ ...l, zone: 0 })));
 }
 
+// El macizo nuevo (massif.ts): desde el oasis, el camino rodea la montaña.
+// De lo de antes queda la base y la subida hasta el oasis; lo demás (el
+// zigzag, los anillos, la cima) se va.
+const OASIS_LANDING = 4;
+let MASSIF: Massif;
+/** Donde termina el sin salida de los túneles: ahí, en la pared, la cueva. */
+let CAVE_SITE: { x: number; z: number; h: number; nx: number; nz: number } | null = null;
+{
+  const cut = PIECES.findIndex((p) => p.kind === 'landing' && !p.base && p.index === OASIS_LANDING) + 1;
+  for (const p of PIECES.slice(cut)) REMOVED.add(p);
+  PIECES.length = cut;
+  LANDINGS.length = OASIS_LANDING + 1;
+  LEDGES.length = 0;
+  // Lo de antes, para que el macizo lo respete (celdas de 16 m).
+  const KB = new Map<number, number[]>();
+  const kk = (bx: number, bz: number) => (bx + 100) * 1000 + bz + 100;
+  for (const p of PIECES)
+    for (let i = 0; i < p.xs.length; i++) {
+      const key = kk(Math.floor(p.xs[i] / 16), Math.floor(p.zs[i] / 16));
+      let a = KB.get(key);
+      if (!a) KB.set(key, (a = []));
+      a.push(p.xs[i], p.zs[i]);
+    }
+  const keepAt = (x: number, z: number) => {
+    if (x > BASE_BOX.x0 - 10 && x < BASE_BOX.x1 + 10 && z > BASE_BOX.z0 - 10 && z < BASE_BOX.z1 + 10) return true;
+    const bx = Math.floor(x / 16), bz = Math.floor(z / 16);
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const a = KB.get(kk(bx + dx, bz + dz));
+        if (a) for (let i = 0; i < a.length; i += 2) if ((a[i] - x) ** 2 + (a[i + 1] - z) ** 2 < 28 * 28) return true;
+      }
+    return false;
+  };
+  const last = PIECES[cut - 1], k = last.xs.length - 1;
+  const route = buildRoute({ x: last.xs[k], z: last.zs[k], h: last.hs[k] }, DS);
+  let legI = 100;
+  for (const rp of route) {
+    const p: Piece = { kind: rp.kind, zone: zoneForHeight(rp.hs[0]), style: rp.style, xs: rp.xs, zs: rp.zs, hs: rp.hs, halfWidth: rp.halfWidth, index: legI++, sector: rp.sector, alt: rp.alt };
+    PIECES.push(p);
+    if (rp.kind === 'landing' && rp.rest) {
+      const mid = Math.floor(p.xs.length / 2), e = p.xs.length - 1;
+      const tx = p.xs[e] - p.xs[mid], tz = p.zs[e] - p.zs[mid];
+      p.index = LANDINGS.length;
+      LANDINGS.push({ name: `Rellano ${LANDINGS.length + 1} · ${rp.rest}`, x: p.xs[mid], z: p.zs[mid], yaw: Math.atan2(-tx, -tz), zone: p.zone, h: p.hs[mid] });
+    }
+    if (rp.kind === 'branch') {
+      const e = p.xs.length - 1, dx = p.xs[e] - p.xs[e - 1], dz = p.zs[e] - p.zs[e - 1], l = Math.hypot(dx, dz) || 1;
+      CAVE_SITE = { x: p.xs[e], z: p.zs[e], h: p.hs[e], nx: dx / l, nz: dz / l };
+    }
+  }
+  // La cima: del final del camino al centro.
+  const main = PIECES.filter((p) => p.sector && !p.alt && p.kind !== 'branch');
+  const end = main[main.length - 1], e = end.xs.length - 1;
+  HEND = end.hs[e];
+  const sum: Piece = { kind: 'summit', zone: 4, xs: [], zs: [], hs: [], halfWidth: SUMMIT_R, index: 0 };
+  const ns = Math.max(2, Math.round(Math.hypot(end.xs[e], end.zs[e]) / DS));
+  for (let i = 0; i <= ns; i++) {
+    sum.xs.push(end.xs[e] * (1 - i / ns));
+    sum.zs.push(end.zs[e] * (1 - i / ns));
+    sum.hs.push(HEND);
+  }
+  PIECES.push(sum);
+  placePillars(route);
+  MASSIF = solveMassif(
+    route.map((r) => r),
+    { summit: { x: 0, z: 0, h: HEND, r: SUMMIT_R }, keepAt, keepHeight: coneBare, plain: coneBare },
+  );
+}
+
+/** Ladera sin tallar: el macizo (massif.ts), y el cono de antes donde está lo de antes. */
+export function bareHeight(x: number, z: number): number {
+  // Afuera, el llano de antes.
+  const out = smoothstep(468, 478, Math.hypot(x, z));
+  const k = Math.max(out, MASSIF.keep(x, z));
+  const cone = k > 0 ? coneBare(x, z) : 0;
+  if (k >= 1) return cone;
+  const m = MASSIF.base(x, z) + massifNoise(x, z, MASSIF.routeDist(x, z));
+  return m + (cone - m) * k;
+}
+
 /** Hasta dónde, del lado de afuera, la ladera baja desde el borde del tramo (m). */
 const FALL_REACH = 30;
 /** Cuánto baja hacia afuera, por metro, después del borde (la falda, el vacío). */
@@ -434,7 +520,7 @@ export const ROUTE_START = (() => {
 export function routePolyline(): { x: number; z: number; h: number; kind: string }[] {
   const out: { x: number; z: number; h: number; kind: string }[] = [];
   for (const p of PIECES) {
-    if (p.kind === 'branch' || p.kind === 'ring') continue;
+    if (p.kind === 'branch' || p.kind === 'ring' || p.alt) continue;
     for (let i = 0; i < p.xs.length; i++) out.push({ x: p.xs[i], z: p.zs[i], h: p.hs[i], kind: p.kind });
   }
   return out;
@@ -590,23 +676,9 @@ function carve(x: number, z: number): { h: number; mask: number; kind: number; z
 }
 
 function zoneForHeight(h: number): number {
-  const f = h / HEND;
-  // Las zonas por altura: aproximadas a partir del perfil.
-  for (let i = 0; i < ZONE_HEIGHTS.length; i++) if (f < ZONE_HEIGHTS[i]) return i;
+  for (let i = 0; i < ZONE_TOPS.length; i++) if (h < ZONE_TOPS[i]) return i;
   return ZONES.length - 1;
 }
-
-// Altura relativa en que termina cada zona (según el perfil).
-const ZONE_HEIGHTS: number[] = (() => {
-  const out: number[] = [];
-  let h = 0;
-  for (let z = 0; z < ZONES.length; z++) {
-    for (const l of LEGS) if (l.zone === z) h += Math.tan((l.slope * Math.PI) / 180) * l.length;
-    out.push(h / HEND);
-  }
-  return out;
-})();
-export const ZONE_TOPS = ZONE_HEIGHTS.map((f) => f * HEND);
 
 // La roca de Doré (sculptRock, más abajo): antes de generar, que la usa.
 /** m que abarca una repetición de la textura de pared (P.doreCliffScale). */
@@ -618,6 +690,7 @@ const ROUND_LIFT = 2; // m que puede sobresalir antes de recortarse
 const TERRACE_AMT = 0.9;
 
 export let GEN_MS = 0;
+export const MASSIF_MS = () => MASSIF.ms;
 {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   for (let iz = 0; iz <= N; iz++) {
@@ -717,7 +790,7 @@ function sculptRock(): void {
   };
   pass(true);
   pass(false);
-  const cave = LANDINGS[CAVE_LANDING];
+  const cave = CAVE_SITE;
   const r0 = SUMMIT_R + 25, r1 = SUMMIT_R + 45;
   // Cuánto se toca cada celda: las puntas, hasta casi el borde de la ruta
   // (las crestas entre dos tramos del zigzag tienen ruta a los dos lados);
@@ -795,21 +868,16 @@ function sculptRock(): void {
  * Adelante se aplana la entrada (de eso sí queda marca en la montaña).
  */
 function carveCave(): void {
-  const L = LANDINGS[CAVE_LANDING];
-  if (!L) return;
-  const tx = -Math.sin(L.yaw), tz = -Math.cos(L.yaw);
-  let nx = -L.x, nz = -L.z;
-  const along = nx * tx + nz * tz;
-  nx -= tx * along;
-  nz -= tz * along;
-  const nl = Math.hypot(nx, nz) || 1;
-  nx /= nl;
-  nz /= nl;
-  let c = 6;
-  while (c < 30 && sample(HMAP, L.x + nx * c, L.z + nz * c) - L.h < CAVE_OUT_H) c += 0.25;
+  const S = CAVE_SITE;
+  if (!S) return;
+  // Hacia la pared: para donde iba el sin salida; t, de costado.
+  const nx = S.nx, nz = S.nz, tx = -nz, tz = nx;
+  let c = 0;
+  while (c < 30 && sample(HMAP, S.x + nx * c, S.z + nz * c) - S.h < CAVE_OUT_H) c += 0.25;
   c -= CAVE_LIP;
-  const mx = L.x + nx * c, mz = L.z + nz * c;
-  Object.assign(CAVE, { x: mx, z: mz, y: L.h, tx, tz, nx, nz, len: CAVE_LEN });
+  const mx = S.x + nx * c, mz = S.z + nz * c;
+  const L = { h: S.h };
+  Object.assign(CAVE, { x: mx, z: mz, y: S.h, tx, tz, nx, nz, len: CAVE_LEN });
   for (let iz = Math.floor((mz - 12 + EXT) / CELL); iz <= Math.ceil((mz + 12 + EXT) / CELL); iz++)
     for (let ix = Math.floor((mx - 12 + EXT) / CELL); ix <= Math.ceil((mx + 12 + EXT) / CELL); ix++) {
       const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
@@ -1013,7 +1081,7 @@ function gridHeight(x: number, z: number): number {
 
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  const h = gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z);
+  const h = gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z);
   return h + poolHeight(x, z, h);
 }
 
@@ -1252,11 +1320,26 @@ const OBST: Obstacle[] = [];
     const tx = p.xs[4] - p.xs[0], tz = p.zs[4] - p.zs[0], tl = Math.hypot(tx, tz) || 1;
     OBST.push({ kind: 'boulder', x: p.xs[1] - (tz / tl) * 5.2, z: p.zs[1] + (tx / tl) * 5.2, size: 1.25 });
   }
-  if (legs.length > 3) {
+  if (legs.length > 3 && !REMOVED.has(legs[3])) {
     const p = legs[3];
     const i = Math.floor(p.xs.length / 2);
     const x = p.xs[i], z = p.zs[i], r = Math.hypot(x, z);
     OBST.push({ kind: 'cypress', x: x - (x / r) * (p.halfWidth + 3), z: z - (z / r) * (p.halfWidth + 3), size: 0.3 });
+  }
+}
+// Rocas en el borde de afuera del camino nuevo, donde se ve el vacío o la falda.
+{
+  const rr = mulberry32(29);
+  for (const p of PIECES) {
+    if (p.kind !== 'leg' || !p.sector || p.alt) continue;
+    const spec = SECTORS[p.sector];
+    if (spec.style !== 'brink' && spec.style !== 'open' && p.sector !== 16) continue;
+    const gap = p.style === 'brink' ? 12 : 8;
+    for (let i = 3; i < p.xs.length - 3; i += gap + Math.floor(rr() * 6)) {
+      const x = p.xs[i], z = p.zs[i], r = Math.hypot(x, z) || 1;
+      const off = p.style === 'brink' ? p.halfWidth - 0.1 + rr() * 0.5 : p.halfWidth + 1.2 + rr() * 2;
+      OBST.push({ kind: 'boulder', x: x + (x / r) * off, z: z + (z / r) * off, size: 0.8 + rr() * 0.6 });
+    }
   }
 }
 // Las piedras de los que subieron antes: en la cima y alrededor, cada una
@@ -1603,7 +1686,7 @@ const RUIN_SITES: { x: number; z: number; r: number }[] = [];
   let next = SPACING[0] * 0.4;
   let walked = 0;
   for (const p of PIECES) {
-    if (p.kind !== 'leg' || p.base) continue;
+    if (p.kind !== 'leg' || p.base || p.alt) continue;
     for (let i = 1; i < p.xs.length - 1; i++) {
       walked += DS;
       if (walked < next) continue;
@@ -1640,8 +1723,9 @@ const OUTCROPS: Outcrop[] = [];
       if (r > lim || r < SUMMIT_R + 4) continue;
       // Lejos de la ruta (y de sus bordes).
       if (sample(MASK, x, z) > 0 || sample(MASK, x + 5, z) > 0 || sample(MASK, x - 5, z) > 0 || sample(MASK, x, z + 5) > 0 || sample(MASK, x, z - 5) > 0) continue;
-      // Ni encima de una ruina.
+      // Ni encima de una ruina, ni pegada a una aguja.
       if (RUIN_SITES.some((s) => Math.hypot(s.x - x, s.z - z) < s.r)) continue;
+      if (pillarNear(x, z, 2)) continue;
       // En la base: solo en el llano (ni en el talud, ni en los bloques, ni en el muro).
       if (inBase(x, z)) {
         if (talusAt(x, z) > 0.1 || baseRouteDistance(x, z) < 12) continue;
@@ -1743,7 +1827,7 @@ export function mountainTerrain(): TerrainDef {
 }
 
 export const MOUNTAIN_INFO = {
-  get legs() { return LEGS.length; },
+  get legs() { return PIECES.filter((p) => p.kind === 'leg' && !p.alt).length; },
   get landings() { return LANDINGS.length; },
   get height() { return HEND; },
   get branches() { return PIECES.filter((p) => p.kind === 'branch').length; },

@@ -1,0 +1,635 @@
+// El macizo (desde el oasis hasta la cima): primero el terreno, después el
+// camino. El camino rodea la montaña: sube por el este, pasa por detrás,
+// trepa al oeste y vuelve a asomar sobre el llano para llegar a la cima.
+// Cada sector tiene su espacio (ver el plano: «Plano de la montaña»):
+// abierto, cerrado entre paredes, al borde del vacío, una pared en zigzag.
+//
+// Cómo se arma el terreno: cada sector dice qué hay a los costados del
+// camino (paredes que suben, el vacío que baja, un llano), y eso se fija
+// como alturas en una grilla gruesa junto con la cima, el borde del mundo y
+// lo que ya estaba (la base y el oasis). El resto se rellena como una
+// membrana tensa entre esas alturas (Laplace, de lo grueso a lo fino), y
+// encima va el ruido de la roca. mountain.ts talla el camino sobre esto.
+//
+// Módulo puro (sin Three ni Rapier).
+
+import { fbm, smoothstep } from './terrain.ts';
+
+// ---------------------------------------------------------------------------
+// Los sectores
+
+export interface SectorSpec {
+  name: string;
+  en: string;
+  /** Medio ancho del camino (m). */
+  hw: number;
+  /** El carácter del borde (mountain.ts: legShape). */
+  style?: 'open' | 'brink';
+  /** Alturas a los costados, relativas al camino, a 4 y a 20 m del borde: hacia la montaña (in) y hacia afuera (out). null: la membrana decide. */
+  in: [number, number] | null;
+  out: [number, number] | null;
+}
+
+export const SECTORS: Record<number, SectorSpec> = {
+  4: { name: 'El pueblo', en: 'The village', hw: 3.4, in: [9, 16], out: [7, 12] },
+  5: { name: 'Las agujas', en: 'The needles', hw: 7, style: 'open', in: [3, 10], out: [-2, -9] },
+  6: { name: 'La escalera', en: 'The stair', hw: 2.8, in: [12, 24], out: [12, 24] },
+  7: { name: 'La cornisa', en: 'The ledge', hw: 3.6, style: 'brink', in: [12, 40], out: [-10, -55] },
+  8: { name: 'La hondonada', en: 'The hollow', hw: 6, in: [12, 34], out: [12, 34] },
+  9: { name: 'Los túneles', en: 'The tunnels', hw: 3.2, in: [16, 32], out: [16, 32] },
+  10: { name: 'El agua quieta', en: 'The still water', hw: 3.6, in: [14, 36], out: [14, 36] },
+  11: { name: 'El gran muro', en: 'The great wall', hw: 3.4, in: null, out: null },
+  12: { name: 'La meseta', en: 'The blind mesa', hw: 11, in: null, out: null },
+  13: { name: 'El arco', en: 'The arch', hw: 4, in: [18, 28], out: [18, 28] },
+  14: { name: 'La salida', en: 'The way out', hw: 3.2, in: [16, 30], out: [16, 30] },
+  15: { name: 'Los planos', en: 'The planes', hw: 11, in: null, out: null },
+  16: { name: 'La cima', en: 'The summit', hw: 5, in: [4, 10], out: [-4, -12] },
+};
+
+// ---------------------------------------------------------------------------
+// El camino: los puntos por donde pasa (x, z, altura) y a qué sector
+// pertenece el tramo que llega a cada uno. `rest`: un rellano (descanso);
+// `turn`: el giro de un zigzag (plano, pero no es un descanso).
+
+interface Node {
+  x: number;
+  z: number;
+  h: number;
+  sector: number;
+  rest?: string;
+  turn?: boolean;
+}
+const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; turn?: boolean } = {}): Node => ({ x, z, h, sector, ...o });
+
+const NODES: Node[] = [
+  n(40, 262, 72, 4),
+  n(100, 252, 81, 4, { rest: 'El pueblo' }),
+  n(150, 240, 86, 4),
+  n(195, 195, 96, 5, { rest: 'Las agujas' }),
+  n(228, 148, 108, 6, { rest: 'La escalera' }),
+  n(240, 128, 113, 6),
+  n(247, 103, 123, 6, { rest: 'La escalera' }),
+  n(248, 78, 133, 6),
+  n(250, 62, 140, 6),
+  n(256, 35, 144, 7, { rest: 'La cornisa' }),
+  n(264, 0, 145, 7),
+  n(250, -60, 148, 7),
+  n(205, -110, 150, 7),
+  n(178, -126, 142, 8),
+  n(160, -150, 134, 8, { rest: 'La hondonada' }),
+  n(134, -166, 140, 8),
+  n(105, -180, 147, 8),
+  n(80, -192, 149, 9),
+  n(55, -205, 152, 9, { rest: 'Los túneles' }),
+  n(5, -215, 158, 9),
+  n(-30, -212, 158, 10, { rest: 'El agua quieta' }),
+  n(-55, -210, 158, 10),
+  // El gran muro: filas cortadas en la cara, unidas por giros en U.
+  n(-95, -216, 166, 11, { turn: true }),
+  n(-97, -203, 166, 11),
+  n(-62, -197, 175, 11, { turn: true, rest: 'El gran muro' }),
+  n(-64, -184, 175, 11),
+  n(-112, -182, 186, 11, { turn: true, rest: 'El gran muro' }),
+  n(-114, -169, 186, 11),
+  n(-68, -164, 196, 11, { turn: true, rest: 'El gran muro' }),
+  n(-70, -151, 196, 11),
+  n(-118, -146, 206, 11),
+  n(-122, -130, 211, 12),
+  n(-150, -105, 215, 12, { rest: 'La meseta' }),
+  n(-182, -62, 220, 12),
+  n(-170, 40, 228, 12, { rest: 'La meseta' }),
+  n(-140, 85, 236, 13, { rest: 'El arco' }),
+  // La salida: por adentro de la roca, en zigzag.
+  n(-100, 96, 247, 14, { turn: true }),
+  n(-98, 83, 247, 14),
+  n(-136, 70, 258, 14, { turn: true, rest: 'La salida' }),
+  n(-136, 57, 258, 14),
+  n(-96, 56, 269, 14, { rest: 'La salida' }),
+  n(-64, 56, 280, 14),
+  n(-45, 42, 285, 15, { rest: 'Los planos' }),
+  n(-25, 20, 288, 15),
+  n(6, 40, 297, 16, { rest: 'La cima' }),
+  n(34, 18, 306, 16),
+  n(22, -10, 313, 16),
+  n(4, -14, 318, 16),
+];
+
+/** Otros caminos (se tallan, pero no son «la ruta»): [x, z] o [x, z, h]. Los extremos tocan la ruta. */
+const ALTS: { sector: number; pts: number[][] }[] = [
+  { sector: 5, pts: [[150, 240], [168, 198], [228, 148]] },
+  { sector: 5, pts: [[150, 240], [214, 222], [238, 182], [228, 148]] },
+  { sector: 8, pts: [[205, -110, 150], [172, -118, 152], [132, -150, 152], [105, -180, 147]] },
+  { sector: 9, pts: [[105, -180], [66, -182], [5, -215]] },
+];
+/** El sin salida de los túneles: termina en la pared donde está la cueva. */
+const BRANCH = { sector: 9, from: [55, -205], to: [72, -248] };
+
+/** Llanos: dentro del polígono la altura es la del camino más cercano. */
+const FLATS: { sector: number; poly: number[][] }[] = [
+  { sector: 12, poly: [[-108, -162], [-200, -150], [-232, -40], [-214, 60], [-150, 58], [-140, -60]] },
+  { sector: 15, poly: [[-86, 62], [-44, 80], [-4, 50], [-10, 8], [-50, 12], [-88, 36]] },
+];
+
+/**
+ * Las torres del macizo: mesas de techo plano (como las de las fotos del
+ * desierto) entre las que pasa el camino. Entre dos torres queda un collado.
+ * Así la montaña no es una cúpula: se ve por partes, una masa detrás de otra.
+ */
+const TOWERS: { x: number; z: number; r: number; h: number }[] = [
+  { x: 130, z: 130, r: 26, h: 300 }, // sobre las agujas y la escalera
+  { x: 150, z: 25, r: 18, h: 268 }, // la pared de adentro de la cornisa
+  { x: 70, z: -110, r: 28, h: 300 }, // los túneles pasan por debajo
+  { x: -10, z: -160, r: 16, h: 256 }, // sobre el agua quieta
+  { x: -80, z: -70, r: 22, h: 312 }, // detrás de la meseta
+  { x: -40, z: 170, r: 30, h: 250 }, // la cara del llano
+];
+/** Los valles entre las torres: [x, z, h], de arriba hacia abajo. */
+const VALLEYS: number[][][] = [
+  [[60, 50, 236], [140, 78, 188], [208, 92, 156]],
+  [[-20, -40, 262], [-30, -100, 226], [-36, -140, 206]],
+  [[-50, 100, 262], [-80, 140, 214], [-100, 178, 176]],
+  [[40, -40, 270], [110, -40, 218], [170, -60, 178]],
+];
+/** El borde de la meseta: cae a pique hacia afuera (m bajo el llano de arriba, y a cuántos m del borde). */
+const FLAT_CLIFF: Record<number, { drop: number; off: number }> = { 12: { drop: 85, off: 26 } };
+
+export const REST_HALF = 8; // m de rellano a cada lado del punto
+
+// ---------------------------------------------------------------------------
+// Armado del camino
+
+export interface RoutePiece {
+  kind: 'leg' | 'landing' | 'branch';
+  sector: number;
+  xs: number[];
+  zs: number[];
+  hs: number[];
+  halfWidth: number;
+  style?: 'open' | 'brink';
+  /** Rellano de descanso (con nombre) o giro (sin). */
+  rest?: string;
+  alt?: boolean;
+}
+
+function lerpKeys(keys: [number, number][], s: number): number {
+  if (s <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++)
+    if (s <= keys[i][0]) {
+      const [s0, h0] = keys[i - 1], [s1, h1] = keys[i];
+      return s1 > s0 ? h0 + ((h1 - h0) * (s - s0)) / (s1 - s0) : h1;
+    }
+  return keys[keys.length - 1][1];
+}
+
+/** Puntos cada `ds` m sobre la poligonal (con los extremos). */
+function densify(pts: number[][], ds: number): number[][] {
+  const out: number[][] = [pts[0]];
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k];
+    const m = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / ds));
+    for (let i = 1; i <= m; i++) out.push(a.map((v, j) => v + ((b[j] ?? v) - v) * (i / m)));
+  }
+  return out;
+}
+
+export function buildRoute(start: { x: number; z: number; h: number }, ds: number): RoutePiece[] {
+  const nodes = [n(start.x, start.z, start.h, 4), ...NODES];
+  // Poligonal densa, recordando dónde cae cada punto de paso.
+  const X: number[] = [], Z: number[] = [], SEC: number[] = [], AT: number[] = [];
+  for (let k = 0; k < nodes.length; k++) {
+    if (k === 0) {
+      X.push(nodes[0].x); Z.push(nodes[0].z); SEC.push(4); AT.push(0);
+      continue;
+    }
+    const a = nodes[k - 1], b = nodes[k];
+    const m = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / ds));
+    for (let i = 1; i <= m; i++) {
+      X.push(a.x + ((b.x - a.x) * i) / m);
+      Z.push(a.z + ((b.z - a.z) * i) / m);
+      SEC.push(b.sector);
+      AT.push(i === m ? k : -1);
+    }
+  }
+  // Suavizado: las curvas no son quiebres. Los giros del zigzag, sí.
+  const pin = new Uint8Array(X.length);
+  AT.forEach((k, i) => {
+    // Los giros (y el punto donde terminan) quedan en ángulo: el tramo plano que los une, recto.
+    if (k >= 0 && (nodes[k].turn || nodes[k - 1]?.turn)) for (let j = Math.max(0, i - 2); j <= Math.min(X.length - 1, i + 2); j++) pin[j] = 1;
+  });
+  pin[0] = pin[1] = pin[X.length - 1] = 1;
+  for (let it = 0; it < 4; it++) {
+    const x0 = X.slice(), z0 = Z.slice();
+    for (let i = 2; i < X.length - 2; i++) {
+      if (pin[i]) continue;
+      X[i] = (x0[i - 2] + x0[i - 1] + x0[i] + x0[i + 1] + x0[i + 2]) / 5;
+      Z[i] = (z0[i - 2] + z0[i - 1] + z0[i] + z0[i + 1] + z0[i + 2]) / 5;
+    }
+  }
+  const S = [0];
+  for (let i = 1; i < X.length; i++) S.push(S[i - 1] + Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]));
+  // Alturas: rectas entre los puntos de paso; planas en rellanos y giros.
+  const keys: [number, number][] = [];
+  const wins: { s0: number; s1: number; node: Node }[] = [];
+  AT.forEach((k, i) => {
+    if (k < 0) return;
+    const nd = nodes[k], s = S[i];
+    if (nd.turn) {
+      // El giro en U: plano desde acá hasta el punto que sigue.
+      const j = AT.indexOf(k + 1);
+      keys.push([s, nd.h]);
+      wins.push({ s0: s, s1: S[j], node: nd });
+    } else if (nd.rest) {
+      keys.push([s - REST_HALF, nd.h], [s + REST_HALF, nd.h]);
+      wins.push({ s0: s - REST_HALF, s1: s + REST_HALF, node: nd });
+    } else keys.push([s, nd.h]);
+  });
+  keys.sort((a, b) => a[0] - b[0]);
+  const H = S.map((s) => lerpKeys(keys, s));
+  // Cortar en piezas.
+  const winAt = (s: number) => wins.findIndex((w) => s >= w.s0 - 1e-6 && s <= w.s1 + 1e-6);
+  const pieces: RoutePiece[] = [];
+  let cur: RoutePiece | null = null, curWin = -2;
+  for (let i = 0; i < X.length; i++) {
+    const w = winAt(S[i]);
+    if (!cur || w !== curWin) {
+      const sec = SEC[Math.min(X.length - 1, i + 1)];
+      const spec = SECTORS[sec];
+      const prev: RoutePiece | null = cur;
+      cur = w >= 0
+        ? { kind: 'landing', sector: sec, xs: [], zs: [], hs: [], halfWidth: Math.max(wins[w].node.rest ? 6.5 : 4.5, spec.hw), rest: wins[w].node.rest ?? '' }
+        : { kind: 'leg', sector: sec, xs: [], zs: [], hs: [], halfWidth: spec.hw, style: spec.style };
+      // El punto donde se juntan va en las dos.
+      if (prev && prev.xs.length) {
+        cur.xs.push(prev.xs[prev.xs.length - 1]);
+        cur.zs.push(prev.zs[prev.zs.length - 1]);
+        cur.hs.push(prev.hs[prev.hs.length - 1]);
+      }
+      pieces.push(cur);
+      curWin = w;
+    }
+    cur.xs.push(X[i]);
+    cur.zs.push(Z[i]);
+    cur.hs.push(H[i]);
+  }
+  const main = pieces.filter((p) => p.xs.length >= 2);
+
+  // Altura del camino principal más cercano (para los otros caminos).
+  const near = (x: number, z: number) => {
+    let bd = Infinity, bh = 0;
+    for (let i = 0; i < X.length; i++) {
+      const d = (X[i] - x) ** 2 + (Z[i] - z) ** 2;
+      if (d < bd) { bd = d; bh = H[i]; }
+    }
+    return bh;
+  };
+  for (const a of ALTS) {
+    const pts = a.pts.map((p) => [p[0], p[1], p[2] ?? NaN]);
+    // Sin altura dada: la del camino en los extremos, repartida por el largo.
+    const h0 = Number.isNaN(pts[0][2]) ? near(pts[0][0], pts[0][1]) : pts[0][2];
+    const last = pts[pts.length - 1];
+    const h1 = Number.isNaN(last[2]) ? near(last[0], last[1]) : last[2];
+    const d = densify(pts, ds);
+    let tot = 0;
+    for (let i = 1; i < d.length; i++) tot += Math.hypot(d[i][0] - d[i - 1][0], d[i][1] - d[i - 1][1]);
+    let acc = 0;
+    const p: RoutePiece = { kind: 'leg', sector: a.sector, xs: [], zs: [], hs: [], halfWidth: SECTORS[a.sector].hw * 0.6, alt: true };
+    d.forEach((q, i) => {
+      if (i) acc += Math.hypot(q[0] - d[i - 1][0], q[1] - d[i - 1][1]);
+      p.xs.push(q[0]);
+      p.zs.push(q[1]);
+      p.hs.push(Number.isNaN(q[2]) ? h0 + ((h1 - h0) * acc) / tot : q[2]);
+    });
+    main.push(p);
+  }
+  {
+    const h = near(BRANCH.from[0], BRANCH.from[1]);
+    const d = densify([BRANCH.from, BRANCH.to], ds);
+    main.push({ kind: 'branch', sector: BRANCH.sector, xs: d.map((q) => q[0]), zs: d.map((q) => q[1]), hs: d.map((_, i) => h + (i / (d.length - 1)) * 1.2), halfWidth: 3 });
+  }
+  return main;
+}
+
+// ---------------------------------------------------------------------------
+// El terreno: la membrana
+
+const EXT = 600;
+const LEVELS = [16, 8, 4];
+const ITERS = [500, 140, 70];
+
+/** Prioridad de cada altura fija: el camino manda sobre sus costados, que mandan sobre el resto. */
+const PRIO = { edge: 0.5, far: 1, near: 2, keep: 2.5, route: 3 };
+
+export interface Massif {
+  /** Altura del macizo sin tallar (sin el ruido). */
+  base(x: number, z: number): number;
+  /** Distancia (m) al camino nuevo, aproximada. */
+  routeDist(x: number, z: number): number;
+  /** 1 donde manda lo de antes (la base, el oasis), 0 lejos. */
+  keep(x: number, z: number): number;
+  ms: number;
+}
+
+function inPoly(x: number, z: number, poly: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export function solveMassif(
+  pieces: RoutePiece[],
+  opts: { summit: { x: number; z: number; h: number; r: number }; keepAt: (x: number, z: number) => boolean; keepHeight: (x: number, z: number) => number; plain: (x: number, z: number) => number },
+): Massif {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  // Las alturas fijas, como puntos (se pasan a cada grilla).
+  const pts: { x: number; z: number; h: number; p: number; d: number }[] = [];
+  const add = (x: number, z: number, h: number, p: number, d: number) => pts.push({ x, z, h, p, d });
+  const mainPts: { x: number; z: number; h: number; sec: number }[] = [];
+  for (const pc of pieces) {
+    const spec = SECTORS[pc.sector];
+    for (let i = 0; i < pc.xs.length; i++) {
+      const x = pc.xs[i], z = pc.zs[i], h = pc.hs[i];
+      add(x, z, h, PRIO.route, 0);
+      if (!pc.alt && pc.kind !== 'branch') mainPts.push({ x, z, h, sec: pc.sector });
+      if (pc.kind === 'branch' || pc.alt) continue;
+      // Los costados: hacia la montaña (el centro) y hacia afuera.
+      const a = Math.max(0, i - 1), b = Math.min(pc.xs.length - 1, i + 1);
+      let tx = pc.xs[b] - pc.xs[a], tz = pc.zs[b] - pc.zs[a];
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl;
+      tz /= tl;
+      let nx = opts.summit.x - x, nz = opts.summit.z - z;
+      const al = nx * tx + nz * tz;
+      nx -= tx * al;
+      nz -= tz * al;
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl;
+      nz /= nl;
+      const hw = pc.halfWidth;
+      for (const [side, prof] of [[1, spec.in], [-1, spec.out]] as const) {
+        if (!prof) continue;
+        add(x + nx * side * (hw + 4), z + nz * side * (hw + 4), h + prof[0], PRIO.near, hw + 4);
+        add(x + nx * side * (hw + 20), z + nz * side * (hw + 20), h + prof[1], PRIO.far, hw + 20);
+      }
+    }
+  }
+  // El sin salida termina contra una pared (ahí la cueva).
+  {
+    const br = pieces.find((p) => p.kind === 'branch');
+    if (br) {
+      const k = br.xs.length - 1;
+      const dx = br.xs[k] - br.xs[k - 1], dz = br.zs[k] - br.zs[k - 1], l = Math.hypot(dx, dz) || 1;
+      for (const [f, up] of [[8, 14], [20, 30]])
+        for (const u of [-6, 0, 6])
+          add(br.xs[k] + (dx / l) * f - (dz / l) * u, br.zs[k] + (dz / l) * f + (dx / l) * u, br.hs[k] + up, PRIO.near, f);
+    }
+  }
+  // El borde a pique de los llanos de arriba.
+  for (const f of FLATS) {
+    const c = FLAT_CLIFF[f.sector];
+    if (!c) continue;
+    const cx = f.poly.reduce((a, p) => a + p[0], 0) / f.poly.length, cz = f.poly.reduce((a, p) => a + p[1], 0) / f.poly.length;
+    const ring = [...f.poly, f.poly[0]].map(([x, z]) => {
+      const l = Math.hypot(x - cx, z - cz) || 1;
+      return [x + ((x - cx) / l) * c.off, z + ((z - cz) / l) * c.off];
+    });
+    for (const q of densify(ring, 4)) {
+      // Del lado del camino no: ahí se llega.
+      let dmin = Infinity, hh = 0;
+      for (const m of mainPts) {
+        const d = (m.x - q[0]) ** 2 + (m.z - q[1]) ** 2;
+        if (d < dmin) { dmin = d; hh = m.h; }
+      }
+      if (dmin < 40 * 40) continue;
+      add(q[0], q[1], hh - c.drop, PRIO.far, c.off);
+    }
+  }
+  for (const v of VALLEYS) for (const q of densify(v, 4)) add(q[0], q[1], q[2], PRIO.far, 0);
+  const nearMain = (x: number, z: number, sec: number) => {
+    let bd = Infinity, bh = 0;
+    for (const q of mainPts) {
+      if (q.sec !== sec) continue;
+      const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+      if (d < bd) { bd = d; bh = q.h; }
+    }
+    return bh;
+  };
+
+  let field: Float32Array | null = null;
+  let prevN = 0, prevC = 0;
+  let fixedFinal: Int8Array | null = null;
+  let cellFinal = 0, nFinal = 0;
+  for (let L = 0; L < LEVELS.length; L++) {
+    const c = LEVELS[L];
+    const N = Math.round((2 * EXT) / c) + 1;
+    const val = new Float32Array(N * N);
+    const pr = new Float32Array(N * N).fill(-1);
+    const dd = new Float32Array(N * N).fill(1e9);
+    const put = (ix: number, iz: number, h: number, p: number, d: number) => {
+      if (ix < 0 || iz < 0 || ix >= N || iz >= N) return;
+      const i = iz * N + ix;
+      if (p > pr[i] || (p === pr[i] && d < dd[i])) { pr[i] = p; dd[i] = d; val[i] = h; }
+    };
+    const idx = (v: number) => Math.round((v + EXT) / c);
+    for (const q of pts) put(idx(q.x), idx(q.z), q.h, q.p, q.d);
+    // Llanos, la cima, lo de antes y el borde del mundo.
+    for (let iz = 0; iz < N; iz++)
+      for (let ix = 0; ix < N; ix++) {
+        const x = -EXT + ix * c, z = -EXT + iz * c;
+        const r = Math.hypot(x - opts.summit.x, z - opts.summit.z);
+        if (r < opts.summit.r + 2) put(ix, iz, opts.summit.h + 3, PRIO.route + 1, 0);
+        for (const f of FLATS) if (inPoly(x, z, f.poly)) put(ix, iz, nearMain(x, z, f.sector) - 0.4, PRIO.near, 0);
+        for (const t of TOWERS) {
+          const d = Math.hypot(x - t.x, z - t.z);
+          if (d < t.r) put(ix, iz, t.h + (1 - d / t.r) * 3, PRIO.far, d);
+        }
+        if (opts.keepAt(x, z)) put(ix, iz, opts.keepHeight(x, z), PRIO.keep, 0);
+        // El borde: el llano de afuera (más allá, lo pone mountain.ts).
+        const rr = Math.hypot(x, z);
+        if (rr > 470) put(ix, iz, rr < 470 + 2 * c ? opts.plain(x, z) : 0, PRIO.edge, 0);
+      }
+    // Arranque: lo de la grilla anterior (o el promedio).
+    const u = new Float32Array(N * N);
+    if (field) {
+      for (let iz = 0; iz < N; iz++)
+        for (let ix = 0; ix < N; ix++) {
+          const fx = (ix * c) / prevC, fz = (iz * c) / prevC;
+          const jx = Math.min(prevN - 2, Math.floor(fx)), jz = Math.min(prevN - 2, Math.floor(fz));
+          const ax = fx - jx, az = fz - jz, j = jz * prevN + jx;
+          u[iz * N + ix] = (field[j] * (1 - ax) + field[j + 1] * ax) * (1 - az) + (field[j + prevN] * (1 - ax) + field[j + prevN + 1] * ax) * az;
+        }
+    } else u.fill(120);
+    for (let i = 0; i < N * N; i++) if (pr[i] >= 0) u[i] = val[i];
+    // Gauss-Seidel con sobrerrelajación.
+    const w = 1.85;
+    let nf = 0;
+    const free = new Int32Array(N * N);
+    for (let iz = 1; iz < N - 1; iz++) for (let ix = 1; ix < N - 1; ix++) if (pr[iz * N + ix] < 0) free[nf++] = iz * N + ix;
+    for (let it = 0; it < ITERS[L]; it++)
+      for (let k = 0; k < nf; k++) {
+        const i = free[k];
+        u[i] += w * ((u[i - 1] + u[i + 1] + u[i - N] + u[i + N]) * 0.25 - u[i]);
+      }
+    field = u;
+    prevN = N;
+    prevC = c;
+    if (L === LEVELS.length - 1) {
+      fixedFinal = new Int8Array(N * N);
+      for (let i = 0; i < N * N; i++) fixedFinal[i] = pr[i] >= PRIO.route ? 1 : pr[i] === PRIO.keep ? 2 : 0;
+      cellFinal = c;
+      nFinal = N;
+    }
+  }
+  const F = field!, C = cellFinal, NN = nFinal;
+  // Distancias (chaflán) al camino y a lo de antes.
+  const chamfer = (seed: (i: number) => boolean) => {
+    const d = new Float32Array(NN * NN).fill(1e9);
+    for (let i = 0; i < NN * NN; i++) if (seed(i)) d[i] = 0;
+    const D1 = C, D2 = C * Math.SQRT2;
+    for (const fwd of [true, false]) {
+      const s = fwd ? 1 : -1;
+      for (let iz = fwd ? 0 : NN - 1; fwd ? iz < NN : iz >= 0; iz += s)
+        for (let ix = fwd ? 0 : NN - 1; fwd ? ix < NN : ix >= 0; ix += s) {
+          const i = iz * NN + ix;
+          let v = d[i];
+          const jz = iz - s;
+          if (ix - s >= 0 && ix - s < NN) v = Math.min(v, d[i - s] + D1);
+          if (jz >= 0 && jz < NN) {
+            v = Math.min(v, d[jz * NN + ix] + D1);
+            if (ix - s >= 0 && ix - s < NN) v = Math.min(v, d[jz * NN + ix - s] + D2);
+            if (ix + s >= 0 && ix + s < NN) v = Math.min(v, d[jz * NN + ix + s] + D2);
+          }
+          d[i] = v;
+        }
+    }
+    return d;
+  };
+  const RD = chamfer((i) => fixedFinal![i] === 1);
+  const KD = chamfer((i) => fixedFinal![i] === 2);
+  const samp = (arr: Float32Array, x: number, z: number) => {
+    const fx = Math.min(NN - 1.001, Math.max(0, (x + EXT) / C)), fz = Math.min(NN - 1.001, Math.max(0, (z + EXT) / C));
+    const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, i = iz * NN + ix;
+    return (arr[i] * (1 - ax) + arr[i + 1] * ax) * (1 - az) + (arr[i + NN] * (1 - ax) + arr[i + NN + 1] * ax) * az;
+  };
+  const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
+  return {
+    base: (x, z) => samp(F, x, z),
+    routeDist: (x, z) => samp(RD, x, z),
+    keep: (x, z) => 1 - smoothstep(20, 55, samp(KD, x, z)),
+    ms,
+  };
+}
+
+/** La roca encima de la membrana: lomos y canaletas, más fuertes lejos del camino. */
+export function massifNoise(x: number, z: number, dRoute: number): number {
+  const amp = 1.2 + 18 * smoothstep(10, 90, dRoute) * (1 - smoothstep(380, 470, Math.hypot(x, z)));
+  const r = Math.hypot(x, z) || 1;
+  const cx = x / r, cz = z / r;
+  return (fbm(x / 130 + 3, z / 130 - 7, 4) - 0.5) * 2 * amp + (fbm(cx * 6 + r / 300 + 40, cz * 6 - r / 300, 3) - 0.5) * 1.6 * amp;
+}
+
+// ---------------------------------------------------------------------------
+// Las agujas y los pilares: columnas de roca del mismo terreno (como las
+// torres sueltas de la base), de costados casi a pique, con las bandas de
+// las capas y la cabeza redonda. En las agujas, un bosque a los dos lados del
+// camino; en la hondonada, pilares más bajos sembrados en el fondo.
+
+interface Pillar {
+  x: number;
+  z: number;
+  /** Radio del pie (m) y alto (m). */
+  r: number;
+  h: number;
+  seed: number;
+}
+const PILLARS: Pillar[] = [];
+const PILLAR_GRID = new Map<number, number[]>();
+const pgk = (bx: number, bz: number) => (bx + 100) * 1000 + bz + 100;
+
+/** Dónde van: zonas (x, z, radio), cuántas, y de qué tamaño. */
+const PILLAR_FIELDS: { x: number; z: number; rad: number; n: number; r: [number, number]; h: [number, number] }[] = [
+  { x: 175, z: 222, rad: 42, n: 34, r: [2, 4.5], h: [14, 42] },
+  { x: 214, z: 172, rad: 38, n: 30, r: [2, 4.5], h: [14, 46] },
+  { x: 158, z: -150, rad: 30, n: 22, r: [1.6, 2.8], h: [5, 15] },
+];
+
+export function placePillars(pieces: RoutePiece[]): void {
+  PILLARS.length = 0;
+  PILLAR_GRID.clear();
+  let seed = 4417;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const segs: { ax: number; az: number; bx: number; bz: number; hw: number }[] = [];
+  for (const p of pieces)
+    for (let i = 0; i + 1 < p.xs.length; i++) segs.push({ ax: p.xs[i], az: p.zs[i], bx: p.xs[i + 1], bz: p.zs[i + 1], hw: p.halfWidth });
+  let near = segs;
+  const clearOf = (x: number, z: number, r: number) => {
+    for (const s of near) {
+      const vx = s.bx - s.ax, vz = s.bz - s.az, l2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * vx + (z - s.az) * vz) / l2));
+      if (Math.hypot(x - s.ax - vx * t, z - s.az - vz * t) < s.hw + r + 3) return false;
+    }
+    for (const q of PILLARS) if (Math.hypot(q.x - x, q.z - z) < q.r + r + 1.2) return false;
+    return true;
+  };
+  for (const f of PILLAR_FIELDS) {
+    // Sólo los tramos que pasan cerca del campo.
+    const reach = f.rad + 30;
+    near = segs.filter((s) => Math.hypot(s.ax - f.x, s.az - f.z) < reach || Math.hypot(s.bx - f.x, s.bz - f.z) < reach);
+    for (let k = 0, tries = 0; k < f.n && tries < f.n * 40; tries++) {
+      // Más juntas hacia el medio del campo.
+      const a = rnd() * Math.PI * 2, d = f.rad * Math.sqrt(rnd()) ** 1.3;
+      const x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
+      const r = f.r[0] + (f.r[1] - f.r[0]) * rnd() ** 1.5;
+      if (!clearOf(x, z, r)) continue;
+      // Las finas, más altas.
+      const h = f.h[0] + (f.h[1] - f.h[0]) * (0.35 * rnd() + 0.65 * (1 - (r - f.r[0]) / (f.r[1] - f.r[0] || 1)) * rnd());
+      PILLARS.push({ x, z, r, h, seed: rnd() * 1000 });
+      k++;
+    }
+  }
+  PILLARS.forEach((p, i) => {
+    for (let bx = Math.floor((p.x - p.r * 1.3) / 16); bx <= Math.floor((p.x + p.r * 1.3) / 16); bx++)
+      for (let bz = Math.floor((p.z - p.r * 1.3) / 16); bz <= Math.floor((p.z + p.r * 1.3) / 16); bz++) {
+        let a = PILLAR_GRID.get(pgk(bx, bz));
+        if (!a) PILLAR_GRID.set(pgk(bx, bz), (a = []));
+        a.push(i);
+      }
+  });
+}
+
+const NONE: number[] = [];
+/** Cuánto sube el terreno en (x, z) por una aguja o un pilar (0 fuera). */
+export function pillarAt(x: number, z: number): number {
+  const list = PILLAR_GRID.get(pgk(Math.floor(x / 16), Math.floor(z / 16))) ?? NONE;
+  let best = 0;
+  for (const i of list) {
+    const p = PILLARS[i];
+    const dx = x - p.x, dz = z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > p.r * 1.3) continue;
+    // El borde, irregular: la piedra no es un cilindro.
+    const ang = Math.atan2(dz, dx);
+    const R = p.r * (1 + 0.14 * Math.sin(ang * 3 + p.seed) + 0.08 * Math.sin(ang * 7 - p.seed * 2));
+    const t = d / R;
+    if (t >= 1.15) continue;
+    // Costado casi a pique y la cabeza redonda; abajo, un pie de cascotes.
+    let h = p.h * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, t), 7)), 0.3);
+    if (t > 0.85) h = Math.max(h * (t < 1 ? 1 : 0), 1.4 * (1 - smoothstep(0.85, 1.15, t)));
+    // Las capas: escalones de ~2.6 m donde la piedra se retira un poco.
+    const band = h / 2.6;
+    h -= Math.max(0, Math.sin(band * Math.PI * 2 + p.seed) - 0.6) * 0.8 * smoothstep(0.55, 0.95, t);
+    if (h > best) best = h;
+  }
+  return best;
+}
+
+/** ¿Hay una aguja o un pilar acá (con margen)? */
+export function pillarNear(x: number, z: number, pad: number): boolean {
+  for (const i of PILLAR_GRID.get(pgk(Math.floor(x / 16), Math.floor(z / 16))) ?? NONE) {
+    const p = PILLARS[i];
+    if (Math.hypot(x - p.x, z - p.z) < p.r * 1.2 + pad) return true;
+  }
+  return false;
+}
