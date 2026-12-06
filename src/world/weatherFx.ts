@@ -92,7 +92,15 @@ export class WeatherFx {
     // devuelve desde todo el aire, ocre. Menos sol y más amarillo, sombras
     // más claras, más luz de todos lados (con el sol detrás no queda la
     // cara de mediodía: queda el aire iluminado).
-    const diff = P.sandDiffuse * w.sand;
+    // El polvo de abajo según la hora: de noche, bruma; al amanecer el aire
+    // está limpio (se ve la cima con el sol detrás); con el calor del día el
+    // viento lo levanta y la tormenta de arena se va cerrando.
+    const ss = THREE.MathUtils.smoothstep;
+    const tod = world.sky.state.t;
+    const dayDust = Math.max(P.airDawn + (1 - P.airDawn) * ss(tod, 0.08, 0.25), P.airNight * (1 - ss(tod, 0.012, 0.04)));
+    /** Cuánto del aire de siempre hay (abajo, según la hora; arriba, todo). */
+    const air = 1 - w.sand * (1 - dayDust);
+    const diff = P.sandDiffuse * w.sand * dayDust;
     if (diff > 0.001) {
       sun.intensity *= 1 - 0.6 * diff;
       sun.shadow.intensity *= 1 - 0.5 * diff;
@@ -110,7 +118,7 @@ export class WeatherFx {
       // Arena: abajo el aire es ocre (con la luz que haya: el brillo lo pone
       // la hora, el color la arena); en la ladera, las ráfagas de polvo lo
       // tiñen y lo cierran.
-      const sandK = Math.min(1, P.hazeSand * w.sand + 0.3 * this.dustNow);
+      const sandK = Math.min(1, P.hazeSand * w.sand * (0.35 + 0.65 * dayDust) + 0.3 * this.dustNow);
       if (sandK > 0.001) {
         this.sandColor.copy(this.ochre).multiplyScalar(lum(fog.color) / this.ochreLum);
         fog.color.lerp(this.sandColor, sandK);
@@ -140,7 +148,7 @@ export class WeatherFx {
       this.precip.setTint(fog.color);
       // En la arena el cielo también es aire: sin horizonte, del mismo color.
       // El cielo, velado por el aire en toda la subida; limpio solo en la cima.
-      const veil = P.skyVeil * (1 - w.clear);
+      const veil = P.skyVeil * (1 - w.clear) * air;
       world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
       haze.farCol.copy(fog.color);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
@@ -152,8 +160,8 @@ export class WeatherFx {
       // El aire (render/haze.ts): cuánto hay, la capa baja y el brillo hacia el sol.
       updateHazeCamera(cam);
       haze.start = fog.near;
-      haze.dens = hazeDensity(fog.near, fog.far, P.hazeK);
-      haze.low = P.hazeLow;
+      haze.dens = hazeDensity(fog.near, fog.far, P.hazeK) * air;
+      haze.low = P.hazeLow * air;
       haze.lowY = this.baseY;
       haze.lowH = P.hazeLowH;
       const sd = world.sky.state.sunDir;

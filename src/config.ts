@@ -117,6 +117,9 @@ export const P = {
   hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
   hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
   sandDiffuse: 0.75, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)
+  airNight: 0.7, // abajo, de noche (la llegada): cuánto del aire de arena hay (bruma)
+  airDawn: 0.3, // abajo, al amanecer: el aire limpio (después el día levanta el polvo)
+  sunSize: 2.4, // grados: el radio del sol que se ve en el polvo (enorme; el de verdad mide 0,27)
   skyVeil: 0.95, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo

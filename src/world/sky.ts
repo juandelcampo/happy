@@ -38,13 +38,13 @@ interface Key {
 // El sol sale por el este (+X) y se pone por el oeste (-X). La ruta sube por
 // la cara que mira a +Z.
 const KEYS: Key[] = [
-  // Antes del alba: cielo índigo, estrellas, apenas una franja rojo oscuro
-  // del lado por donde va a salir (ver dawnAz).
-  { t: 0.0, sunElev: -3, sunAz: 15, sun: 0xb02418, sunI: 0.8, zenith: 0x0c0e1e, horizon: 0x34223e, fog: 0x2a2030, fogNear: 30, fogFar: 260, hemiSky: 0x6a5e7e, hemiGround: 0x44363a, hemiI: 1.3, stars: 0.55, exposure: 1.4, cloudDark: 0x120e1a, cloudLit: 0x7a1c18, clouds: 0.8, band: 0.6 },
-  // Asoma: el momento más rojo. El cielo pasa de violeta a carmín.
-  { t: 0.022, sunElev: 0, sunAz: 15, sun: 0xff3412, sunI: 1.3, zenith: 0x261630, horizon: 0xa02a1e, fog: 0x6e2a24, fogNear: 30, fogFar: 260, hemiSky: 0xae6058, hemiGround: 0x4e3634, hemiI: 1.2, stars: 0.12, exposure: 1.2, cloudDark: 0x2a0a12, cloudLit: 0xff3a18, clouds: 0.85, band: 1 },
-  // Afuera (¾ del primer tramo): rojo anaranjado, el cielo se entibia.
-  { t: 0.05, sunElev: 12, sunAz: 20, sun: 0xff6a34, sunI: 2.0, zenith: 0x3a3448, horizon: 0xd0583a, fog: 0xa05238, fogNear: 30, fogFar: 270, hemiSky: 0xc07a60, hemiGround: 0x584030, hemiI: 1.08, stars: 0, exposure: 1.0, cloudDark: 0x4a2228, cloudLit: 0xff8a4a, clouds: 0.8, band: 0.6 },
+  // Antes del alba: cielo índigo, estrellas, apenas una franja ámbar oscuro
+  // del lado por donde va a salir (ver dawnAz). Sin rojo: ámbar y oro.
+  { t: 0.0, sunElev: -3, sunAz: 15, sun: 0xa05a24, sunI: 0.8, zenith: 0x0c0e1e, horizon: 0x34223e, fog: 0x2a2030, fogNear: 30, fogFar: 260, hemiSky: 0x6a5e7e, hemiGround: 0x44363a, hemiI: 1.3, stars: 0.55, exposure: 1.4, cloudDark: 0x120e1a, cloudLit: 0x6a4018, clouds: 0.8, band: 0.6 },
+  // Asoma: el momento más encendido. El cielo pasa de violeta a ámbar.
+  { t: 0.022, sunElev: 0, sunAz: 15, sun: 0xff8a2a, sunI: 1.3, zenith: 0x262030, horizon: 0xa0642a, fog: 0x6a4a2c, fogNear: 30, fogFar: 260, hemiSky: 0xa88a60, hemiGround: 0x4e4234, hemiI: 1.2, stars: 0.12, exposure: 1.2, cloudDark: 0x2a1a12, cloudLit: 0xffa040, clouds: 0.85, band: 1 },
+  // Afuera (¾ del primer tramo): oro, el cielo se entibia.
+  { t: 0.05, sunElev: 12, sunAz: 20, sun: 0xffb060, sunI: 2.0, zenith: 0x3a3a48, horizon: 0xd0904a, fog: 0xa07c48, fogNear: 30, fogFar: 270, hemiSky: 0xc09c70, hemiGround: 0x584a30, hemiI: 1.08, stars: 0, exposure: 1.0, cloudDark: 0x4a3428, cloudLit: 0xffb868, clouds: 0.8, band: 0.6 },
   // Mañana: cielo de tormenta gris azulado, luz dorada sobre el ocre.
   { t: 0.18, sunElev: 30, sunAz: 40, sun: 0xffdcaa, sunI: 2.6, zenith: 0x4a5a70, horizon: 0xcdb89a, fog: 0xb8a68c, fogNear: 40, fogFar: 300, hemiSky: 0xb4b0a6, hemiGround: 0x7a6040, hemiI: 1.0, stars: 0, exposure: 0.9, cloudDark: 0x5a5e6c, cloudLit: 0xf0d2a8, clouds: 0.7 },
   // Mediodía: blanco, polvoriento, sin piedad. El sol no sube del todo: la
@@ -74,6 +74,8 @@ export interface SkyState {
   fogFar: number;
   exposure: number;
   night: number;
+  /** La hora (0..1) de este cuadro. */
+  t: number;
 }
 
 const vert = /* glsl */ `
@@ -94,6 +96,8 @@ uniform float band;
 uniform vec3 fogColor;
 uniform float fogMix;
 uniform vec3 hazeSun;  // el resplandor del aire hacia el sol (render/haze.ts)
+uniform float sunSize; // radianes: el sol que se ve en el polvo (grande, blando)
+uniform float sunDisc; // cuánto se ve
 uniform float hazePow;
 uniform vec3 cloudDark;
 uniform vec3 cloudLit;
@@ -228,10 +232,19 @@ void main() {
   // mismo que el aire sobre el terreno (sin borde entre los dos).
   vec3 veil = fogColor * (1.0 + 0.22 * smoothstep(0.0, 0.7, e)) + hazeSun * pow(s, hazePow);
   c = mix(c, veil, fogMix);
+  // El sol en el polvo: un disco enorme y blando, sobre el velo (el terreno
+  // lo tapa: al amanecer asoma detrás de la cima).
+  float big = smoothstep(cos(sunSize * 1.3), cos(sunSize), s);
+  c += sunColor * big * sunDisc * (1.0 - moon);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+function smoothstep(a: number, b: number, x: number): number {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+}
 
 export class Sky {
   readonly group = new THREE.Group();
@@ -243,8 +256,10 @@ export class Sky {
   /** Azimut (grados) por donde sale el sol: hacia donde mira el jugador al
    *  arrancar. La mañana lo va llevando a su recorrido de siempre. */
   dawnAz: number | null = null;
+  /** Altura (grados) del pico visto desde la salida: el sol sale por detrás, primero el resplandor y después el disco. */
+  dawnElev: number | null = null;
   private auroraBase = 0;
-  readonly state: SkyState = { sunDir: new THREE.Vector3(0, 1, 0), fogNear: 30, fogFar: 300, exposure: 0.85, night: 0 };
+  readonly state: SkyState = { sunDir: new THREE.Vector3(0, 1, 0), fogNear: 30, fogFar: 300, exposure: 0.85, night: 0, t: 0 };
 
   constructor() {
     this.mat = new THREE.ShaderMaterial({
@@ -262,6 +277,8 @@ export class Sky {
         fogMix: { value: 0 },
         hazeSun: { value: new THREE.Color(0, 0, 0) },
         hazePow: { value: 8 },
+        sunSize: { value: 0.04 },
+        sunDisc: { value: 0 },
         cloudDark: { value: new THREE.Color() },
         cloudLit: { value: new THREE.Color() },
         clouds: { value: 0 },
@@ -358,13 +375,26 @@ export class Sky {
     let az = swap ? b.sunAz : L(a.sunAz, b.sunAz);
     if (this.dawnAz !== null && t < 0.42) {
       // Del amanecer de frente al recorrido normal, por el camino corto.
-      // Quieto mientras sale (hasta 0.05); después se va soltando.
-      const q = Math.min(1, Math.max(0, (t - 0.05) / 0.37));
+      // Quieto mientras sale (hasta 0.09: detrás de la cima); después se va soltando.
+      const q = Math.min(1, Math.max(0, (t - 0.09) / 0.33));
       const w = 1 - q * q * (3 - 2 * q);
       const d = ((this.dawnAz - az + 540) % 360) - 180;
       az += d * w;
     }
-    const er = (elev * Math.PI) / 180, ar = (az * Math.PI) / 180;
+    // Detrás de la cima: mientras amanece, el sol está justo atrás del pico
+    // (de 5° abajo a 6° arriba de su borde) y asoma recién cuando se empieza
+    // a caminar; después vuelve a su recorrido. La luz y el color siguen la
+    // hora (el sol "de verdad" está saliendo): solo cambia de dónde viene.
+    let dirElev = elev;
+    if (this.dawnElev !== null && t < 0.42) {
+      const rise = this.dawnElev - 5 + 11 * smoothstep(0.035, 0.09, t);
+      const inW = smoothstep(0.012, 0.03, t);
+      const q = Math.min(1, Math.max(0, (t - 0.09) / 0.33));
+      const outW = 1 - q * q * (3 - 2 * q);
+      dirElev = elev + (rise - elev) * inW * outW;
+    }
+    this.state.t = t;
+    const er = (dirElev * Math.PI) / 180, ar = (az * Math.PI) / 180;
     this.state.sunDir.set(Math.cos(er) * Math.cos(ar), Math.sin(er), Math.cos(er) * Math.sin(ar)).normalize();
 
     const u = this.mat.uniforms;
@@ -376,6 +406,8 @@ export class Sky {
     // El resplandor empieza antes de que asome el sol (el rojo del amanecer).
     u.sunGlow.value = Math.max(0, Math.min(1, (elev + 6) / 8)) * (t < 0.85 ? 1 : 0.15);
     u.band.value = L(a.band ?? 0, b.band ?? 0);
+    u.sunSize.value = (P.sunSize * Math.PI) / 180;
+    u.sunDisc.value = 1.6 * Math.max(0, Math.min(1, (elev + 3) / 5)) * (t < 0.85 ? 1 : 0);
     lerpHex(a.cloudDark, b.cloudDark, k, u.cloudDark.value);
     lerpHex(a.cloudLit, b.cloudLit, k, u.cloudLit.value);
     u.clouds.value = L(a.clouds, b.clouds);

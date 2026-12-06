@@ -16,6 +16,11 @@ import type { Sign } from './world/sign.ts';
 
 export type AscentPhase = 'climb' | 'summit' | 'sign' | 'credits' | 'end';
 
+/** La hora a la que llega el amanecer de la llegada al agarrar la piedra y al empujarla, y cuánto avanza por segundo. */
+const DAWN_TOUCH = 0.03;
+const DAWN_PUSH = 0.09;
+const DAWN_RATE = 0.0015;
+
 /** Segundos del fundido a negro, que termina con el tema. */
 const FADE_SECONDS = 4;
 
@@ -24,6 +29,10 @@ export class Ascent {
   phaseT = 0;
   maxHeight = 0; // alturaMax: sobre la base
   drift = 0; // la hora avanza apenas mientras se descansa
+  /** La hora de la llegada: noche hasta agarrar la piedra; al agarrarla clarea, al empujar sale el sol. */
+  dawn = 0;
+  private touched = false;
+  private pushed = false;
   lastLanding = -1;
   black = 0;
   private endBlack = 0;
@@ -66,7 +75,7 @@ export class Ascent {
     // En la cinemática, la segunda toma es al amanecer (como al empezar).
     const ft = this.finale?.timeOfDay;
     if (ft !== undefined && ft !== null) return ft;
-    return this.tauAt(T.progressAt(this.maxHeight), this.drift);
+    return Math.max(this.dawn, this.tauAt(T.progressAt(this.maxHeight), this.drift));
   }
 
   /** La hora según el avance (0..1), por las claves del terreno. */
@@ -91,6 +100,13 @@ export class Ascent {
 
     if (this.phase === 'climb') {
       this.maxHeight = Math.max(this.maxHeight, r.y - 0.8 - this.baseY);
+      // El amanecer de la llegada: con las manos en la piedra empieza a
+      // clarear (~20 s hasta el rojo del horizonte); empujando, sale el sol
+      // detrás de la cima (~40 s más, sky.ts). Después manda la altura.
+      if (s.phase === 'contact') this.touched = true;
+      if (s.pushing) this.pushed = true;
+      const goal = this.pushed ? DAWN_PUSH : this.touched ? DAWN_TOUCH : 0;
+      if (this.dawn < goal) this.dawn = Math.min(goal, this.dawn + dt * DAWN_RATE);
       // Descansando: el cielo nunca está quieto del todo.
       if (s.phase === 'contact' && !s.pushing) this.drift = Math.min(0.012, this.drift + dt / 4000);
 

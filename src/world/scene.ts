@@ -73,7 +73,13 @@ export function buildWorld(): World3D {
   // el llano: justo de frente lo tapa la ladera hasta ~12°; 35° a un costado
   // el horizonte está casi abierto (0–4°) y sigue en cuadro mientras se
   // empuja el primer tramo (que dobla hacia ese lado).
-  sky.dawnAz = (Math.atan2(-Math.cos(T.start.yaw), -Math.sin(T.start.yaw)) * 180) / Math.PI - DAWN_SIDE;
+  // El sol sale detrás de la cima, vista desde la salida (sky.ts: primero el
+  // resplandor detrás del pico, el disco asoma al empezar a caminar).
+  if (T.summit) {
+    const dx = T.summit.x - T.start.x, dz = T.summit.z - T.start.z;
+    sky.dawnAz = (Math.atan2(dz, dx) * 180) / Math.PI;
+    sky.dawnElev = (Math.atan2(T.summit.y - heightAt(T.start.x, T.start.z) - 1.7, Math.hypot(dx, dz)) * 180) / Math.PI;
+  } else sky.dawnAz = (Math.atan2(-Math.cos(T.start.yaw), -Math.sin(T.start.yaw)) * 180) / Math.PI - DAWN_SIDE;
   sky.group.name = 'cielo';
   scene.add(sky.group);
 
