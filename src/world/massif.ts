@@ -218,6 +218,84 @@ export function geoCut(x: number, z: number, h: number): number {
   return h;
 }
 
+// El gran muro tallado: entre una fila y la de arriba no queda ladera; la
+// fila de abajo se ensancha hasta el pie de una pared a plomo, lisa, con
+// pilastras en relieve cada 7 m (una fachada sacada de la roca), y arriba
+// pasa la fila siguiente, al borde.
+
+interface Row { ax: number; az: number; ah: number; bx: number; bz: number; bh: number }
+const GM_HW = 3.4;
+/** Las filas, de abajo hacia arriba, como van en NODES (la que sigue empieza donde dobla la anterior). */
+let gmRowsCache: Row[] | null = null;
+const gmRows = (): Row[] => (gmRowsCache ??= [
+  { ax: -55, az: -210, ah: 158, bx: -95, bz: -216, bh: 166 },
+  { ax: -97, az: -203, ah: 166, bx: STAIR.cx, bz: STAIR.cz - STAIR.r, bh: STAIR.foot },
+  { ax: STAIR.cx, az: STAIR.cz + STAIR.r, ah: STAIR.top, bx: -112, bz: -182, bh: 186 },
+  { ax: -114, az: -169, ah: 186, bx: -68, bz: -164, bh: 196 },
+  { ax: -70, az: -151, ah: 196, bx: -118, bz: -146, bh: 206 },
+]);
+
+/** Dónde cae (x, z) respecto de una fila: a lo largo (t, 0..1, y m) y de costado (m, + hacia `side`). */
+function rowFrame(r: Row, x: number, z: number, sx: number, sz: number) {
+  const vx = r.bx - r.ax, vz = r.bz - r.az, L = Math.hypot(vx, vz);
+  const tx = vx / L, tz = vz / L;
+  const dx = x - r.ax, dz = z - r.az;
+  const along = dx * tx + dz * tz;
+  // El costado que mira hacia (sx, sz).
+  let nx = -tz, nz = tx;
+  if (nx * sx + nz * sz < 0) { nx = -nx; nz = -nz; }
+  return { along, L, t: along / L, side: dx * nx + dz * nz };
+}
+
+/** Las pilastras: cuánto sobresale la pared (m) a lo largo de la fila de arriba. */
+const pilaster = (m: number) => {
+  const f = ((m % 7) + 7) % 7;
+  return f < 1.6 ? 0.9 : 0;
+};
+
+/** Entre dos filas: { piso de la de abajo, distancia al pie de la pared } o null. */
+function gmBetween(x: number, z: number): { floor: number; toWall: number; along: number } | null {
+  const rows = gmRows();
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const A = rows[i], B = rows[i + 1];
+    const mBx = (B.ax + B.bx) / 2 - (A.ax + A.bx) / 2, mBz = (B.az + B.bz) / 2 - (A.az + A.bz) / 2;
+    const fa = rowFrame(A, x, z, mBx, mBz);
+    const fb = rowFrame(B, x, z, -mBx, -mBz);
+    // Ni cerca del giro (el final de la de abajo, donde dobla hacia la de arriba).
+    if (fa.along < 2 || fa.along > fa.L - 10 || fb.along < 10 || fb.along > fb.L - 2) continue;
+    const wall = GM_HW + pilaster(fb.along);
+    if (fa.side > GM_HW && fb.side > wall - 0.01) {
+      return { floor: A.ah + (A.bh - A.ah) * fa.t, toWall: fb.side - wall, along: fb.along };
+    }
+  }
+  return null;
+}
+
+/** El terreno del gran muro: lo que había entre las filas, sacado hasta el piso de la de abajo. */
+export function gmCut(x: number, z: number, h: number): number {
+  if (x > -40 || x < -135 || z < -225 || z > -135) return h;
+  const g = gmBetween(x, z);
+  if (!g || h <= g.floor) return h;
+  return g.floor;
+}
+
+/** 0..1: la pared lisa del gran muro (al pie y en la cara). */
+function gmCarve(x: number, z: number): number {
+  if (x > -40 || x < -135 || z < -225 || z > -135) return 0;
+  const rows = gmRows();
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const A = rows[i], B = rows[i + 1];
+    const mBx = (B.ax + B.bx) / 2 - (A.ax + A.bx) / 2, mBz = (B.az + B.bz) / 2 - (A.az + A.bz) / 2;
+    const fa = rowFrame(A, x, z, mBx, mBz);
+    const fb = rowFrame(B, x, z, -mBx, -mBz);
+    if (fa.along < 2 || fa.along > fa.L - 10 || fb.along < 10 || fb.along > fb.L - 2) continue;
+    if (fa.side < GM_HW - 1) continue;
+    const d = fb.side - GM_HW;
+    if (d > -2 && d < 2.5) return 1;
+  }
+  return 0;
+}
+
 /** Cerca de un corte (ahí no se arman derrumbes: la pared es a plomo y lisa). */
 export function nearCut(x: number, z: number, margin = 8): boolean {
   return CUTS.some((c) => Math.hypot(x - c.x, z - c.z) < Math.hypot(c.w / 2, c.d) + margin);
@@ -225,7 +303,7 @@ export function nearCut(x: number, z: number, margin = 8): boolean {
 
 /** 0..1: en las paredes de un corte (y un poco más allá, para que la cara entera salga lisa). */
 export function carveAt(x: number, z: number): number {
-  let k = 0;
+  let k = gmCarve(x, z);
   for (const c of CUTS) {
     const dx = x - c.x, dz = z - c.z;
     const b = dx * c.nx + dz * c.nz, a = Math.abs(-dx * c.nz + dz * c.nx);
