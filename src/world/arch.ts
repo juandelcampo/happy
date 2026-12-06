@@ -5,7 +5,7 @@
 // Una malla aparte (el terreno no puede tener nada encima del camino).
 
 import * as THREE from 'three';
-import { ARCH } from './massif.ts';
+import { ARCH, WINDOW } from './massif.ts';
 import { PRECIP_ROOFS } from './precip.ts';
 import { carvedMaterial } from './props.ts';
 import { fbm, heightAt, terrain } from './terrain.ts';
@@ -13,15 +13,43 @@ import { fbm, heightAt, terrain } from './terrain.ts';
 const sc = (t: number, e: number) => Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** e;
 const ss = (t: number, e: number) => Math.sign(Math.sin(t)) * Math.abs(Math.sin(t)) ** e;
 
-/** m sobre el camino: el eje del arco en lo alto, y en los extremos (adentro de la roca). */
-const CROWN = 17.5, END = 8;
+interface RockArch {
+  /** El medio, sobre el piso; (tx, tz): hacia donde se pasa por debajo. */
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  /** m de costado hasta donde se meten los pies. */
+  half: number;
+  /** La altura del piso; el eje del arco en lo alto y en los pies (m sobre el piso). */
+  base: number;
+  crown: number;
+  end: number;
+  /** Grosor y ancho: en lo alto y cuánto más en los pies. */
+  thick: [number, number];
+  wide: [number, number];
+  /** Cuánto relieve (1: el del arco grande). */
+  rough: number;
+  /** El color: dónde mirar la pared (m de costado). */
+  wallAt: number;
+  name: string;
+}
 
 export function buildArch(): THREE.Object3D | null {
   if (terrain().name !== 'montaña') return null;
-  const A = ARCH;
-  // Al costado del camino (de pared a pared).
+  const g = new THREE.Group();
+  g.add(rockArch({ x: ARCH.x, z: ARCH.z, tx: ARCH.tx, tz: ARCH.tz, half: ARCH.half, base: heightAt(ARCH.x, ARCH.z), crown: 17.5, end: 8, thick: [6.2, 4], wide: [8.5, 5], rough: 1, wallAt: 11, name: 'arco' }));
+  // El dintel de la ventana de la salida: sobre la parte de adentro de la ranura.
+  const W = WINDOW;
+  g.add(rockArch({ x: W.x + W.dx * W.lintel, z: W.z + W.dz * W.lintel, tx: W.dx, tz: W.dz, half: 6.5, base: W.sill, crown: 11, end: 5, thick: [7, 3], wide: [7, 2], rough: 0.6, wallAt: 6, name: 'ventana' }));
+  return g;
+}
+
+function rockArch(A: RockArch): THREE.Mesh {
+  const CROWN = A.crown, END = A.end;
+  // De costado (de pared a pared).
   const nx = -A.tz, nz = A.tx;
-  const h0 = heightAt(A.x, A.z);
+  const h0 = A.base;
   // El eje: un arco de círculo que pasa por (0, CROWN) y (±half, END).
   const R = (A.half * A.half + (CROWN - END) ** 2) / (2 * (CROWN - END));
   const cy = CROWN - R;
@@ -35,7 +63,7 @@ export function buildArch(): THREE.Object3D | null {
     const th = cu * thMax;
     // Más grueso y más ancho hacia los pies.
     const f = Math.abs(cu);
-    const thick = 6.2 + 4 * f * f, wide = 8.5 + 5 * f * f;
+    const thick = A.thick[0] + A.thick[1] * f * f, wide = A.wide[0] + A.wide[1] * f * f;
     // Centro del corte y sus ejes: radial (hacia afuera del círculo) y a lo largo del camino.
     const co = R * Math.sin(th), cyy = cy + R * Math.cos(th);
     const rx = Math.sin(th), ry = Math.cos(th);
@@ -50,7 +78,7 @@ export function buildArch(): THREE.Object3D | null {
       const mid = (fbm(wx / 4 + 2.7, wz / 4 - wy / 5, 2) - 0.5) * 1.5;
       const fine = (fbm(wx / 1.9 - wy / 3, wz / 1.9 + 4.2, 2) - 0.5) * 0.7;
       const layer = -0.55 * Math.abs(Math.sin(wy / 1.2 + fbm(wx / 18, wz / 18, 2) * 3));
-      const d = big + mid + fine + layer;
+      const d = (big + mid) * A.rough + fine + layer;
       // Hacia afuera desde el eje (las capas comen más los costados que la panza).
       const la = a / (thick / 2), lb = b / (wide / 2);
       const l = Math.hypot(la, lb) || 1;
@@ -76,7 +104,7 @@ export function buildArch(): THREE.Object3D | null {
   const rgb: [number, number, number] = [0, 0, 0], sum = [0, 0, 0];
   for (const s of [-1, 1])
     for (const u of [-6, 0, 6]) {
-      const x = A.x + nx * s * 11 + A.tx * u, z = A.z + nz * s * 11 + A.tz * u;
+      const x = A.x + nx * s * A.wallAt + A.tx * u, z = A.z + nz * s * A.wallAt + A.tz * u;
       terrain().colorAt(x, z, 70, rgb, h0 + CROWN);
       for (let c = 0; c < 3; c++) sum[c] += rgb[c] / 6;
     }
@@ -84,11 +112,11 @@ export function buildArch(): THREE.Object3D | null {
   PRECIP_ROOFS.push((x, z) => {
     const dx = x - A.x, dz = z - A.z;
     const u = dx * A.tx + dz * A.tz, v = dx * nx + dz * nz;
-    if (Math.abs(u) > 2.6 || Math.abs(v) > A.half - 2) return null;
+    if (Math.abs(u) > A.wide[0] / 2 - 1.5 || Math.abs(v) > A.half - 2) return null;
     return h0 + CROWN;
   });
   const mesh = new THREE.Mesh(g, carvedMaterial(new THREE.Color().setRGB(sum[0], sum[1], sum[2])));
   mesh.castShadow = mesh.receiveShadow = true;
-  mesh.name = 'arco';
+  mesh.name = A.name;
   return mesh;
 }

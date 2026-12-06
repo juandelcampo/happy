@@ -222,8 +222,39 @@ export const CUTS: Cut[] = [
   cutAt(256, 35, 267.6, 13.8, 3.8, 16, 14, 144.6),
 ];
 
+/**
+ * La ventana de la salida: en la costilla de roca que separa la fila de
+ * (-136, 57) a (-96, 56) del precipicio, una abertura natural (bordes
+ * gastados, no un corte) que deja ver el llano desde adentro. Un antepecho a
+ * la altura de la cintura; arriba, un dintel de roca (arch.ts) sobre la parte
+ * de adentro, y más allá la ranura abierta al cielo hasta el borde.
+ * (x, z): sobre el camino; (dx, dz): hacia afuera.
+ */
+export const WINDOW = { x: -117, z: 56.52, dx: 0, dz: -1, len: 40, sill: 266.3, lintel: 8, lip: 28 };
+
+/** La ventana, en el terreno: la ranura con su piso (∞ fuera de ella). */
+function windowFloor(x: number, z: number): number {
+  const W = WINDOW, rx = x - W.x, rz = z - W.z;
+  const d = rx * W.dx + rz * W.dz, a = -rx * W.dz + rz * W.dx;
+  if (d < 3.4 || d > W.len) return Infinity;
+  // Se abre hacia afuera; los bordes, gastados.
+  const hw = 2.5 + 0.06 * (d - 4) + (fbm(d / 5 + 17, a > 0 ? 3 : 9, 2) - 0.5) * 1.4;
+  if (Math.abs(a) > hw + 0.5) return Infinity;
+  const k = smoothstep(hw + 0.5, hw - 0.3, Math.abs(a)) * smoothstep(3.4, 4.2, d);
+  // El antepecho, y al final el labio que se cae.
+  const floor = W.sill - Math.max(0, d - W.lip) * 0.45 + (fbm(x / 1.7, z / 1.7, 2) - 0.5) * 0.3;
+  return floor + (1 - k) * 40;
+}
+
+export function nearWindow(x: number, z: number, margin = 6): boolean {
+  const W = WINDOW, rx = x - W.x, rz = z - W.z;
+  const d = rx * W.dx + rz * W.dz, a = -rx * W.dz + rz * W.dx;
+  return d > -margin && d < W.len + margin && Math.abs(a) < 6 + margin;
+}
+
 /** El terreno con los cortes. */
 export function geoCut(x: number, z: number, h: number): number {
+  if (Math.abs(x - WINDOW.x) < 12 && z < WINDOW.z + 2 && z > WINDOW.z - WINDOW.len - 2) h = Math.min(h, windowFloor(x, z));
   for (const c of CUTS) {
     if (h <= c.floor) continue;
     const dx = x - c.x, dz = z - c.z;
@@ -316,6 +347,7 @@ function gmCarve(x: number, z: number): number {
 
 /** Cerca de un corte (ahí no se arman derrumbes: la pared es a plomo y lisa). */
 export function nearCut(x: number, z: number, margin = 8): boolean {
+  if (nearWindow(x, z, margin)) return true;
   return CUTS.some((c) => Math.hypot(x - c.x, z - c.z) < Math.hypot(c.w / 2, c.d) + margin);
 }
 
