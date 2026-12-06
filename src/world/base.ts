@@ -11,7 +11,7 @@
 // grilla, saldrían en escalones. mountain.ts arma el camino de esta parte con
 // buildBase() y le pide la altura con baseHeight().
 
-import { fbm, smoothstep, valueNoise } from './terrain.ts';
+import { fbm, hash2, smoothstep, valueNoise } from './terrain.ts';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -771,6 +771,29 @@ interface Rock {
   /** Qué tan redondeada la cima (0 casi plana, 1 domo). */
   dome: number;
   seed: number;
+  /** Las diaclasas: caras rectas de la planta (normal y a cuánto, en radios). */
+  faces?: [number, number, number][];
+  /** La cima inclinada (hacia dónde, cuánto) y una grieta que la parte (normal, corrimiento, profundidad). */
+  tilt?: [number, number];
+  cleft?: [number, number, number, number];
+}
+
+/** Lo que sale de la semilla de cada roca (no del sorteo: las rocas no se mueven). */
+function rockTraits(r: Rock): void {
+  if (r.faces) return;
+  const h = (k: number) => hash2(r.seed * 7.31 + k * 1.7, k * 3.9 - r.seed);
+  // 5 a 7 caras, repartidas con desorden: esquinas, no un círculo.
+  const n = 5 + Math.floor(h(1) * 3);
+  r.faces = [];
+  for (let i = 0; i < n; i++) {
+    const a = ((i + (h(10 + i) - 0.5) * 0.55) / n) * Math.PI * 2;
+    r.faces.push([Math.cos(a), Math.sin(a), 0.82 + 0.3 * h(20 + i)]);
+  }
+  const ta = h(2) * Math.PI * 2;
+  r.tilt = [ta, 0.04 + 0.1 * h(3)];
+  // La mitad de las grandes tienen una grieta que baja la cima en un tramo.
+  const ca = h(4) * Math.PI * 2;
+  r.cleft = [Math.cos(ca), Math.sin(ca), (h(5) - 0.5) * 0.9, h(6) < 0.5 && r.R > 9 ? 0.3 + 0.25 * h(7) : 0];
 }
 const ROCKS: Rock[] = [];
 const ROCK_GRID = new Map<number, number[]>();
@@ -779,32 +802,53 @@ const rkey = (x: number, z: number) => (Math.floor(x / 16) + 100) * 1000 + Math.
 
 /** Hasta dónde llega (m desde el centro, en lo largo): pared, repisas y arena. */
 function rockReach(r: Rock): number {
-  return r.R * r.st * 1.7;
+  return r.R * r.st * 2.1;
 }
 
 /** La roca en (x, z): alto sobre el suelo (−∞ fuera) y qué tan adentro (s: 1 = el pie de la pared). */
 function rockShape(r: Rock, x: number, z: number): { h: number; s: number } {
+  rockTraits(r);
   const dx = x - r.x, dz = z - r.z;
   const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
-  const u = (dx * c + dz * sn) / r.st, v = -dx * sn + dz * c;
-  const d = Math.hypot(u, v);
+  let u = (dx * c + dz * sn) / r.st, v = -dx * sn + dz * c;
+  if (u * u + v * v > (r.R * 2.0) ** 2) return { h: -Infinity, s: 2 };
+  // La erosión tuerce las caras rectas (sin que dejen de serlo de lejos).
+  const wq = r.R * 0.14, wf = 1 / (r.R * 0.6);
+  const wu = fbm(u * wf + r.seed, v * wf, 2) - 0.5, wv = fbm(u * wf - r.seed, v * wf + 7.7, 2) - 0.5;
+  u += wu * 2 * wq;
+  v += wv * 2 * wq;
+  // La planta: un polígono de diaclasas, con las esquinas apenas gastadas.
+  let poly = 0, soft = 0;
+  for (const [fx, fz, fr] of r.faces!) {
+    const e = (u * fx + v * fz) / (r.R * fr);
+    poly = Math.max(poly, e);
+    soft += Math.exp(8 * e);
+  }
   const ang = Math.atan2(v, u);
-  // La planta: bahías y espolones, y canaletas verticales (el agua de siglos).
-  const rr = r.R * (0.86 + 0.28 * fbm(Math.cos(ang) * 1.5 + r.seed, Math.sin(ang) * 1.5 - r.seed, 3) + 0.03 * Math.sin(ang * Math.round(r.R * 1.1) + 3 * valueNoise(ang * 3, r.seed)));
-  const s = d / rr;
-  if (s > 1.7) return { h: -Infinity, s };
-  // La cima: redondeada hacia el borde, con lomos suaves.
-  const top = r.H * (1 - (0.08 + 0.3 * r.dome) * s * s) + (fbm(x / 13 + r.seed, z / 13 - r.seed, 2) - 0.5) * r.H * 0.08;
-  let h = top * (1 - smoothstep(0.92, 1.0, s));
-  // La pared se retira en repisas: cada estrato un poco más afuera y más bajo.
+  const sm = Math.log(soft) / 8;
+  // Canaletas verticales (el agua de siglos) en las caras.
+  const s = (0.7 * poly + 0.3 * Math.max(poly, sm - 0.08)) * (1 + 0.035 * (valueNoise(ang * r.R * 0.9, r.seed) - 0.5));
+  if (s > 1.45) return { h: -Infinity, s };
+  // La cima: casi plana y un poco inclinada (el estrato), los hombros
+  // redondeados, nunca en punta; donde la parte una grieta, más baja.
+  const [ta, tk] = r.tilt!;
+  const tilt = 1 + tk * ((u * Math.cos(ta) + v * Math.sin(ta)) / r.R);
+  const [cx, cz, co, cd] = r.cleft!;
+  const cl = cd * (1 - smoothstep(0.05, 0.16, Math.abs((u * cx + v * cz) / r.R - co)));
+  const sh = 0.07 + 0.22 * r.dome;
+  const top = r.H * tilt * (1 - cl) * (1 - sh * s ** 4) + (fbm(x / 13 + r.seed, z / 13 - r.seed, 2) - 0.5) * r.H * 0.07;
+  let h = top * (1 - smoothstep(0.93 - 0.05 * r.dome, 1.0, s));
+  // La pared se retira en repisas, pero no en todos los lados: hay caras a
+  // pique de arriba abajo y otras escalonadas (cada estrato un poco más afuera y más bajo).
   for (let k = 1; k <= r.tiers; k++) {
-    const lvl = r.H * (1 - k / (r.tiers + 1)) * (0.92 + 0.16 * valueNoise(ang * 2 + k * 3.1, r.seed + k));
-    const out = 1 + k * 0.075 * (0.7 + 0.6 * valueNoise(ang * 3 + k, r.seed - k));
+    const lvl = r.H * (1 - k / (r.tiers + 1)) * (0.85 + 0.3 * valueNoise(ang * 1.6 + k * 3.1, r.seed + k));
+    const ledge = Math.max(0, 1.5 * valueNoise(ang * 1.3 + k * 0.7, r.seed - k) - 0.35);
+    const out = 1 + k * 0.08 * ledge;
     h = Math.max(h, lvl * (1 - smoothstep(out - 0.035, out, s)));
   }
   // El derrumbe y la arena contra el pie.
-  const last = 1 + r.tiers * 0.075 + 0.05;
-  const apron = r.H * 0.1 * (1 - smoothstep(last, 1.7, s)) * (0.7 + 0.6 * valueNoise(ang * 4 + r.seed, 2));
+  const last = 1 + r.tiers * 0.08 + 0.05;
+  const apron = r.H * 0.1 * (1 - smoothstep(last, 1.45, s)) * (0.7 + 0.6 * valueNoise(ang * 4 + r.seed, 2));
   return { h: Math.max(h, apron), s };
 }
 
@@ -828,12 +872,12 @@ function rocksStrata(x: number, z: number): number {
 /** ¿Hay roca a menos de `pad` m de (x, z)? (aproximado por el contorno del pie). */
 function nearRock(x: number, z: number, pad: number): boolean {
   for (const r of ROCKS) {
-    const reach = r.R * r.st * 1.15 + pad;
+    const reach = r.R * r.st * 1.45 + pad;
     if (Math.abs(x - r.x) > reach || Math.abs(z - r.z) > reach) continue;
     const dx = x - r.x, dz = z - r.z;
     const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
     const u = (dx * c + dz * sn) / r.st, v = -dx * sn + dz * c;
-    if (Math.hypot(u, v) < r.R * 1.15 + pad / Math.max(1, r.st * 0.6)) return true;
+    if (Math.hypot(u, v) < r.R * 1.38 + pad / Math.max(1, r.st * 0.6)) return true;
   }
   return false;
 }
@@ -901,9 +945,9 @@ function placeRocks(): void {
   const make = (x: number, z: number, small = false): Rock => {
     const k = rnd();
     const kind = small ? 'needle' : k < 0.62 ? 'mesa' : 'fin';
-    const R = kind === 'mesa' ? 13 + rnd() * 17 : kind === 'fin' ? 7 + rnd() * 4 : 4 + rnd() * 3;
+    const R = kind === 'mesa' ? 13 + rnd() * 17 : kind === 'fin' ? 7 + rnd() * 4 : 7 + rnd() * 4;
     const st = kind === 'mesa' ? 1.1 + rnd() * 0.7 : kind === 'fin' ? 2.4 + rnd() * 1.6 : 1 + rnd() * 0.3;
-    const H = kind === 'needle' ? 22 + rnd() * 40 : kind === 'fin' ? 24 + rnd() * 46 : 30 + rnd() ** 0.8 * 60;
+    const H = kind === 'needle' ? 22 + rnd() * 26 : kind === 'fin' ? 24 + rnd() * 46 : 30 + rnd() ** 0.8 * 60;
     return { x, z, R, H, yaw: rnd() * Math.PI, st, tiers: 2 + Math.floor(rnd() * 3), dome: kind === 'needle' ? 0.8 : rnd() * 0.5, seed: rnd() * 50 };
   };
   for (let i = 0, tries = 0; tries < 900 && i < PATH.length; tries++) {
@@ -930,6 +974,11 @@ function placeRocks(): void {
       n++;
     }
   }
+  // La subida falsa: detrás del rellano 1, entre el camino que dobla y la
+  // pared de la montaña, el suelo sube en rampa suave hasta un callejón. Una
+  // aleta atravesada la corta: pared a pique hasta el suelo, sin repisas.
+  // (Al final: no cambia dónde quedaron las otras.)
+  ROCKS.push({ x: 60, z: 416.5, R: 6.5, H: 15, yaw: 0.06, st: 2.9, tiers: 0, dome: 0.2, seed: 17.3 });
   ROCK_GRID.clear();
   ROCKS.forEach((r, i) => {
     const reach = rockReach(r);
@@ -946,6 +995,11 @@ function placeRocks(): void {
 /** El eje de los escalones (los puntos del camino donde están), para dibujarlos (stairs.ts). */
 export function baseStairLine(): { x: number; z: number }[] {
   return PATH.filter((p) => stairAt(p.z, 0) > 0.5).map((p) => ({ x: p.x, z: p.z }));
+}
+
+/** El eje de las losas que siguen a los escalones: por la curva del rellano 1 hasta la entrada de la sala. */
+export function basePaveLine(): { x: number; z: number }[] {
+  return PATH.filter((p) => p.z < 456 && p.z > 408.5).map((p) => ({ x: p.x, z: p.z }));
 }
 
 /** Medio ancho de los escalones (m). */
