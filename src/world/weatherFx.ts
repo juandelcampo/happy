@@ -33,6 +33,7 @@ export class WeatherFx {
   /** El aire de la tormenta de arena: ocre apagado, casi oliva (el horizonte de la referencia). */
   private ochre = new THREE.Color(0xaf8d52);
   private ochreLum = 0;
+  private tint = new THREE.Color();
   /** Altura del pie de la montaña: ahí la capa baja de polvo es más densa. */
   private baseY = 0;
   private snowAir = new THREE.Color();
@@ -86,6 +87,21 @@ export class WeatherFx {
     if (this.hemi) {
       this.hemi.intensity *= 1 - 0.2 * w.cloud;
       this.hemi.color.lerp(this.grey, 0.5 * w.cloud);
+    }
+    // En la arena la luz se difumina: el polvo se come el sol directo y lo
+    // devuelve desde todo el aire, ocre. Menos sol y más amarillo, sombras
+    // más claras, más luz de todos lados (con el sol detrás no queda la
+    // cara de mediodía: queda el aire iluminado).
+    const diff = P.sandDiffuse * w.sand;
+    if (diff > 0.001) {
+      sun.intensity *= 1 - 0.6 * diff;
+      sun.shadow.intensity *= 1 - 0.5 * diff;
+      sun.color.lerp(this.tint.copy(this.ochre).multiplyScalar(lum(sun.color) / this.ochreLum), 0.35 * diff);
+      if (this.hemi) {
+        this.hemi.intensity *= 1 + 0.6 * diff;
+        this.hemi.color.lerp(this.tint.copy(this.ochre).multiplyScalar(lum(this.hemi.color) / this.ochreLum), 0.6 * diff);
+        this.hemi.groundColor.lerp(this.tint.copy(this.ochre).multiplyScalar((0.7 * lum(this.hemi.groundColor)) / this.ochreLum), 0.5 * diff);
+      }
     }
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog) {

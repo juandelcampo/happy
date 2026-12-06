@@ -116,6 +116,7 @@ export const P = {
   hazeLowH: 22, // m: cada cuánto se afina por e al subir
   hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
   hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
+  sandDiffuse: 0.75, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)
   skyVeil: 0.95, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo
