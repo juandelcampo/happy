@@ -26,7 +26,6 @@ export class WeatherFx {
   private wind = new THREE.Vector2();
   private wettable = new Map<THREE.MeshStandardMaterial, Wettable>();
   private scanT = 0;
-  private hemi: THREE.HemisphereLight | null = null;
   private grey = new THREE.Color(0x8b9196);
   private flashColor = new THREE.Color(0xdfe6ff);
   private sandColor = new THREE.Color();
@@ -74,7 +73,10 @@ export class WeatherFx {
 
     // Nubes: el sol se apaga y sus sombras también; la luz del cielo se pone
     // gris. Con lluvia, la niebla se cierra.
-    if (!this.hemi) this.scene.traverse((o) => { if ((o as THREE.HemisphereLight).isHemisphereLight) this.hemi = o as THREE.HemisphereLight; });
+    // La del mundo, que el cielo vuelve a poner cada cuadro. (Buscándola en
+    // la escena aparecía la del meteorito, que no se repone: multiplicarla
+    // cada cuadro la quemaba a blanco.)
+    const hemi = world.hemi;
     sun.intensity *= 1 - 0.7 * w.cloud;
     // Nubes sueltas: sus sombras corren con el viento (unos 7 m/s, allá arriba).
     const cs = cloudShadowUniforms;
@@ -85,9 +87,9 @@ export class WeatherFx {
     cs.csHere.value = cloudLight(cam.position.x, cam.position.y, cam.position.z);
     sun.intensity *= cs.csHere.value;
     sun.shadow.intensity *= 1 - 0.85 * w.cloud;
-    if (this.hemi) {
-      this.hemi.intensity *= 1 - 0.2 * w.cloud;
-      this.hemi.color.lerp(this.grey, 0.5 * w.cloud);
+    {
+      hemi.intensity *= 1 - 0.2 * w.cloud;
+      hemi.color.lerp(this.grey, 0.5 * w.cloud);
     }
     // En la arena la luz se difumina: el polvo se come el sol directo y lo
     // devuelve desde todo el aire, ocre. Menos sol y más amarillo, sombras
@@ -106,10 +108,10 @@ export class WeatherFx {
       sun.intensity *= 1 - 0.6 * diff;
       sun.shadow.intensity *= 1 - 0.5 * diff;
       sun.color.lerp(this.tint.copy(this.ochre).multiplyScalar(lum(sun.color) / this.ochreLum), 0.35 * diff);
-      if (this.hemi) {
-        this.hemi.intensity *= 1 + 0.6 * diff;
-        this.hemi.color.lerp(this.tint.copy(this.ochre).multiplyScalar(lum(this.hemi.color) / this.ochreLum), 0.6 * diff);
-        this.hemi.groundColor.lerp(this.tint.copy(this.ochre).multiplyScalar((0.7 * lum(this.hemi.groundColor)) / this.ochreLum), 0.5 * diff);
+      {
+        hemi.intensity *= 1 + 0.6 * diff;
+        hemi.color.lerp(this.tint.copy(this.ochre).multiplyScalar(lum(hemi.color) / this.ochreLum), 0.6 * diff);
+        hemi.groundColor.lerp(this.tint.copy(this.ochre).multiplyScalar((0.7 * lum(hemi.groundColor)) / this.ochreLum), 0.5 * diff);
       }
     }
     const fog = this.scene.fog as THREE.Fog | null;
@@ -182,9 +184,9 @@ export class WeatherFx {
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
     if (w.flash > 0.001) {
-      if (this.hemi) {
-        this.hemi.intensity += 4 * w.flash;
-        this.hemi.color.lerp(this.flashColor, Math.min(1, w.flash));
+      {
+        hemi.intensity += 4 * w.flash;
+        hemi.color.lerp(this.flashColor, Math.min(1, w.flash));
       }
       world.exposure *= 1 + 0.6 * w.flash;
     }

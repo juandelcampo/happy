@@ -23,6 +23,8 @@ export interface World3D {
   scene: THREE.Scene;
   rock: THREE.Mesh;
   sun: THREE.DirectionalLight;
+  /** La luz del cielo (la del mundo: el meteorito trae otra). */
+  hemi: THREE.HemisphereLight;
   sky: Sky;
   sign: Sign | null;
   /** El mar de nubes (si este tramo lo tiene); se dibuja en el posprocesado. */
@@ -186,6 +188,7 @@ export function buildWorld(): World3D {
     scene,
     rock,
     sun,
+    hemi,
     sky,
     sign,
     cloudSea,
