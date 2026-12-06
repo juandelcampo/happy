@@ -314,9 +314,13 @@ interface Block {
   r: number;
   /** En pie, donde estaba (una torre): sus capas siguen horizontales. */
   standing?: boolean;
+  /** Un bolón: piedra gastada, redonda (a y b son sus radios). */
+  round?: boolean;
 }
 
 export const BLOCKS: Block[] = [];
+const BLOCK_GRID = new Map<number, number[]>();
+const NO_BLOCKS: number[] = [];
 
 /** Distancia con signo a un rectángulo redondeado (negativa adentro). */
 function rectSd(px: number, pz: number, a: number, b: number, r: number): number {
@@ -328,6 +332,13 @@ function blockHeight(bl: Block, x: number, z: number, g: number): number {
   const dx = x - bl.x, dz = z - bl.z;
   const c = Math.cos(bl.yaw), s = Math.sin(bl.yaw);
   const la = dx * c + dz * s, lb = -dx * s + dz * c;
+  if (bl.round) {
+    // Medio huevo, de costados casi a pique abajo y lomo redondo arriba.
+    const q = (la / bl.a) ** 2 + (lb / bl.b) ** 2;
+    if (q >= 1) return -Infinity;
+    const dome = (1 - q) ** 0.42;
+    return g + (bl.h + la * bl.ta + lb * bl.tb) * dome + (valueNoise(x / 1.9 + bl.x, z / 1.9) - 0.5) * 0.25 * dome;
+  }
   const sd = rectSd(la, lb, bl.a, bl.b, Math.min(bl.r * 2, bl.a, bl.b));
   if (sd >= 0) return -Infinity;
   const top = g + bl.h + la * bl.ta + lb * bl.tb + (valueNoise(x / 3.7 + bl.x, z / 3.7) - 0.5) * 0.8;
@@ -627,10 +638,10 @@ function placeBlocks(): void {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
-  const clear = (x: number, z: number, rad: number, margin: number, force: boolean) => {
+  const clear = (x: number, z: number, rad: number, margin: number, force: boolean, overlap = false) => {
     const n = nearPath(x, z);
     if (n && n.d < n.hw + rad + margin) return false;
-    for (const b of BLOCKS) if (Math.hypot(b.x - x, b.z - z) < Math.max(b.a, b.b) + rad + 1.5) return false;
+    if (!overlap) for (const b of BLOCKS) if (Math.hypot(b.x - x, b.z - z) < Math.max(b.a, b.b) + rad + 1.5) return false;
     if (force) return true;
     for (const p of PADS) if (Math.hypot(p.x - x, p.z - z) < p.r + rad + 4) return false;
     for (const k of KEEP_CLEAR) if (Math.hypot(k[0] - x, k[1] - z) < k[2] + rad) return false;
@@ -639,11 +650,12 @@ function placeBlocks(): void {
     return true;
   };
   /** Un bloque; `tilt`: cuánto puede estar volcado; `edge`: radio de las aristas. */
-  const put = (x: number, z: number, a: number, b: number, h: number, yaw: number, o: { margin?: number; tilt?: number; edge?: number; force?: boolean; standing?: boolean } = {}) => {
-    const rad = Math.hypot(a, b);
-    if (!clear(x, z, rad, o.margin ?? 2.5, o.force ?? false)) return false;
+  const put = (x: number, z: number, a: number, b: number, h: number, yaw: number, o: { margin?: number; tilt?: number; edge?: number; force?: boolean; standing?: boolean; round?: boolean; overlap?: boolean } = {}) => {
+    const rad = o.round ? Math.max(a, b) : Math.hypot(a, b);
+    if (!clear(x, z, rad, o.margin ?? 2.5, o.force ?? false, o.overlap)) return false;
     const tilt = o.tilt ?? 0.4;
-    BLOCKS.push({ x, z, yaw, a, b, h, ta: (rnd() - 0.5) * tilt, tb: (rnd() - 0.5) * tilt, r: Math.min(o.edge ?? 0.6 + rnd() * 0.9, a * 0.4, b * 0.4), standing: o.standing });
+    // Aristas gastadas: la arenisca se redondea (las fotos del pie del muro).
+    BLOCKS.push({ x, z, yaw, a, b, h, ta: (rnd() - 0.5) * tilt, tb: (rnd() - 0.5) * tilt, r: Math.min(o.edge ?? 1.1 + rnd() * 1.6, a * 0.45, b * 0.45), standing: o.standing, round: o.round });
     return true;
   };
   // Al pie del rellano, el bloque grande contra el que quedó el basural.
@@ -681,6 +693,45 @@ function placeBlocks(): void {
     const a = 5 + rnd() * 8;
     if (put(x, z, a, a * (0.5 + rnd() * 0.3), 5 + rnd() * 9, rnd() * Math.PI, { margin: 6 })) k++;
   }
+  // Bolones apilados contra el pie de la cara: uno grande y los que se le
+  // juntaron alrededor, medio enterrados en la arena.
+  for (let k = 0, tries = 0; k < 7 && tries < 300; tries++) {
+    const x = -135 + rnd() * 275;
+    const z = frontZ(x) + 3 + rnd() * 9;
+    const R = 3.2 + rnd() * 2.2;
+    if (!put(x, z, R, R * (0.75 + rnd() * 0.2), R * (0.85 + rnd() * 0.3), rnd() * Math.PI, { round: true, tilt: 0.15, margin: 3 })) continue;
+    k++;
+    const m = 3 + Math.floor(rnd() * 5);
+    for (let j = 0; j < m; j++) {
+      const a = rnd() * Math.PI * 2, d = R * (0.7 + rnd() * 0.8);
+      const r = 1.1 + rnd() * 2.2;
+      put(x + Math.cos(a) * d, z + Math.sin(a) * d, r, r * (0.7 + rnd() * 0.3), r * (0.8 + rnd() * 0.4), rnd() * Math.PI, { round: true, tilt: 0.25, margin: 2, overlap: true });
+    }
+  }
+  // Piedras redondas sueltas a los costados de la huella, hasta la grieta.
+  for (let i = 0; i < PATH.length; i += 5) {
+    const p = PATH[i];
+    if (p.slot > 0.1 || rnd() > 0.55) continue;
+    const q = PATH[Math.min(PATH.length - 1, i + 1)], o = PATH[Math.max(0, i - 1)];
+    const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
+    const side = rnd() < 0.5 ? -1 : 1, off = p.hw + 2.5 + rnd() * 7;
+    const r = 0.8 + rnd() ** 2 * 2;
+    const x = p.x + (-tz / tl) * side * off, z = p.z + (tx / tl) * side * off;
+    if (mesaInside(x, z) > -4) continue;
+    put(x, z, r, r * (0.7 + rnd() * 0.3), r * (0.7 + rnd() * 0.5), rnd() * Math.PI, { round: true, tilt: 0.3, margin: 1.5 });
+  }
+  // Índice: qué bloques tocan cada celda de 16 m.
+  BLOCK_GRID.clear();
+  BLOCKS.forEach((bl, i) => {
+    const reach = Math.hypot(bl.a, bl.b) + 1;
+    for (let bx = Math.floor((bl.x - reach) / 16); bx <= Math.floor((bl.x + reach) / 16); bx++)
+      for (let bz = Math.floor((bl.z - reach) / 16); bz <= Math.floor((bl.z + reach) / 16); bz++) {
+        const key = (bx + 100) * 1000 + bz + 100;
+        let a = BLOCK_GRID.get(key);
+        if (!a) BLOCK_GRID.set(key, (a = []));
+        a.push(i);
+      }
+  });
 }
 
 /** Lugares de la base donde no puede caer un bloque (x, z, radio): las cosas del camino. */
@@ -731,10 +782,12 @@ export function baseHeight(x: number, z: number, g: number): number {
   const ground = h;
   if (keep > 0) {
     h += talus(x, z) * keep;
-    for (const bl of BLOCKS) {
+    for (const bi of BLOCK_GRID.get((Math.floor(x / 16) + 100) * 1000 + Math.floor(z / 16) + 100) ?? NO_BLOCKS) {
+      const bl = BLOCKS[bi];
       const reach = Math.hypot(bl.a, bl.b) + 1;
       if (Math.abs(x - bl.x) > reach || Math.abs(z - bl.z) > reach) continue;
-      const hb = blockHeight(bl, x, z, ground - 0.6);
+      // Los bolones se apoyan en el suelo (no 60 cm abajo, como los bloques).
+      const hb = blockHeight(bl, x, z, ground - (bl.round ? 0.35 : 0.6));
       // El bloque, asentado: la arena se junta contra su pie.
       h += (smax(h, hb, 3) - h) * keep;
     }
@@ -823,7 +876,12 @@ export function blockAt(x: number, z: number, pad = 0.5): number {
     const reach = Math.hypot(bl.a, bl.b) + pad;
     if (dx * dx + dz * dz > reach * reach) continue;
     const c = Math.cos(bl.yaw), s = Math.sin(bl.yaw);
-    if (rectSd(dx * c + dz * s, -dx * s + dz * c, bl.a, bl.b, Math.min(bl.r * 2, bl.a, bl.b)) < pad) return i;
+    const la = dx * c + dz * s, lb = -dx * s + dz * c;
+    if (bl.round) {
+      if ((la / (bl.a + pad)) ** 2 + (lb / (bl.b + pad)) ** 2 < 1) return i;
+      continue;
+    }
+    if (rectSd(la, lb, bl.a, bl.b, Math.min(bl.r * 2, bl.a, bl.b)) < pad) return i;
   }
   return -1;
 }
