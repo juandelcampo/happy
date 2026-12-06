@@ -1,0 +1,111 @@
+// El aire: la niebla de todos los materiales, exponencial y por altura, en
+// vez de la lineal de three. Se cierra pareja con la distancia (los planos se
+// separan: el frente nítido, el medio gris, el fondo casi borrado), pesa más
+// abajo (una capa baja de polvo que llena el desierto de la base y que desde
+// arriba se ve como un mar) y se aclara hacia el sol (el resplandor del aire
+// cargado, sin disco).
+//
+// Sigue mandando la niebla de la escena (scene.fog, THREE.Fog): su color, y
+// near/far, que ahora son dónde empieza y hasta dónde llega a cerrarse
+// (casi entera) el aire de la altura del jugador. Todo lo que ya la movía
+// (la hora, la nube, la lluvia, la tormenta) sigue igual. Lo nuevo va en
+// `haze`, que comparten todos los materiales (un uniform struct: three copia
+// por referencia los valores que son objetos sueltos).
+
+import * as THREE from 'three';
+
+/** Lo que lee el shader; se actualiza por cuadro con `updateHaze`. */
+export const haze = {
+  /** De la vista al mundo (la cámara): para saber la altura de cada punto. */
+  viewInv: new THREE.Matrix4(),
+  on: 1,
+  /** m delante de la cámara sin aire (fog.near). */
+  start: 20,
+  /** 1/m: el aire de todos lados (sale de fog.near/far). */
+  dens: 0.01,
+  /** 1/m: la capa baja, a la altura `lowY` (crece hacia abajo, se afina hacia arriba). */
+  low: 0,
+  lowY: 0,
+  /** m: cada cuánto se divide por e la capa baja al subir. */
+  lowH: 22,
+  /** Hacia dónde está el sol (unitario) y cuánto se aclara el aire hacia él. */
+  sunDir: new THREE.Vector3(0, 1, 0),
+  sunCol: new THREE.Color(0, 0, 0),
+  sunPow: 6,
+};
+
+const GLSL_STRUCT = /* glsl */ `
+struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; };
+uniform HazeFog haze;
+`;
+
+let patched = false;
+
+/** Parcha los pedazos de shader de la niebla y suma el uniform a los materiales de three. Antes del primer render. */
+export function installHaze(): void {
+  if (patched) return;
+  patched = true;
+  const C = THREE.ShaderChunk;
+  C.fog_pars_vertex = C.fog_pars_vertex.replace(
+    'varying float vFogDepth;',
+    `varying float vFogDepth;\n#ifndef FOG_EXP2\nvarying vec3 vFogWorld;\n${GLSL_STRUCT}#endif`,
+  );
+  C.fog_vertex = C.fog_vertex.replace(
+    'vFogDepth = - mvPosition.z;',
+    'vFogDepth = - mvPosition.z;\n\t#ifndef FOG_EXP2\n\tvFogWorld = ( haze.viewInv * mvPosition ).xyz;\n\t#endif',
+  );
+  C.fog_pars_fragment = C.fog_pars_fragment.replace(
+    'uniform float fogFar;',
+    `uniform float fogFar;\n\t\tvarying vec3 vFogWorld;\n${GLSL_STRUCT}`,
+  );
+  if (!C.fog_fragment.includes('smoothstep( fogNear, fogFar, vFogDepth )')) {
+    console.warn('haze: cambió fog_fragment de three; queda la niebla lineal.');
+    return;
+  }
+  C.fog_fragment = /* glsl */ `
+#ifdef USE_FOG
+	vec3 fogTint = fogColor;
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+	#else
+		float fogFactor;
+		if ( haze.on > 0.5 ) {
+			vec3 ray = vFogWorld - cameraPosition;
+			float dist = max( length( ray ), 1e-3 );
+			vec3 dir = ray / dist;
+			// Desde donde empieza el aire hasta el punto: la densidad cae con
+			// la altura (exponencial); su integral a lo largo del rayo es exacta.
+			float s0 = min( haze.start, dist );
+			float d = dist - s0;
+			float y0 = cameraPosition.y + dir.y * s0;
+			float x = dir.y * d / haze.lowH;
+			float lin = abs( x ) < 1e-3 ? 1.0 - 0.5 * x : ( 1.0 - exp( - x ) ) / x;
+			float lowAt = haze.low * exp( clamp( ( haze.lowY - y0 ) / haze.lowH, -40.0, 4.0 ) );
+			float tau = d * ( haze.dens + lowAt * lin );
+			fogFactor = 1.0 - exp( - tau );
+			fogTint += haze.sunCol * pow( max( dot( dir, haze.sunDir ), 0.0 ), haze.sunPow );
+		} else {
+			fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+		}
+	#endif
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );
+#endif
+`;
+  // Los materiales de three copian sus uniforms de ShaderLib al compilar.
+  for (const lib of Object.values(THREE.ShaderLib) as { uniforms: Record<string, THREE.IUniform> }[]) {
+    if (lib.uniforms && 'fogColor' in lib.uniforms) lib.uniforms.haze = { value: haze };
+  }
+}
+
+/** Cuánto aire por metro para que, pasando `near`, a `far` quede ~95 % cerrado (con `k` = 3). */
+export function hazeDensity(near: number, far: number, k: number): number {
+  return k / Math.max(1, far - near);
+}
+
+/** Por cuadro, antes de dibujar: la cámara. */
+export function updateHazeCamera(cam: THREE.Camera): void {
+  cam.updateMatrixWorld();
+  haze.viewInv.copy(cam.matrixWorld);
+}
+
+installHaze();

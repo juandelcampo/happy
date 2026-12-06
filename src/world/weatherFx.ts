@@ -7,6 +7,9 @@
 import * as THREE from 'three';
 import { CloudLayer, cloudLight, cloudShadowUniforms } from './cloudShadow.ts';
 import { Precipitation } from './precip.ts';
+import { P } from '../config.ts';
+import { haze, hazeDensity, updateHazeCamera } from '../render/haze.ts';
+import { heightAt, terrain } from './terrain.ts';
 import type { World3D } from './scene.ts';
 import type { WeatherState } from './weather.ts';
 
@@ -26,7 +29,12 @@ export class WeatherFx {
   private hemi: THREE.HemisphereLight | null = null;
   private grey = new THREE.Color(0x8b9196);
   private flashColor = new THREE.Color(0xdfe6ff);
-  private sandColor = new THREE.Color(0xc4a07a);
+  private sandColor = new THREE.Color();
+  /** El aire de la tormenta de arena: ocre apagado, casi oliva (el horizonte de la referencia). */
+  private ochre = new THREE.Color(0xaf8d52);
+  private ochreLum = 0;
+  /** Altura del pie de la montaña: ahí la capa baja de polvo es más densa. */
+  private baseY = 0;
   private snowAir = new THREE.Color();
   private sunDir = new THREE.Vector3();
   /** 0..1: el polvo que hay ahora donde está la cámara (para el aire que tiembla, etc.). */
@@ -40,6 +48,9 @@ export class WeatherFx {
   /** `dry`: objetos que no se mojan (los brazos, el cuerpo de la sombra). */
   constructor(private scene: THREE.Scene, private dry: THREE.Object3D[]) {
     scene.add(this.precip.group);
+    this.ochreLum = lum(this.ochre);
+    const T = terrain();
+    this.baseY = heightAt(T.start.x, T.start.z);
     scene.add(this.clouds.mesh);
     this.dry.push(this.precip.group, this.clouds.mesh);
   }
@@ -80,19 +91,22 @@ export class WeatherFx {
     if (fog) {
       fog.color.lerp(this.grey, 0.5 * w.cloud);
       fog.far *= 1 - 0.55 * w.rain;
-      // Polvo: el aire se pone del color de la arena y se ve menos lejos.
+      // Arena: abajo el aire es ocre (con la luz que haya: el brillo lo pone
+      // la hora, el color la arena); en la ladera, las ráfagas de polvo lo
+      // tiñen y lo cierran.
+      const sandK = Math.min(1, P.hazeSand * w.sand + 0.3 * this.dustNow);
+      if (sandK > 0.001) {
+        this.sandColor.copy(this.ochre).multiplyScalar(lum(fog.color) / this.ochreLum);
+        fog.color.lerp(this.sandColor, sandK);
+      }
       if (this.dustNow > 0.001) {
-        const lum = fog.color.r * 0.3 + fog.color.g * 0.59 + fog.color.b * 0.11;
-        this.sandColor.setHex(0xc4a07a).multiplyScalar(lum / 0.62);
-        fog.color.lerp(this.sandColor, 0.3 * this.dustNow);
         fog.far *= 1 - 0.22 * this.dustNow;
         fog.near *= 1 - 0.35 * this.dustNow;
       }
       fog.near *= 1 - 0.6 * w.rain;
       // Tormenta de nieve: blanco cerrado (con la luz que haya: de noche, gris).
       if (w.storm > 0.001) {
-        const lum = fog.color.r * 0.3 + fog.color.g * 0.59 + fog.color.b * 0.11;
-        this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum * 1.6));
+        this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum(fog.color) * 1.6));
         fog.color.lerp(this.snowAir, 0.65 * w.storm);
         // En pleno, a unos 30 m ya no se ve nada; a 15, apenas la forma de las paredes.
         // Exponencial, como en la nube (scene.ts): se cierra parejo.
@@ -108,11 +122,27 @@ export class WeatherFx {
       this.clouds.update(cam.position, fog.color);
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
-      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, Math.min(1, w.flash)));
+      // En la arena el cielo también es aire: sin horizonte, del mismo color.
+      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, 0.7 * w.sand, Math.min(1, w.flash)));
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
       // el cielo, deja las masas como siluetas contra él. Adentro de la nube
-      // y en la tormenta, no (ahí el aire es blanco).
-      fog.color.multiplyScalar(1 - 0.5 * (1 - world.inCloud) * (1 - w.storm));
+      // y en la tormenta, no (ahí el aire es blanco); en la arena, poco (el
+      // horizonte de la referencia es apenas más oscuro que el cielo).
+      fog.color.multiplyScalar(1 - 0.5 * (1 - world.inCloud) * (1 - w.storm) * (1 - 0.6 * w.sand));
+
+      // El aire (render/haze.ts): cuánto hay, la capa baja y el brillo hacia el sol.
+      updateHazeCamera(cam);
+      haze.start = fog.near;
+      haze.dens = hazeDensity(fog.near, fog.far, P.hazeK);
+      haze.low = P.hazeLow;
+      haze.lowY = this.baseY;
+      haze.lowH = P.hazeLowH;
+      const sd = world.sky.state.sunDir;
+      haze.sunDir.copy(sd);
+      // Con el sol arriba y el cielo abierto; el polvo lo abre más (se dispersa ancho).
+      const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm);
+      haze.sunCol.copy(sun.color).multiply(fog.color).multiplyScalar(glow);
+      haze.sunPow = 8 - 4 * sandK;
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
     if (w.flash > 0.001) {
@@ -161,4 +191,9 @@ export class WeatherFx {
       }
     });
   }
+}
+
+/** Luminancia (lineal). */
+function lum(c: THREE.Color): number {
+  return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
 }

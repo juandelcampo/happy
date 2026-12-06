@@ -110,6 +110,12 @@ export const P = {
 
   // Clima (world/weather.ts): la lluvia moja el suelo.
   weatherForce: -1, // panel: forzar lluvia 0..1 (-1 = según la zona)
+  // El aire (render/haze.ts): niebla exponencial y por altura.
+  hazeK: 2.2, // cuánto aire: a fog.far queda cerrado 1 − e^(−k) (3: 95 %)
+  hazeLow: 0.012, // 1/m: la capa baja de polvo, al pie de la montaña
+  hazeLowH: 22, // m: cada cuánto se afina por e al subir
+  hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
+  hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo
   wetGrip: 0.3, // empapado, la piedra agarra el suelo esto menos (×)

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import './style.css';
 import './render/darkLights.ts';
+import './render/haze.ts';
 import { Ascent } from './ascent.ts';
 import { ProtoAudio } from './audio/proto.ts';
 import { RockFeel } from './audio/rockFeel.ts';

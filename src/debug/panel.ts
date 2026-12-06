@@ -158,6 +158,11 @@ export class DebugPanel {
 
     const wx = g.addFolder('Clima');
     wx.add(P, 'weatherForce', -1, 1, 0.05).name('forzar lluvia (−1: según la zona)');
+    wx.add(P, 'hazeK', 0, 6, 0.05).name('aire: cuánto (× hasta fog.far)');
+    wx.add(P, 'hazeLow', 0, 0.06, 0.001).name('aire: capa baja (1/m)');
+    wx.add(P, 'hazeLowH', 4, 80, 1).name('aire: capa baja, espesor (m)');
+    wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
+    wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add({ mojar: () => (weather().wet = 1) }, 'mojar').name('Empapar el suelo');
     wx.add({ secar: () => (weather().wet = 0) }, 'secar').name('Secar el suelo');
     wx.add({ cerca: () => strike(350) }, 'cerca').name('Rayo cerca');
