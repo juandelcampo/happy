@@ -93,6 +93,8 @@ uniform float sunGlow;
 uniform float band;
 uniform vec3 fogColor;
 uniform float fogMix;
+uniform vec3 hazeSun;  // el resplandor del aire hacia el sol (render/haze.ts)
+uniform float hazePow;
 uniform vec3 cloudDark;
 uniform vec3 cloudLit;
 uniform float clouds;
@@ -221,7 +223,11 @@ void main() {
     vec4 m = moonDisc(d);
     c = mix(c, m.rgb, m.a * moon);
   }
-  c = mix(c, fogColor, fogMix);
+  // El velo del aire: tapa los detalles (vetas, estrellas, disco) y deja
+  // un color apenas más claro hacia arriba y el resplandor del sol, el
+  // mismo que el aire sobre el terreno (sin borde entre los dos).
+  vec3 veil = fogColor * (1.0 + 0.22 * smoothstep(0.0, 0.7, e)) + hazeSun * pow(s, hazePow);
+  c = mix(c, veil, fogMix);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -254,6 +260,8 @@ export class Sky {
         band: { value: 0 },
         fogColor: { value: new THREE.Color() },
         fogMix: { value: 0 },
+        hazeSun: { value: new THREE.Color(0, 0, 0) },
+        hazePow: { value: 8 },
         cloudDark: { value: new THREE.Color() },
         cloudLit: { value: new THREE.Color() },
         clouds: { value: 0 },
@@ -317,6 +325,12 @@ export class Sky {
   }
 
   /** Después de calcular la niebla final (con nubes): fundir el cielo. */
+  /** El resplandor del aire hacia el sol (el mismo que en haze.ts). */
+  setHaze(sun: THREE.Color, pow: number): void {
+    (this.mat.uniforms.hazeSun.value as THREE.Color).copy(sun);
+    this.mat.uniforms.hazePow.value = pow;
+  }
+
   setFog(color: THREE.Color, mix: number): void {
     (this.mat.uniforms.fogColor.value as THREE.Color).copy(color);
     this.mat.uniforms.fogMix.value = mix;

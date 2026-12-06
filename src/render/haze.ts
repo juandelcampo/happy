@@ -32,10 +32,12 @@ export const haze = {
   sunDir: new THREE.Vector3(0, 1, 0),
   sunCol: new THREE.Color(0, 0, 0),
   sunPow: 6,
+  /** El color del aire cerrado del todo: el del cielo en el horizonte. Lo lejano termina ahí, sin borde. */
+  farCol: new THREE.Color(0.5, 0.5, 0.5),
 };
 
 const GLSL_STRUCT = /* glsl */ `
-struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; };
+struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; };
 uniform HazeFog haze;
 `;
 
@@ -83,6 +85,9 @@ export function installHaze(): void {
 			float lowAt = haze.low * exp( clamp( ( haze.lowY - y0 ) / haze.lowH, -40.0, 4.0 ) );
 			float tau = d * ( haze.dens + lowAt * lin );
 			fogFactor = 1.0 - exp( - tau );
+			// Cuanto más cerrado, más del color del cielo: donde termina el
+			// terreno no queda un borde contra él.
+			fogTint = mix( fogColor, haze.farCol, smoothstep( 0.5, 1.0, fogFactor ) );
 			fogTint += haze.sunCol * pow( max( dot( dir, haze.sunDir ), 0.0 ), haze.sunPow );
 		} else {
 			fogFactor = smoothstep( fogNear, fogFar, vFogDepth );

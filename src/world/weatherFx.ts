@@ -123,7 +123,10 @@ export class WeatherFx {
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
       // En la arena el cielo también es aire: sin horizonte, del mismo color.
-      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, 0.7 * w.sand, Math.min(1, w.flash)));
+      // El cielo, velado por el aire en toda la subida; limpio solo en la cima.
+      const veil = P.skyVeil * (1 - w.clear);
+      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
+      haze.farCol.copy(fog.color);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
       // el cielo, deja las masas como siluetas contra él. Adentro de la nube
       // y en la tormenta, no (ahí el aire es blanco); en la arena, poco (el
@@ -143,6 +146,7 @@ export class WeatherFx {
       const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm);
       haze.sunCol.copy(sun.color).multiply(fog.color).multiplyScalar(glow);
       haze.sunPow = 8 - 4 * sandK;
+      world.sky.setHaze(haze.sunCol, haze.sunPow);
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
     if (w.flash > 0.001) {

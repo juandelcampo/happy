@@ -36,6 +36,8 @@ export interface WeatherState {
   dust: number;
   /** 0..1: el aire de arena de la base (ocre, caliente); se va apagando al subir por la ladera. */
   sand: number;
+  /** 0..1: el cielo limpio, sin velo (solo llegando a la cima). */
+  clear: number;
   wet: number; // 0..1: suelo mojado (acumulado)
   time: number; // s
   flash: number; // 0..1: luz del relámpago en este momento
@@ -43,7 +45,7 @@ export interface WeatherState {
   thunders: { at: number; distance: number }[];
 }
 
-const W: WeatherState = { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, wet: 0, time: 0, flash: 0, thunders: [] };
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, wet: 0, time: 0, flash: 0, thunders: [] };
 
 // Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
 let nextStrike = 40;
@@ -67,7 +69,7 @@ export function weather(): WeatherState {
 
 /** Vuelve al clima de la base (al reiniciar). */
 export function resetWeather(): void {
-  Object.assign(W, { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, wet: 0, time: 0, flash: 0, thunders: [] });
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, wet: 0, time: 0, flash: 0, thunders: [] });
   nextStrike = 40;
   strikeAt = -1;
 }
@@ -80,7 +82,7 @@ export function updateWeather(h: number, dt: number): void {
   W.time += dt;
   const t = W.time;
   const c = terrain().clouds;
-  let cloud = 0, rain = 0, snow = 0, storm = 0, wind = 0.15, heat = 0, shade = 0, dust = 0, sand = 0;
+  let cloud = 0, rain = 0, snow = 0, storm = 0, wind = 0.15, heat = 0, shade = 0, dust = 0, sand = 0, clear = 0;
   if (c) {
     const cb = c.bottom, ct = c.top;
     // Variación lenta: la lluvia no es igual cada vez (0,6..1).
@@ -101,6 +103,8 @@ export function updateWeather(h: number, dt: number): void {
     // El aire de arena: entero en el desierto y se apaga de a poco por toda
     // la ladera, antes de la lluvia (sin borde: se pasa de un aire al otro).
     sand = 1 - smoothstep(cb * 0.12, cb * 0.5, h);
+    // Pasada la tormenta, el velo del cielo se levanta: arriba se ve todo.
+    clear = smoothstep(ct + 55, ct + 85, h);
   }
   // Forzado desde el panel (para probar): -1 = automático.
   if (P.weatherForce >= 0) {
@@ -116,6 +120,7 @@ export function updateWeather(h: number, dt: number): void {
   W.wind += (wind - W.wind) * k;
   W.heat += (heat * (1 - W.cloud) - W.heat) * k;
   W.shade += (shade - W.shade) * k;
+  W.clear += (clear - W.clear) * k;
   W.sand += (sand * (1 - 0.7 * W.rain) - W.sand) * k;
   // Mojado, el polvo no se levanta.
   W.dust += (dust * (1 - W.wet) * (1 - W.rain) - W.dust) * k;

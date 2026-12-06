@@ -163,6 +163,7 @@ export class DebugPanel {
     wx.add(P, 'hazeLowH', 4, 80, 1).name('aire: capa baja, espesor (m)');
     wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
+    wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
     wx.add({ mojar: () => (weather().wet = 1) }, 'mojar').name('Empapar el suelo');
     wx.add({ secar: () => (weather().wet = 0) }, 'secar').name('Secar el suelo');
     wx.add({ cerca: () => strike(350) }, 'cerca').name('Rayo cerca');
