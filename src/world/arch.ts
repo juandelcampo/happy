@@ -137,3 +137,95 @@ function rockArch(A: RockArch): THREE.Mesh {
   mesh.name = A.name;
   return mesh;
 }
+
+/**
+ * La luz que entra por los huecos del techo del túnel: haces en el aire
+ * (polvo iluminado), inclinados según dónde esté el sol, más fuertes cuanto
+ * más fuerte el sol (de noche, la luna; con nubes, casi nada). Láminas
+ * verticales cruzadas, sumadas, con los bordes suaves.
+ */
+export function buildBeams(sun: THREE.DirectionalLight): THREE.Object3D | null {
+  if (terrain().name !== 'montaña') return null;
+  const T = TUNNEL;
+  const nx = -T.tz, nz = T.tx;
+  const pos: number[] = [], uv: number[] = [];
+  const idx: number[] = [];
+  let yTopAll = -Infinity;
+  for (let g = 0; g + 1 < T.slabs.length; g++) {
+    const s0 = T.slabs[g][1], s1 = T.slabs[g + 1][0];
+    const c = T.at((s0 + s1) / 2);
+    const a = (s1 - s0) / 2 - 0.3, b = 4.2;
+    const yTop = c.h + 12, yBot = c.h - 0.5;
+    yTopAll = Math.max(yTopAll, yTop);
+    const CARDS = 5;
+    for (let k = 0; k < CARDS; k++) {
+      const th = (k / CARDS) * Math.PI;
+      const ct = Math.cos(th), st = Math.sin(th);
+      // Hasta el borde del hueco en esa dirección (una elipse).
+      const r = 1 / Math.hypot(ct / a, st / b);
+      const dx = T.tx * ct + nx * st, dz = T.tz * ct + nz * st;
+      const base = pos.length / 3;
+      for (const [u, v] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+        pos.push(c.x + dx * r * u, v ? yTop : yBot, c.z + dz * r * u);
+        uv.push(u, v);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const uniforms = {
+    shear: { value: new THREE.Vector2() },
+    yTop: { value: yTopAll },
+    tint: { value: new THREE.Color() },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform vec2 shear;
+      uniform float yTop;
+      varying vec2 vUv;
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        // La luz baja alejándose del sol.
+        w.xz += shear * (yTop - w.y);
+        vUv = uv;
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 tint;
+      varying vec2 vUv;
+      varying vec3 vW;
+      void main() {
+        float edge = pow(max(0.0, 1.0 - vUv.x * vUv.x), 1.6);
+        float vert = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y));
+        // Hebras de polvo: más y menos luz a lo largo.
+        float streak = 0.65 + 0.35 * sin(vUv.x * 9.0 + vW.y * 0.35 + sin(vUv.x * 23.0) * 0.8);
+        gl_FragColor = vec4(tint * edge * vert * streak, 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'haces';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 5;
+  const dir = new THREE.Vector3();
+  mesh.onBeforeRender = () => {
+    dir.subVectors(sun.position, sun.target.position).normalize();
+    // Con el sol bajo, la luz no llega al fondo de la ranura.
+    const up = THREE.MathUtils.smoothstep(dir.y, 0.25, 0.5);
+    const k = Math.max(0, Math.min(1, sun.intensity / 3)) * up;
+    const h = Math.max(dir.y, 0.25);
+    uniforms.shear.value.set(-dir.x / h, -dir.z / h);
+    if (uniforms.shear.value.length() > 1.2) uniforms.shear.value.setLength(1.2);
+    uniforms.tint.value.copy(sun.color).multiplyScalar(0.07 * k);
+  };
+  return mesh;
+}
