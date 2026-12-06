@@ -502,6 +502,22 @@ function poolWater(): THREE.Object3D {
   return g;
 }
 
+/** Una sola pieza del modelo (la i-ésima malla), centrada y apoyada como si fuera el modelo entero. */
+function onlyPart(model: THREE.Group, i: number): THREE.Group {
+  const g = model.clone(true);
+  const meshes: THREE.Mesh[] = [];
+  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  const keep = meshes[i % meshes.length];
+  for (const m of meshes) if (m !== keep) m.removeFromParent();
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(keep, true);
+  const c = box.getCenter(new THREE.Vector3());
+  const scene = g.children[0];
+  scene.position.set(scene.position.x - c.x, scene.position.y - box.min.y, scene.position.z - c.z);
+  g.userData = { ...model.userData, size: box.getSize(new THREE.Vector3()) };
+  return g;
+}
+
 function visibleUp(o: THREE.Object3D): boolean {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
   return true;
@@ -534,8 +550,9 @@ export class Props {
     }
   }
 
-  private place(r: Resolved, model: THREE.Group): THREE.Object3D {
+  private place(r: Resolved, whole: THREE.Group): THREE.Object3D {
     const p = r.place;
+    const model = p.part !== undefined ? onlyPart(whole, p.part) : whole;
     const size = model.userData.size as THREE.Vector3;
     const ref = p.byHeight ? size.y : Math.max(size.x, size.y, size.z);
     const k = p.size / Math.max(1e-6, ref);

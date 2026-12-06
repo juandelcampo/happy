@@ -51,9 +51,47 @@ export interface Place {
   noParapet?: boolean;
   /** Tallado en la montaña: la roca de las paredes (la misma textura, proyectada en el mundo, del color de la pared de al lado). */
   carved?: boolean;
+  /** Sólo una de las piezas del modelo (la i-ésima malla): las columnas vienen cuatro en un archivo. */
+  part?: number;
 }
 
 const OUT = -Math.PI / 2;
+
+/** La meseta, del rellano (-150, -105) hacia (-182, -62): t m a lo largo, off m al costado. */
+const COLUMNS: Place[] = (() => {
+  const ax = -150, az = -105, dx = -182 - ax, dz = -62 - az, L = Math.hypot(dx, dz);
+  const ux = dx / L, uz = dz / L;
+  // [t, off, alto, pieza, hundido, giro, volcado]
+  const G: [number, number, number, number, number, number, number][] = [
+    [14, 6.5, 8.2, 0, 0.4, 0.3, 0],
+    [17, -5.5, 7.1, 1, 0.9, 1.9, 0],
+    [19.5, 9.8, 8.8, 2, 0.3, 4.1, 0.03],
+    [22, -9.0, 6.0, 3, 1.4, 2.6, 0],
+    [24.5, 3.9, 7.6, 1, 0.6, 5.2, 0],
+    [27, -3.6, 8.5, 0, 0.5, 0.9, -0.04],
+    [29, 12.5, 5.2, 3, 1.1, 3.3, 0],
+    [31.5, -7.2, 7.9, 2, 0.4, 1.2, 0],
+    [33, 6.8, 6.6, 1, 1.0, 4.6, 0.06],
+    [36, -12.0, 8.4, 0, 0.7, 2.2, 0],
+    [38.5, 2.4, 4.6, 3, 1.6, 0.4, 0],
+    [41, 9.5, 7.3, 2, 0.5, 5.8, 0],
+  ];
+  return G.map(([t, off, h, part, sink, yaw, tilt]) => ({
+    key: 'columns' as const,
+    at: { x: ax + ux * t + uz * off, z: az + uz * t - ux * off },
+    size: h,
+    byHeight: true,
+    part,
+    sink,
+    yaw,
+    tilt: [tilt, 0] as [number, number],
+    scale3: [0.62, 1, 0.62] as [number, number, number],
+    color: 0xe2d4bc,
+    bright: 2.2,
+    dirt: 0.4,
+    block: 0.7,
+  }));
+})();
 
 // Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
 // los del macizo (massif.ts): el pueblo, las agujas, la escalera (tres), la
@@ -143,6 +181,10 @@ export const PLACES: Place[] = [
   // donde se llega: se lo ve primero en la bruma, con los brazos estirados;
   // el camino pasa al costado, debajo de su brazo.
   { key: 'stoneBaby', at: { x: -203, z: 2 }, size: 45, byHeight: true, worldYaw: -Math.PI / 2, carved: true, sink: 0.6, block: 15 },
+  // Las columnas: un bosquecito de fustes finos, sueltos, unos más hundidos
+  // en la arena que otros, alguno apenas torcido; el camino pasa entre ellos.
+  // De qué templo eran, no se sabe.
+  ...COLUMNS,
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },
