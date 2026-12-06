@@ -170,7 +170,8 @@ export class WeatherAudio {
     // Ráfagas: el viento sube y baja, y cambia de tono.
     // La ráfaga que empuja se oye venir: más fuerte y más aguda.
     const gust = w.gustShape;
-    this.windGain.gain.setTargetAtTime(0.22 * w.wind * gust + 0.12 * w.gust, now, 0.6);
-    this.windFilter.frequency.setTargetAtTime(250 + 450 * w.wind * gust + 500 * w.gust, now, 0.6);
+    // En la tormenta de nieve, el viento no para: más fuerte y más agudo.
+    this.windGain.gain.setTargetAtTime(0.22 * w.wind * gust + 0.12 * w.gust + 0.18 * w.storm * (0.6 + 0.4 * gust), now, 0.6);
+    this.windFilter.frequency.setTargetAtTime(250 + 450 * w.wind * gust + 500 * w.gust + 400 * w.storm, now, 0.6);
   }
 }

@@ -27,6 +27,7 @@ export class WeatherFx {
   private grey = new THREE.Color(0x8b9196);
   private flashColor = new THREE.Color(0xdfe6ff);
   private sandColor = new THREE.Color(0xc4a07a);
+  private snowAir = new THREE.Color();
   private sunDir = new THREE.Vector3();
   /** 0..1: el polvo que hay ahora donde está la cámara (para el aire que tiembla, etc.). */
   dustNow = 0;
@@ -47,7 +48,8 @@ export class WeatherFx {
   apply(w: WeatherState, cam: THREE.Camera, world: World3D, dt: number): void {
     const sun = world.sun;
     // Viento de costado: gira despacio.
-    const k = w.wind * 6 * (0.8 + 0.5 * w.gust);
+    // En la tormenta, la nieve viaja casi de costado.
+    const k = w.wind * 6 * (0.8 + 0.5 * w.gust) * (1 + 1.4 * w.storm);
     this.wind.set(w.windX * k, w.windZ * k);
     const arms = this.armPoints?.(this.armPts) ? this.armPts : null;
     // El polvo llega con las ráfagas (la forma del viento, aunque no empuje).
@@ -87,6 +89,16 @@ export class WeatherFx {
         fog.near *= 1 - 0.35 * this.dustNow;
       }
       fog.near *= 1 - 0.6 * w.rain;
+      // Tormenta de nieve: blanco cerrado (con la luz que haya: de noche, gris).
+      if (w.storm > 0.001) {
+        const lum = fog.color.r * 0.3 + fog.color.g * 0.59 + fog.color.b * 0.11;
+        this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum * 1.6));
+        fog.color.lerp(this.snowAir, 0.65 * w.storm);
+        // En pleno, a unos 30 m ya no se ve nada; a 15, apenas la forma de las paredes.
+        // Exponencial, como en la nube (scene.ts): se cierra parejo.
+        if (fog.far > 28) fog.far = 28 * Math.pow(fog.far / 28, 1 - w.storm);
+        if (fog.near > 1) fog.near = Math.pow(fog.near, 1 - w.storm);
+      }
       if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.grey, 0.4 * w.cloud);
       // Relámpago: el cielo y la niebla se encienden de golpe.
       if (w.flash > 0.001) {
@@ -96,7 +108,7 @@ export class WeatherFx {
       this.clouds.update(cam.position, fog.color);
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
-      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, Math.min(1, w.flash)));
+      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, Math.min(1, w.flash)));
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
     if (w.flash > 0.001) {

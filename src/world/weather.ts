@@ -17,7 +17,9 @@ import { terrain } from './terrain.ts';
 export interface WeatherState {
   cloud: number; // 0..1: cielo cubierto
   rain: number; // 0..1
-  snow: number; // 0..1: nieve que cae
+  snow: number; // 0..1: nieve que cae (0,5: nevada; 1: tormenta)
+  /** 0..1: tormenta de nieve (la salida, recién arriba de las nubes): viento de costado, blanco cerrado. */
+  storm: number;
   wind: number; // 0..1
   /** Hacia dónde sopla (unitario, en x/z): gira despacio. */
   windX: number;
@@ -39,7 +41,7 @@ export interface WeatherState {
   thunders: { at: number; distance: number }[];
 }
 
-const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] };
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] };
 
 // Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
 let nextStrike = 40;
@@ -63,7 +65,7 @@ export function weather(): WeatherState {
 
 /** Vuelve al clima de la base (al reiniciar). */
 export function resetWeather(): void {
-  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] });
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] });
   nextStrike = 40;
   strikeAt = -1;
 }
@@ -76,7 +78,7 @@ export function updateWeather(h: number, dt: number): void {
   W.time += dt;
   const t = W.time;
   const c = terrain().clouds;
-  let cloud = 0, rain = 0, snow = 0, wind = 0.15, heat = 0, shade = 0, dust = 0;
+  let cloud = 0, rain = 0, snow = 0, storm = 0, wind = 0.15, heat = 0, shade = 0, dust = 0;
   if (c) {
     const cb = c.bottom, ct = c.top;
     // Variación lenta: la lluvia no es igual cada vez (0,6..1).
@@ -87,7 +89,10 @@ export function updateWeather(h: number, dt: number): void {
     // El polvo, en el medio de la ladera; más viento ahí (se oye), sin que empuje.
     dust = smoothstep(cb * 0.2, cb * 0.28, h) * (1 - smoothstep(cb * 0.48, cb * 0.58, h));
     rain = smoothstep(cb * 0.55, cb * 0.85, h) * (1 - 0.6 * smoothstep(cb + 5, cb + 25, h)) * (1 - smoothstep(ct - 25, ct, h)) * vary;
-    snow = smoothstep(ct + 30, ct + 75, h) * (0.7 + 0.3 * Math.sin(t / 41));
+    // Al salir de las nubes, la tormenta: entra de a poco, cierra todo en la
+    // salida y afloja llegando a los planos. Arriba queda nevando, de noche.
+    storm = smoothstep(ct + 12, ct + 30, h) * (1 - smoothstep(ct + 44, ct + 60, h)) * (0.85 + 0.15 * Math.sin(t / 23));
+    snow = Math.max(0.5 * smoothstep(ct + 30, ct + 75, h) * (0.7 + 0.3 * Math.sin(t / 41)), storm);
     wind = 0.15 + 0.3 * smoothstep(0, cb, h) + 0.2 * dust + 0.5 * smoothstep(ct - 10, ct + 40, h);
     // El desierto de la base (hasta ~1/5 de la altura de las nubes).
     heat = 1 - smoothstep(cb * 0.14, cb * 0.26, h);
@@ -102,6 +107,7 @@ export function updateWeather(h: number, dt: number): void {
   W.cloud += (cloud - W.cloud) * k;
   W.rain += (rain - W.rain) * k;
   W.snow += (snow - W.snow) * k;
+  W.storm += (storm - W.storm) * k;
   W.wind += (wind - W.wind) * k;
   W.heat += (heat * (1 - W.cloud) - W.heat) * k;
   W.shade += (shade - W.shade) * k;
