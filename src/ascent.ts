@@ -18,8 +18,10 @@ export type AscentPhase = 'climb' | 'summit' | 'sign' | 'credits' | 'end';
 
 /** La hora a la que llega el amanecer de la llegada al agarrar la piedra y al empujarla, y cuánto avanza por segundo. */
 const DAWN_TOUCH = 0.03;
-const DAWN_PUSH = 0.09;
+const DAWN_PUSH = 0.11;
 const DAWN_RATE = 0.0015;
+/** Empujando, el amanecer va más despacio (la llegada fue de madrugada: el sol tarda). */
+const DAWN_PUSH_RATE = 0.0008;
 
 /** Segundos del fundido a negro, que termina con el tema. */
 const FADE_SECONDS = 4;
@@ -101,12 +103,13 @@ export class Ascent {
     if (this.phase === 'climb') {
       this.maxHeight = Math.max(this.maxHeight, r.y - 0.8 - this.baseY);
       // El amanecer de la llegada: con las manos en la piedra empieza a
-      // clarear (~20 s hasta el rojo del horizonte); empujando, sale el sol
-      // detrás de la cima (~40 s más, sky.ts). Después manda la altura.
+      // clarear (~20 s hasta el horizonte encendido); empujando, sale el sol
+      // detrás de la cima (~100 s más, sky.ts). Después manda la altura.
       if (s.phase === 'contact') this.touched = true;
       if (s.pushing) this.pushed = true;
       const goal = this.pushed ? DAWN_PUSH : this.touched ? DAWN_TOUCH : 0;
-      if (this.dawn < goal) this.dawn = Math.min(goal, this.dawn + dt * DAWN_RATE);
+      const rate = this.dawn < DAWN_TOUCH ? DAWN_RATE : DAWN_PUSH_RATE;
+      if (this.dawn < goal) this.dawn = Math.min(goal, this.dawn + dt * rate);
       // Descansando: el cielo nunca está quieto del todo.
       if (s.phase === 'contact' && !s.pushing) this.drift = Math.min(0.012, this.drift + dt / 4000);
 

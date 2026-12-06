@@ -655,6 +655,14 @@ function flute(y: number, x: number, z: number): number {
   return 0.5 + 0.5 * Math.sin(w * Math.PI);
 }
 
+/** Alto de cada escalón (m): la huella sale de la pendiente (~2,3 m). */
+export const STAIR_RISE = 0.4;
+
+/** Los escalones (0..1): de un poco después del cráter al primer rellano, en el medio del camino. */
+function stairAt(z: number, d: number): number {
+  return (1 - smoothstep(472, 477, z)) * smoothstep(444, 448, z) * (1 - smoothstep(3.2, 4.0, d));
+}
+
 /** Las cosas grandes (casa, auto) que piden piso plano en la base. */
 let PADS: { x: number; z: number; r: number; h: number }[] = [];
 export function setBasePads(pads: { x: number; z: number; r: number }[]): void {
@@ -714,7 +722,15 @@ export function baseHeight(x: number, z: number, g: number): number {
     if (w > 0) {
       // El piso, apenas cóncavo (la arena se junta en el medio... y sube al borde).
       const u = Math.min(1, near.d / Math.max(0.5, near.hw));
-      const floor = near.h + 0.12 * u * u * near.slot;
+      let floor = near.h + 0.12 * u * u * near.slot;
+      // Los escalones: de un poco después del cráter al primer rellano, en el
+      // medio del camino (a los costados sigue la arena en rampa). Gastados:
+      // la arista redondeada.
+      const sk = stairAt(z, near.d);
+      if (sk > 0) {
+        const q = floor / STAIR_RISE, fl = Math.floor(q);
+        floor += ((fl + smoothstep(0.86, 1.0, q - fl)) * STAIR_RISE - floor) * sk;
+      }
       const wall = h - floor;
       h += (floor - h) * w;
       // Contra el pie de una pared, la arena que bajó se amontona en una
@@ -927,6 +943,27 @@ function placeRocks(): void {
   });
 }
 
+/** El eje de los escalones (los puntos del camino donde están), para dibujarlos (stairs.ts). */
+export function baseStairLine(): { x: number; z: number }[] {
+  return PATH.filter((p) => stairAt(p.z, 0) > 0.5).map((p) => ({ x: p.x, z: p.z }));
+}
+
+/** Medio ancho de los escalones (m). */
+export const STAIR_HALF = 3.6;
+
+/**
+ * Cuánto se baja la malla dibujada bajo las losas (m): de un vértice por
+ * metro, redondea los escalones en rampa y la arena asomaría entre una losa y
+ * la otra. Solo lo dibujado: se pisa igual (heightAt). A los costados, no:
+ * ahí la arena llega hasta el borde de las losas.
+ */
+export function baseStairSink(x: number, z: number): number {
+  if (z < 440 || z > 482) return 0;
+  const n = nearPath(x, z);
+  if (!n) return 0;
+  return 0.55 * (1 - smoothstep(472, 477, z)) * smoothstep(444, 448, z) * (1 - smoothstep(2.6, 3.3, n.d));
+}
+
 /** Las rocas (para medir y para las pruebas). */
 export function baseRocks(): readonly Rock[] {
   return ROCKS;
@@ -957,6 +994,9 @@ export function slotAt(x: number, z: number): number {
 export function strataWeight(x: number, z: number): number {
   if (!inBase(x, z)) return 0;
   let w = Math.max(rocksStrata(x, z), massifRock(x, z));
+  // Los escalones son de piedra.
+  const n = nearPath(x, z);
+  if (n) w = Math.max(w, stairAt(z, n.d));
   if (w >= 1) return 1;
   // Las torres (en pie) también; los bloques caídos no: rodaron, sus capas
   // quedaron para cualquier lado (ver blockAt).

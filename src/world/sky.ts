@@ -375,8 +375,8 @@ export class Sky {
     let az = swap ? b.sunAz : L(a.sunAz, b.sunAz);
     if (this.dawnAz !== null && t < 0.42) {
       // Del amanecer de frente al recorrido normal, por el camino corto.
-      // Quieto mientras sale (hasta 0.09: detrás de la cima); después se va soltando.
-      const q = Math.min(1, Math.max(0, (t - 0.09) / 0.33));
+      // Quieto mientras sale (hasta 0.11: detrás de la cima); después se va soltando.
+      const q = Math.min(1, Math.max(0, (t - 0.11) / 0.31));
       const w = 1 - q * q * (3 - 2 * q);
       const d = ((this.dawnAz - az + 540) % 360) - 180;
       az += d * w;
@@ -387,9 +387,9 @@ export class Sky {
     // hora (el sol "de verdad" está saliendo): solo cambia de dónde viene.
     let dirElev = elev;
     if (this.dawnElev !== null && t < 0.42) {
-      const rise = this.dawnElev - 5 + 11 * smoothstep(0.035, 0.09, t);
+      const rise = this.dawnElev - 5 + 11 * smoothstep(0.05, 0.11, t);
       const inW = smoothstep(0.012, 0.03, t);
-      const q = Math.min(1, Math.max(0, (t - 0.09) / 0.33));
+      const q = Math.min(1, Math.max(0, (t - 0.11) / 0.31));
       const outW = 1 - q * q * (3 - 2 * q);
       dirElev = elev + (rise - elev) * inW * outW;
     }
