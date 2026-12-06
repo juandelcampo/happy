@@ -223,7 +223,15 @@ export class TerrainMesh {
       for (let ix = 0; ix < cols; ix++) {
         const x = x0 + ((x1 - x0) * ix) / nx;
         const i = iz * cols + ix;
-        const y = H(x, z);
+        // De lejos (celdas de 4 y 8 m), el promedio de la celda: con la altura
+        // de un solo punto, una pared que corre en diagonal a la grilla cae
+        // arriba o abajo de vértice en vértice, y el borde contra el cielo
+        // sale en escalones.
+        let y = H(x, z);
+        if (step >= 4) {
+          const q = step * 0.3;
+          y = (2 * y + H(x - q, z - q) + H(x + q, z - q) + H(x - q, z + q) + H(x + q, z + q)) / 6;
+        }
         let gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
         let gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
         // Al pie o en el borde de una pared, la pendiente de cerca es la del

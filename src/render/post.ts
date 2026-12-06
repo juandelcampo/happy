@@ -299,7 +299,9 @@ vec4 cloudSea(vec2 uv, float depth) {
   if (dir.y < 0.0 && T > 0.004) {
     float s0 = max((cBot - camPos.y) / dir.y, 0.0);
     if (tMax > s0) {
-      float a = (1.0 - exp(-(tMax - s0))) * smoothstep(3.0, 30.0, s0);
+      // Se cierra en unos 20 m de recorrido: si se cerraba en 1 o 2, el borde
+      // copiaba las facetas del terreno que asoma (escalones).
+      float a = (1.0 - exp(-(tMax - s0) * 0.15)) * smoothstep(3.0, 30.0, s0);
       vec3 col = mix(cTint * 0.9, cHaze, smoothstep(250.0, 2200.0, s0));
       acc += T * a * col;
       T *= 1.0 - a;

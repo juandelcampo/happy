@@ -69,7 +69,7 @@ const NODES: Node[] = [
   n(228, 148, 108, 6, { rest: 'La escalera' }),
   n(240, 128, 113, 6),
   n(247, 103, 123, 6, { rest: 'La escalera' }),
-  n(248, 78, 133, 6),
+  n(248, 78, 133, 6, { rest: 'La escalera' }),
   n(250, 62, 140, 6),
   n(256, 35, 144, 7, { rest: 'La cornisa' }),
   n(264, 0, 145, 7),
@@ -513,9 +513,33 @@ export function solveMassif(
     const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, i = iz * NN + ix;
     return (arr[i] * (1 - ax) + arr[i + 1] * ax) * (1 - az) + (arr[i + NN] * (1 - ax) + arr[i + NN + 1] * ax) * az;
   };
+  // La altura, con un B-spline cúbico: en bilineal, el borde de una pared
+  // (la meseta) dibujaba los quiebres de cada celda de 4 m, y contra el cielo
+  // o el mar de nubes salía en escalones. Éste no se pasa de largo (nada de
+  // rebotes al pie de una pared) y apenas redondea el canto.
+  const bs = (t: number, w: number[]) => {
+    const t2 = t * t, t3 = t2 * t;
+    w[0] = (1 - 3 * t + 3 * t2 - t3) / 6;
+    w[1] = (4 - 6 * t2 + 3 * t3) / 6;
+    w[2] = (1 + 3 * t + 3 * t2 - 3 * t3) / 6;
+    w[3] = t3 / 6;
+  };
+  const wx = [0, 0, 0, 0], wz = [0, 0, 0, 0];
+  const smooth = (arr: Float32Array, x: number, z: number) => {
+    const fx = Math.min(NN - 2.001, Math.max(1, (x + EXT) / C)), fz = Math.min(NN - 2.001, Math.max(1, (z + EXT) / C));
+    const ix = Math.floor(fx), iz = Math.floor(fz);
+    bs(fx - ix, wx);
+    bs(fz - iz, wz);
+    let h = 0;
+    for (let j = 0; j < 4; j++) {
+      const r = (iz - 1 + j) * NN + ix - 1;
+      h += wz[j] * (arr[r] * wx[0] + arr[r + 1] * wx[1] + arr[r + 2] * wx[2] + arr[r + 3] * wx[3]);
+    }
+    return h;
+  };
   const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
   return {
-    base: (x, z) => samp(F, x, z),
+    base: (x, z) => smooth(F, x, z),
     routeDist: (x, z) => samp(RD, x, z),
     keep: (x, z) => 1 - smoothstep(20, 55, samp(KD, x, z)),
     ms,

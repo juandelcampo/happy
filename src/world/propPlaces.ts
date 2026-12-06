@@ -47,10 +47,10 @@ export interface Place {
 const OUT = -Math.PI / 2;
 
 // Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
-// los del macizo (massif.ts): el pueblo, las agujas, la escalera (dos), la
+// los del macizo (massif.ts): el pueblo, las agujas, la escalera (tres), la
 // cornisa, la hondonada, los túneles, el agua quieta, el gran muro (tres),
-// la meseta (dos), el arco, la salida (dos), los planos y la cima (dos) (6 a 24).
-// `landing` cuenta desde 0: el oasis es el 4, los planos el 21.
+// la meseta (dos), el arco, la salida (dos), los planos y la cima (dos) (6 a 25).
+// `landing` cuenta desde 0: el oasis es el 4, los planos el 22.
 export const PLACES: Place[] = [
   // --- La base: lo nuestro, tirado en el desierto.
   // Su casa, en el llano, a unos 40 m de donde arranca el camino: acaba de

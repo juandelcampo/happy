@@ -1,7 +1,7 @@
 // ¿Se puede subir cada tramo de la montaña? El mismo jugador simulado de
 // tools/legs-bot.ts arranca en cada rellano y empuja hasta el siguiente:
 // mira la ruta, descansa en los rellanos y rodea la piedra si hace falta.
-// Los 24 tramos, cada uno en menos de 7 min (las bajadas hechas a propósito,
+// Cada tramo, en menos de 7 min (las bajadas hechas a propósito,
 // como la hondonada, no cuentan como caída).
 // Tarda ~5 min. Uso: npm run test:slow
 import assert from 'node:assert/strict';
