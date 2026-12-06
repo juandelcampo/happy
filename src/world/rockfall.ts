@@ -26,7 +26,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
 import { heightAt, terrain } from './terrain.ts';
-import { nearArch, nearBridge, nearCut, nearOverhang, nearStair } from './massif.ts';
+import { nearArch, nearBridge, nearCut, nearOverhang, nearStair, nearTunnel } from './massif.ts';
 
 type Role = 'big' | 'move' | 'pass' | 'grit';
 type Trigger = 'landing' | 'approach' | 'behind';
@@ -282,7 +282,7 @@ export class Rockfall {
     if (i < 1 || i >= this.route.length - 1) return null;
     const p = this.route[i];
     // Ni en el puente (la pared queda lejos), la escalera, bajo la roca que cuelga ni en un corte.
-    if (nearBridge(p.x, p.z, 12) || nearStair(p.x, p.z, 10) || nearOverhang(p.x, p.z, 12) || nearArch(p.x, p.z, 10) || nearCut(p.x, p.z)) return null;
+    if (nearBridge(p.x, p.z, 12) || nearStair(p.x, p.z, 10) || nearOverhang(p.x, p.z, 12) || nearArch(p.x, p.z, 10) || nearTunnel(p.x, p.z, 10) || nearCut(p.x, p.z)) return null;
     const a = this.route[i - 1], b = this.route[i + 1];
     let tx = b.x - a.x, tz = b.z - a.z;
     const tl = Math.hypot(tx, tz) || 1;

@@ -212,6 +212,7 @@ export class TerrainMesh {
     const flow = new Float32Array(gridCount + skirtCount);
     const strata = new Float32Array(gridCount + skirtCount);
     const carve = new Float32Array(gridCount + skirtCount);
+    const shelter = new Float32Array(gridCount + skirtCount);
     const glow = new Float32Array(gridCount + skirtCount);
     const cliffW = new Float32Array(gridCount + skirtCount);
     const water = runoffReady();
@@ -255,6 +256,7 @@ export class TerrainMesh {
         snow[i] = sn;
         strata[i] = T.strataAt ? T.strataAt(x, z) : 0;
         carve[i] = T.carveAt ? T.carveAt(x, z) : 0;
+        shelter[i] = T.shelterAt ? T.shelterAt(x, z, y) : 0;
         glow[i] = T.glowAt ? T.glowAt(x, z, y) : 0;
         if (water) flow[i] = runoffMeanderAt(x, z);
         col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
@@ -299,6 +301,7 @@ export class TerrainMesh {
       snow[si] = snow[bi];
       strata[si] = strata[bi];
       carve[si] = carve[bi];
+      shelter[si] = shelter[bi];
       glow[si] = glow[bi];
       cliffW[si] = cliffW[bi];
       flow[si] = flow[bi];
@@ -317,6 +320,7 @@ export class TerrainMesh {
     geo.setAttribute('flow', new THREE.BufferAttribute(flow, 1));
     geo.setAttribute('strata', new THREE.BufferAttribute(strata, 1));
     geo.setAttribute('carve', new THREE.BufferAttribute(carve, 1));
+    geo.setAttribute('shelter', new THREE.BufferAttribute(shelter, 1));
     geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
     geo.setAttribute('cliffw', new THREE.BufferAttribute(cliffW, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
@@ -499,12 +503,12 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float carve;\nvarying float vCarve;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvCarve = carve;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float carve;\nvarying float vCarve;\nattribute float shelter;\nvarying float vShelter;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvCarve = carve;\nvShelter = shelter;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -602,6 +606,11 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           vec3 mud = mix(vec3(wl), diffuseColor.rgb, 1.3) * mix(0.5, 0.75, clamp(ripple - 0.4, 0.0, 1.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, mud, water);
         }`,
+      )
+      // Bajo techo (los túneles): la luz del cielo no entra; el sol, sólo por los huecos (las sombras).
+      .replace(
+        '#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.0 - 0.85 * vShelter;\nreflectedLight.indirectSpecular *= 1.0 - 0.85 * vShelter;',
       )
       // Sombras de nubes: lo que tapa acá, comparado con lo que tapa donde
       // está el jugador (ahí ya bajó el sol entero).

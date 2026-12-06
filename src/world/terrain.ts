@@ -132,6 +132,8 @@ export interface TerrainDef {
   cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
   /** 0..1: cara cortada a plomo por alguien (lisa, sin relieve); los cortes de massif.ts. */
   carveAt?(x: number, z: number): number;
+  /** 0..1: bajo techo (los túneles): la luz del cielo no llega. */
+  shelterAt?(x: number, z: number, y: number): number;
   /** La altura que se dibuja, si no es la que se pisa (la cueva: la montaña se ve entera). */
   renderHeightAt?(x: number, z: number): number;
   /** ¿Puede llegar el jugador ahí? (para devolver la piedra si no). */

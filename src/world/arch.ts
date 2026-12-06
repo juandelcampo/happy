@@ -5,7 +5,7 @@
 // Una malla aparte (el terreno no puede tener nada encima del camino).
 
 import * as THREE from 'three';
-import { ARCH, WINDOW } from './massif.ts';
+import { ARCH, TUNNEL, WINDOW } from './massif.ts';
 import { PRECIP_ROOFS } from './precip.ts';
 import { carvedMaterial } from './props.ts';
 import { fbm, heightAt, terrain } from './terrain.ts';
@@ -33,6 +33,8 @@ interface RockArch {
   /** El color: dónde mirar la pared (m de costado). */
   wallAt: number;
   name: string;
+  /** Bajo techo (el túnel): cuánto brillo le queda a la cara de abajo (la luz del cielo no llega). */
+  under?: number;
 }
 
 export function buildArch(): THREE.Object3D | null {
@@ -42,6 +44,11 @@ export function buildArch(): THREE.Object3D | null {
   // El dintel de la ventana de la salida: sobre la parte de adentro de la ranura.
   const W = WINDOW;
   g.add(rockArch({ x: W.x + W.dx * W.lintel, z: W.z + W.dz * W.lintel, tx: W.dx, tz: W.dz, half: 6.5, base: W.sill, crown: 11, end: 5, thick: [7, 3], wide: [7, 2], rough: 0.6, wallAt: 6, name: 'ventana' }));
+  // El techo del túnel: losas de pared a pared; entre una y otra, el cielo.
+  TUNNEL.slabs.forEach(([a, b], i) => {
+    const m = TUNNEL.at((a + b) / 2);
+    g.add(rockArch({ x: m.x, z: m.z, tx: TUNNEL.tx, tz: TUNNEL.tz, half: TUNNEL.half, base: m.h, crown: TUNNEL.crown, end: 6, thick: [4.8, 3], wide: [b - a + 1, 1.5], rough: 0.7, wallAt: 9, name: `túnel ${i + 1}`, under: 0.3 }));
+  });
   return g;
 }
 
@@ -100,6 +107,14 @@ function rockArch(A: RockArch): THREE.Mesh {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  if (A.under !== undefined) {
+    const n = g.getAttribute('normal'), col = new Float32Array(n.count * 3);
+    for (let i = 0; i < n.count; i++) {
+      const k = 1 - (1 - A.under) * THREE.MathUtils.smoothstep(-n.getY(i), -0.1, 0.6);
+      col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
   // El color de las paredes de la ranura, a la altura del arco.
   const rgb: [number, number, number] = [0, 0, 0], sum = [0, 0, 0];
   for (const s of [-1, 1])
@@ -115,7 +130,9 @@ function rockArch(A: RockArch): THREE.Mesh {
     if (Math.abs(u) > A.wide[0] / 2 - 1.5 || Math.abs(v) > A.half - 2) return null;
     return h0 + CROWN;
   });
-  const mesh = new THREE.Mesh(g, carvedMaterial(new THREE.Color().setRGB(sum[0], sum[1], sum[2])));
+  const mat = carvedMaterial(new THREE.Color().setRGB(sum[0], sum[1], sum[2]));
+  if (A.under !== undefined) mat.vertexColors = true;
+  const mesh = new THREE.Mesh(g, mat);
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.name = A.name;
   return mesh;

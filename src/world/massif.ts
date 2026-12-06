@@ -223,6 +223,42 @@ export const CUTS: Cut[] = [
 ];
 
 /**
+ * El túnel: pasando el rellano de los túneles, el tramo entre paredes altas
+ * se techa con tres losas de roca (arch.ts) y la luz entra por los huecos de
+ * entre una y otra. Sobre la recta de (55, -205) a (5, -215): s en m desde
+ * el primero; la altura del camino crece de 152 a 158.
+ */
+export const TUNNEL = (() => {
+  const ax = 55, az = -205, bx = 5, bz = -215, L = Math.hypot(bx - ax, bz - az);
+  const tx = (bx - ax) / L, tz = (bz - az) / L;
+  const at = (s: number) => ({ x: ax + tx * s, z: az + tz * s, h: 152 + (6 * s) / L });
+  /** Las losas: de dónde a dónde (s). */
+  const slabs: [number, number][] = [[22, 29], [33.5, 40], [44.5, 49.5]];
+  return { tx, tz, at, slabs, half: 9.5, crown: 10, under: 7.6 };
+})();
+
+/** 0..1: bajo las losas del túnel, por debajo de su cara de abajo. */
+export function tunnelShelter(x: number, z: number, y: number): number {
+  const T = TUNNEL, o = T.at(0);
+  const dx = x - o.x, dz = z - o.z;
+  const s = dx * T.tx + dz * T.tz, v = Math.abs(-dx * T.tz + dz * T.tx);
+  const [a0] = T.slabs[0], b1 = T.slabs[T.slabs.length - 1][1];
+  if (s < a0 - 2 || s > b1 + 2 || v > T.half + 1) return 0;
+  // Bajo una losa (borroso: el sol cambia de lugar con la hora).
+  let k = 0;
+  for (const [a, b] of T.slabs) k = Math.max(k, smoothstep(a - 1.2, a + 1.2, s) * (1 - smoothstep(b - 1.2, b + 1.2, s)));
+  const top = T.at(s).h + T.under;
+  return k * (1 - smoothstep(T.half - 1.5, T.half + 1, v)) * (1 - smoothstep(top - 1.5, top + 0.5, y));
+}
+
+export function nearTunnel(x: number, z: number, margin = 6): boolean {
+  const T = TUNNEL, o = T.at(0);
+  const dx = x - o.x, dz = z - o.z;
+  const s = dx * T.tx + dz * T.tz, v = Math.abs(-dx * T.tz + dz * T.tx);
+  return s > T.slabs[0][0] - margin && s < T.slabs[T.slabs.length - 1][1] + margin && v < T.half + margin;
+}
+
+/**
  * La ventana de la salida: en la costilla de roca que separa la fila de
  * (-136, 57) a (-96, 56) del precipicio, una abertura natural (bordes
  * gastados, no un corte) que deja ver el llano desde adentro. Un antepecho a
