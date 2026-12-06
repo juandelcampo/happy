@@ -8,7 +8,7 @@
 // Sin dependencias de dibujo: la física y el cuerpo los esquivan igual.
 
 import type { PropKey } from './propCredits.gen.ts';
-import { PUEBLO_HOUSES, STREET_EDGE } from './massif.ts';
+import { BRIDGE, PUEBLO_HOUSES, STREET_EDGE } from './massif.ts';
 import { heightAt, terrain } from './terrain.ts';
 
 /** Dónde: a lo largo de la ruta (s en m, off: + hacia la pared, − hacia afuera), en un rellano (a: hacia donde sigue la subida, c: + hacia la pared), en la cima, en la cueva (cave: m desde la boca hacia adentro, u: de costado), o en x/z del mundo (F8/F9 en desarrollo; adelante = hacia donde arranca el camino). */
@@ -43,6 +43,10 @@ export interface Place {
   pool?: boolean;
   /** Radio (m) con que estorba al cuerpo y a la piedra; nada si no estorba. */
   block?: number;
+  /** Puesto a mano (el puente: lo que se pisa lo arma el terreno): la altura de su base, hacia dónde mira en el mundo (0 = −Z), y la escala por eje sobre `size`. */
+  y?: number;
+  worldYaw?: number;
+  scale3?: [number, number, number];
 }
 
 const OUT = -Math.PI / 2;
@@ -127,6 +131,8 @@ export const PLACES: Place[] = [
   // sale la música (zoneMusic.ts: arranca al salir de las nubes; main.ts la
   // pone en el equipo). Adelante = hacia el arranque: (0.191, 0.982); al
   // costado (−0.982, 0.191).
+  // --- La cornisa: el puente sobre el tajo (massif.ts: BRIDGE). Hay que cruzarlo.
+  { key: 'bridge', at: { x: BRIDGE.cx, z: BRIDGE.cz }, size: 71.82, y: BRIDGE.baseY, worldYaw: BRIDGE.yaw, scale3: [BRIDGE.sx, BRIDGE.sy, BRIDGE.sz], color: 0xd9c2a0, bright: 2.3, dirt: 0.35 },
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },
@@ -222,7 +228,7 @@ export function resolvePlaces(): Resolved[] {
     const k = place.yaw ?? 0;
     const dx = f.tx * Math.cos(k) + f.nx * Math.sin(k);
     const dz = f.tz * Math.cos(k) + f.nz * Math.sin(k);
-    out.push({ place, x, z, yaw: yawOf(dx, dz) });
+    out.push({ place, x, z, yaw: place.worldYaw ?? yawOf(dx, dz) });
   }
   return out;
 }

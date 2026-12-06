@@ -58,8 +58,98 @@ interface Node {
   sector: number;
   rest?: string;
   turn?: boolean;
+  /** El tramo que llega a este punto es el puente (recto, a la altura del tablero). */
+  bridge?: boolean;
 }
-const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; turn?: boolean } = {}): Node => ({ x, z, h, sector, ...o });
+const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; turn?: boolean; bridge?: boolean } = {}): Node => ({ x, z, h, sector, ...o });
+
+// ---------------------------------------------------------------------------
+// El puente de la cornisa: el modelo de piedra (props: 'bridge') cruza el
+// tajo, una grieta que baja de la pared y se abre al vacío. Lo que se pisa es
+// su tablero (con el cordón de los costados); lo que se ve abajo, el tajo.
+// Si la piedra se cae, no se puede bajar a buscarla: vuelve al rellano.
+
+/** El modelo, sin escalar: x a lo largo (−28 a 43,6; el lomo en 0), y desde la base. */
+const BR_X0 = -28.18, BR_X1 = 43.64;
+/** El tablero: plano en el lomo, baja 1 cada 10 hacia las puntas. */
+const brDeck = (xm: number) => 14.91 - 0.1 * Math.max(0, Math.abs(xm) - 6);
+const BR_HALF = 1.7, BR_CURB = 2.13, BR_CURB_H = 0.83;
+
+export const BRIDGE = (() => {
+  // A: donde arranca (la punta baja del modelo); hacia B, la punta alta.
+  const ax = 264.5, az = 0, ah = 145;
+  const sx = 0.9, sy = 1, sz = 1.3;
+  const ang = Math.atan2(-60, -14);
+  const dx = Math.cos(ang), dz = Math.sin(ang);
+  const len = (BR_X1 - BR_X0) * sx;
+  const baseY = ah - brDeck(BR_X1) * sy;
+  // El lomo (x = 0 del modelo): el +x del modelo apunta hacia A.
+  const hx = ax + dx * BR_X1 * sx, hz = az + dz * BR_X1 * sx;
+  // Hacia la pared: hacia el eje de la montaña.
+  let px = -dz, pz = dx;
+  if (px * -hx + pz * -hz < 0) { px = -px; pz = -pz; }
+  return {
+    ax, az, ah, bx: ax + dx * len, bz: az + dz * len, bh: baseY + brDeck(BR_X0) * sy,
+    dx, dz, px, pz, hx, hz, sx, sy, sz, baseY, len,
+    /** El centro de la caja del modelo (props.ts lo apoya por ahí). */
+    cx: hx - dx * ((BR_X0 + BR_X1) / 2) * sx, cz: hz - dz * ((BR_X0 + BR_X1) / 2) * sx,
+    /** Hacia dónde gira el modelo (props: rotation.y = yaw + π lleva su +x hacia A). */
+    yaw: Math.atan2(dz, -dx) - Math.PI,
+  };
+})();
+
+/** (x, z) en el marco del puente: xm, en m del modelo sin escalar (+ hacia A); w, m hacia la pared. */
+function brLocal(x: number, z: number): { xm: number; w: number } {
+  const B = BRIDGE, rx = x - B.hx, rz = z - B.hz;
+  return { xm: -(rx * B.dx + rz * B.dz) / B.sx, w: rx * B.px + rz * B.pz };
+}
+
+/** Lo que se pisa sobre el puente (el tablero, y el cordón a los costados), o null fuera. */
+export function bridgeDeck(x: number, z: number): number | null {
+  const { xm, w } = brLocal(x, z);
+  if (xm < BR_X0 || xm > BR_X1 || Math.abs(w) > BR_CURB * BRIDGE.sz) return null;
+  let h = BRIDGE.baseY + brDeck(xm) * BRIDGE.sy;
+  if (Math.abs(w) > BR_HALF * BRIDGE.sz && xm > -26 && xm < 42) h += BR_CURB_H * BRIDGE.sy;
+  return h;
+}
+
+/** Cerca del puente y su tajo (ahí no van rocas sueltas, pilares ni derrumbes). */
+export function nearBridge(x: number, z: number, margin = 4): boolean {
+  const { xm, w } = brLocal(x, z);
+  const m = margin / BRIDGE.sx;
+  return xm > BR_X0 - m && xm < BR_X1 + m && w > -30 - margin && w < 75 + margin;
+}
+
+/**
+ * El tajo: el terreno bajo el puente. Los arcos chicos se apoyan en un
+ * escalón 11 m abajo del camino; el arco grande salta la grieta, que se
+ * mete en la pared angostándose y es honda como la pared.
+ */
+export function bridgeCut(x: number, z: number, h: number): number {
+  const { xm, w } = brLocal(x, z);
+  if (xm < BR_X0 - 4 || xm > BR_X1 + 4 || w < -40 || w > 80) return h;
+  const B = BRIDGE;
+  let t = Infinity;
+  if (xm > -29 && xm < 44.5) {
+    t = B.baseY - 0.3;
+    if (xm < -24) t += (-24 - xm) * 3 * B.sy; // la punta alta: el estribo la tapa
+    // La punta baja: la rampa maciza; desde 40, firme a la altura del tablero.
+    if (xm > 31) t = Math.max(t, B.baseY + Math.min(1, (xm - 31) / 9) * brDeck(Math.min(xm, BR_X1)) * B.sy - 0.15);
+    if (w > 6) t += (w - 6) * 2.5; // hacia la pared, sube
+  }
+  // La grieta: borde irregular, más angosta hacia adentro.
+  const half = (w <= 6 ? 12.5 : Math.max(3, 12.5 - (w - 6) * 0.15)) + (fbm(w / 9 + 31, xm / 9, 3) - 0.5) * 3;
+  const edge = (Math.abs(xm) - half) * B.sx;
+  let slot = B.baseY - 70 + Math.max(0, edge + 1.5) * 45;
+  if (w > 70) slot += (w - 70) * 12;
+  if (w < -30) slot += (-30 - w) * 12;
+  return Math.min(h, t, slot);
+}
+
+/** ¿Está en el fondo del tajo (donde no se llega)? */
+export function inGorge(x: number, z: number, h: number): boolean {
+  return nearBridge(x, z, 0) && bridgeDeck(x, z) === null && h < BRIDGE.baseY + 8;
+}
 
 const NODES: Node[] = [
   n(40, 262, 72, 4),
@@ -72,8 +162,10 @@ const NODES: Node[] = [
   n(248, 78, 133, 6, { rest: 'La escalera' }),
   n(250, 62, 140, 6),
   n(256, 35, 144, 7, { rest: 'La cornisa' }),
-  n(264, 0, 145, 7),
-  n(250, -60, 148, 7),
+  // Se llega al puente derecho, ya alineado.
+  n(BRIDGE.ax - BRIDGE.dx * 16, BRIDGE.az - BRIDGE.dz * 16, BRIDGE.ah, 7),
+  n(BRIDGE.ax, BRIDGE.az, BRIDGE.ah, 7),
+  n(BRIDGE.bx, BRIDGE.bz, BRIDGE.bh, 7, { bridge: true }),
   n(205, -110, 150, 7),
   n(178, -126, 142, 8),
   n(160, -150, 134, 8, { rest: 'La hondonada' }),
@@ -216,6 +308,11 @@ export function buildRoute(start: { x: number; z: number; h: number }, ds: numbe
     // Los giros (y el punto donde terminan) quedan en ángulo: el tramo plano que los une, recto.
     if (k >= 0 && (nodes[k].turn || nodes[k - 1]?.turn)) for (let j = Math.max(0, i - 2); j <= Math.min(X.length - 1, i + 2); j++) pin[j] = 1;
   });
+  // El puente, recto de punta a punta.
+  AT.forEach((k, i) => {
+    if (k < 0 || !nodes[k].bridge) return;
+    for (let j = AT.lastIndexOf(k - 1, i); j <= i; j++) pin[j] = 1;
+  });
   pin[0] = pin[1] = pin[X.length - 1] = 1;
   for (let it = 0; it < 4; it++) {
     const x0 = X.slice(), z0 = Z.slice();
@@ -245,6 +342,11 @@ export function buildRoute(start: { x: number; z: number; h: number }, ds: numbe
   });
   keys.sort((a, b) => a[0] - b[0]);
   const H = S.map((s) => lerpKeys(keys, s));
+  // Sobre el puente, la altura del tablero.
+  for (let i = 0; i < X.length; i++) {
+    const dk = bridgeDeck(X[i], Z[i]);
+    if (dk !== null && SEC[i] === 7) H[i] = dk;
+  }
   // Cortar en piezas.
   const winAt = (s: number) => wins.findIndex((w) => s >= w.s0 - 1e-6 && s <= w.s1 + 1e-6);
   const pieces: RoutePiece[] = [];

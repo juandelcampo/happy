@@ -460,7 +460,8 @@ export class Props {
     const k = p.size / Math.max(1e-6, ref);
     const obj = new THREE.Group();
     const inner = r.place.key === 'lake' ? model : model.userData.skinned ? (cloneSkinned(model) as THREE.Group) : model.clone(true);
-    inner.scale.setScalar(k);
+    if (p.scale3) inner.scale.set(k * p.scale3[0], k * p.scale3[1], k * p.scale3[2]);
+    else inner.scale.setScalar(k);
     // Dónde está el piso del objeto (en el mundo), para la mugre: se completa al apoyarlo.
     const dirtBase = { value: 0 };
     if (p.color !== undefined || p.dirt) {
@@ -517,10 +518,10 @@ export class Props {
     const radius = p.foot ?? Math.max(size.x, size.z) * k * 0.4;
     // Sobre piso aplanado: la altura media (lo que queda es el relieve fino); si no, lo más bajo de la huella.
     const on = this.perched.get(p.key);
-    const ground = on ? on.y : p.pad ? (groundUnder(r.x, r.z, radius) + heightAt(r.x, r.z)) / 2 : groundUnder(r.x, r.z, radius);
+    const ground = on ? on.y : p.y !== undefined ? p.y : p.pad ? (groundUnder(r.x, r.z, radius) + heightAt(r.x, r.z)) / 2 : groundUnder(r.x, r.z, radius);
     obj.position.set(r.x, ground - (p.sink ?? 0), r.z);
     // La sombra de contacto, en el piso (no en lo hundido) y un poco más ancha que la huella.
-    if (p.key !== 'lake' && !on) {
+    if (p.key !== 'lake' && !on && p.y === undefined) {
       const shade = new THREE.Mesh(CONTACT_GEO, CONTACT);
       shade.scale.set(size.x * k * 1.25, 1, size.z * k * 1.25);
       shade.position.y = (p.sink ?? 0) + 0.02;

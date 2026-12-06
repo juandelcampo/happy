@@ -29,7 +29,7 @@ import {
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
-import { type Massif, SECTORS, buildRoute, massifNoise, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
+import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
 import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
@@ -1081,13 +1081,16 @@ function gridHeight(x: number, z: number): number {
 
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  const h = nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z));
+  const h = bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z)));
   return h + poolHeight(x, z, h);
 }
 
-/** La montaña como se pisa: adentro de la cueva, su piso. */
+/** La montaña como se pisa: adentro de la cueva, su piso; sobre el puente, el tablero. */
 function mountainHeight(x: number, z: number): number {
-  return caveFloorAt(x, z) ?? mountainRenderHeight(x, z);
+  const cave = caveFloorAt(x, z);
+  if (cave !== null) return cave;
+  const h = mountainRenderHeight(x, z), deck = bridgeDeck(x, z);
+  return deck === null ? h : Math.max(h, deck);
 }
 
 /** Ladera de pedregal suelto fuera de la ruta: frena a la piedra que cae (1/s). */
@@ -1849,6 +1852,10 @@ function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[
 
 // ---------------------------------------------------------------------------
 
+// El tajo del puente queda limpio: ni rocas sueltas ni afloramientos.
+for (let i = OBST.length - 1; i >= 0; i--) if (nearBridge(OBST[i].x, OBST[i].z)) OBST.splice(i, 1);
+for (let i = OUTCROPS.length - 1; i >= 0; i--) if (nearBridge(OUTCROPS[i].x, OUTCROPS[i].z)) OUTCROPS.splice(i, 1);
+
 export function mountainTerrain(): TerrainDef {
   return {
     name: 'montaña',
@@ -1892,6 +1899,8 @@ export function mountainTerrain(): TerrainDef {
     },
     reachable(x, z) {
       if (Math.abs(x) > EXT - 10 || Math.abs(z) > EXT - 10) return false;
+      // Lo que se cayó del puente al tajo.
+      if (inGorge(x, z, mountainHeight(x, z))) return false;
       // La ruta (y su borde) siempre: el desnivel y las paredes de la cornisa
       // no la vuelven inalcanzable.
       if (sample(MASK, x, z) > 40) return true;
