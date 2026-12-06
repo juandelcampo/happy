@@ -139,6 +139,10 @@ export const PLACES: Place[] = [
   { key: 'bridge', at: { x: BRIDGE.cx, z: BRIDGE.cz }, size: 71.82, y: BRIDGE.baseY, worldYaw: BRIDGE.yaw, scale3: [BRIDGE.sx, BRIDGE.sy, BRIDGE.sz], color: 0xd9c2a0, bright: 2.3, dirt: 0.35, noParapet: true },
   // --- El gran muro: la escalera redonda (massif.ts: STAIR) entre dos filas. Hay que subirla.
   { key: 'stairsRound', at: { x: STAIR.bx, z: STAIR.bz }, size: 14.63, y: STAIR.base, worldYaw: 0, scale3: [STAIR.s, STAIR.sy, STAIR.s], carved: true },
+  // --- La meseta: el bebé de piedra, sentado, de 45 m. Mira hacia el sur, por
+  // donde se llega: se lo ve primero en la bruma, con los brazos estirados;
+  // el camino pasa al costado, debajo de su brazo.
+  { key: 'stoneBaby', at: { x: -203, z: 2 }, size: 45, byHeight: true, worldYaw: -Math.PI / 2, carved: true, sink: 0.6, block: 15 },
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },

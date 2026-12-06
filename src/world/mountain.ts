@@ -1853,8 +1853,9 @@ function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[
 // ---------------------------------------------------------------------------
 
 // El tajo del puente queda limpio: ni rocas sueltas ni afloramientos.
-// La escalera, igual.
-const clearOfWorks = (x: number, z: number) => !nearBridge(x, z) && !nearStair(x, z);
+// La escalera, igual. Y debajo de lo grande puesto a mano (el bebé de piedra).
+const BIG = PLACES.filter((p) => 'x' in p.at && (p.block ?? 0) > 5).map((p) => ({ ...(p.at as { x: number; z: number }), r: p.block! + 3 }));
+const clearOfWorks = (x: number, z: number) => !nearBridge(x, z) && !nearStair(x, z) && !BIG.some((b) => Math.hypot(x - b.x, z - b.z) < b.r);
 for (let i = OBST.length - 1; i >= 0; i--) if (!clearOfWorks(OBST[i].x, OBST[i].z)) OBST.splice(i, 1);
 for (let i = OUTCROPS.length - 1; i >= 0; i--) if (!clearOfWorks(OUTCROPS[i].x, OUTCROPS[i].z)) OUTCROPS.splice(i, 1);
 
