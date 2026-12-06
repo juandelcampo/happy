@@ -127,8 +127,17 @@ export function nearBridge(x: number, z: number, margin = 4): boolean {
  */
 export function bridgeCut(x: number, z: number, h: number): number {
   const { xm, w } = brLocal(x, z);
-  if (xm < BR_X0 - 4 || xm > BR_X1 + 4 || w < -40 || w > 80) return h;
+  if (xm < BR_X0 - 12 || xm > BR_X1 + 12 || w < -40 || w > 80) return h;
   const B = BRIDGE;
+  // Las puntas, sobre roca firme: el piso sube (o baja) al ras del tablero,
+  // más ancho que la cornisa, y se funde con ella unos metros más allá.
+  for (const [end, dir] of [[BR_X1, 1], [BR_X0, -1]] as const) {
+    const past = (xm - end) * dir * B.sx; // m más allá de la punta
+    if (past < -1 || past > 9 || Math.abs(w) > 8) continue;
+    const k = (1 - smoothstep(2.5, 9, past)) * (1 - smoothstep(5.5, 8, Math.abs(w)));
+    const top = B.baseY + brDeck(end) * B.sy;
+    h += (top - h) * k;
+  }
   let t = Infinity;
   if (xm > -29 && xm < 44.5) {
     t = B.baseY - 0.3;
