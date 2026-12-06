@@ -63,6 +63,11 @@ uniform vec2 eTexel;   // 1 / tamaño del render
 uniform float dore;     // 0..1
 uniform vec4 doreK;     // contraste abajo, contraste arriba, sombra fría, medios sin color
 uniform float expo;     // exposición del tone mapping (para saber qué es "medio")
+// El sol a la vista: encandila (un resplandor que desborda los bordes).
+uniform vec2 sunUv;     // dónde está en la pantalla
+uniform float sunOn;    // 0..1: cuánto (el día, las nubes, si está en cuadro)
+uniform vec3 sunCol;
+uniform vec2 glare;     // el núcleo y el halo ancho
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -336,6 +341,18 @@ void main() {
     vec4 cl = cloudSea(uv, texture2D(tSceneDepth, uv).x);
     c = c * cl.a + cl.rgb;
   }
+  if (sunOn > 0.001) {
+    // ¿Se ve el cielo justo ahí? (cinco puntos alrededor del disco: si una
+    // roca lo tapa, el resplandor se corta; si lo tapa a medias, a medias).
+    float vis = 0.0;
+    for (int i = 0; i < 5; i++) {
+      vec2 o = vec2(i == 1 ? 1.0 : i == 2 ? -1.0 : 0.0, i == 3 ? 1.0 : i == 4 ? -1.0 : 0.0) * 0.008;
+      vis += step(0.999999, texture2D(tSceneDepth, clamp(sunUv + o, 0.001, 0.999)).x);
+    }
+    vis *= 0.2;
+    float r = length((vUv - sunUv) * vec2(aspect, 1.0));
+    c += sunCol * sunOn * vis * (glare.x * exp(-r * 16.0) + glare.y * exp(-r * 6.5));
+  }
   if (dore > 0.001) c = mix(c, doreTone(c, smoothstep(3.0, 9.0, linZ(uv))), dore);
   c *= 1.0 + rim; // brillo abajo de la gota, borde un poco más oscuro
   float d = distance(vUv, vec2(0.5)) * 1.41;
@@ -404,6 +421,14 @@ export class Post {
   doreLift = 1.1;
   doreCool = 0.35;
   doreMid = 0.3;
+  /** El sol: hacia dónde, su color, y cuánto encandila (0 = nada; main.ts). */
+  sunDir = new THREE.Vector3(0, 1, 0);
+  sunColor = new THREE.Color(1, 1, 1);
+  sunGlare = 0;
+  glareCore = 1;
+  glareWide = 0.35;
+  private sunNdc = new THREE.Vector3();
+  private camFwd = new THREE.Vector3();
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -425,6 +450,10 @@ export class Post {
       fragmentShader: frag,
       uniforms: {
         tColor: { value: this.main.texture },
+        sunUv: { value: new THREE.Vector2(0.5, 0.5) },
+        sunOn: { value: 0 },
+        sunCol: { value: new THREE.Color(1, 1, 1) },
+        glare: { value: new THREE.Vector2(1, 0.35) },
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
@@ -530,6 +559,19 @@ export class Post {
     u.dore.value = this.dore;
     (u.doreK.value as THREE.Vector4).set(this.doreContrast, this.doreLift, this.doreCool, this.doreMid);
     u.expo.value = r.toneMappingExposure;
+    // El sol en la pantalla (si está adelante); afuera del cuadro se apaga de a poco.
+    camera.getWorldDirection(this.camFwd);
+    let sunOn = 0;
+    if (this.sunGlare > 0.001 && this.camFwd.dot(this.sunDir) > 0.05) {
+      this.sunNdc.copy(camera.position).addScaledVector(this.sunDir, 1000).project(camera);
+      const sx = this.sunNdc.x * 0.5 + 0.5, sy = this.sunNdc.y * 0.5 + 0.5;
+      const off = Math.max(0, Math.abs(sx - 0.5) - 0.5, Math.abs(sy - 0.5) - 0.5);
+      sunOn = this.sunGlare * (1 - THREE.MathUtils.smoothstep(off, 0, 0.3));
+      (u.sunUv.value as THREE.Vector2).set(sx, sy);
+    }
+    u.sunOn.value = sunOn;
+    (u.sunCol.value as THREE.Color).copy(this.sunColor);
+    (u.glare.value as THREE.Vector2).set(this.glareCore, this.glareWide);
     if (this.engrave > 0.001) {
       u.ePitch.value = this.engravePitch;
       u.eDark.value = this.engraveDark;

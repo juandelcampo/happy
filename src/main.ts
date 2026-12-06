@@ -393,6 +393,9 @@ async function main(): Promise<void> {
   const SPEEDS = [1, 4, 0.25, 0];
   let timeScale = 1;
   const freeCam = new FreeCam();
+  /** El ojo encandilado (0..1), y hacia dónde mira. */
+  let glareEye = 0;
+  const glareFwd = new THREE.Vector3();
   const badge = document.createElement('div');
   badge.style.cssText =
     'position:absolute;top:10px;left:12px;z-index:15;font:12px ui-monospace,Menlo,Consolas,monospace;color:#e8e2d4;' +
@@ -1064,7 +1067,34 @@ async function main(): Promise<void> {
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
     weatherAudio?.update(weather());
-    renderer.toneMappingExposure = world.exposure * settings.brightness;
+    // El sol a la vista encandila: el resplandor (post.ts) y el ojo que se
+    // cierra (baja la exposición: lo que está a contraluz queda en silueta).
+    {
+      const sd = world.sky.state.sunDir, w = weather();
+      const day = smoothstep(-0.02, 0.06, sd.y) * (1 - smoothstep(0.2, 0.5, world.sky.state.night)) * (1 - 0.85 * w.cloud) * (1 - w.storm) * (1 - world.inCloud);
+      let vis = 0;
+      if (day > 0.001) {
+        // ¿Algo del terreno (o una roca) entre el ojo y el sol?
+        vis = 1;
+        const p = camera.position;
+        for (let d = 3; d < 700; d *= 1.22) {
+          if (heightAt(p.x + sd.x * d, p.z + sd.z * d) > p.y + sd.y * d) {
+            vis = 0;
+            break;
+          }
+        }
+      }
+      camera.getWorldDirection(glareFwd);
+      const facing = smoothstep(0.55, 0.97, glareFwd.dot(sd));
+      const want = day * vis * facing;
+      // El ojo se adapta en ~1 s: un instante encandilado, después contraste.
+      glareEye += (want - glareEye) * Math.min(1, (paused ? 0 : dt) * (want > glareEye ? 1.2 : 0.8));
+      post.sunDir.copy(sd);
+      post.sunColor.copy(world.sun.color).multiplyScalar(world.sun.intensity * 0.5);
+      post.sunGlare = P.sunGlare * day * vis;
+      post.glareWide = 0.18 * P.sunGlare;
+      renderer.toneMappingExposure = world.exposure * settings.brightness * (1 - P.glareDim * glareEye);
+    }
     post.desat = 0.9 * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.
     const beat = P.fatigueEnabled ? heartPulse(s.heartPhase) * smoothstep(0.5, 1, s.fatigue) * (s.exhausted ? 0.35 : 0.2) : 0;
