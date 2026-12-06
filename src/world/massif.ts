@@ -173,6 +173,24 @@ export function nearOverhang(x: number, z: number, margin = 6): boolean {
   return u > -margin && u < L + margin && Math.abs(v) < 20 + margin;
 }
 
+/**
+ * El arco: un puente de roca natural de borde a borde de la ranura que sube
+ * al rellano del arco (arch.ts lo arma). Se pasa por debajo; los pies se
+ * meten en las paredes. (x, z): sobre el camino; (tx, tz): hacia donde se sube.
+ */
+export const ARCH = (() => {
+  const ax = -170, az = 40, dx = -140 - ax, dz = 85 - az, L = Math.hypot(dx, dz);
+  const tx = dx / L, tz = dz / L, t = 36;
+  return { x: ax + tx * t, z: az + tz * t, tx, tz, half: 13 };
+})();
+
+/** Cerca del arco (ahí no caen derrumbes: lo atravesarían). */
+export function nearArch(x: number, z: number, margin = 6): boolean {
+  const A = ARCH, dx = x - A.x, dz = z - A.z;
+  const u = dx * A.tx + dz * A.tz, v = -dx * A.tz + dz * A.tx;
+  return Math.abs(u) < 6 + margin && Math.abs(v) < A.half + 4 + margin;
+}
+
 // ---------------------------------------------------------------------------
 // Los cortes: alguien sacó bloques enteros de la montaña (no se sabe quién).
 // Cajas a plomo, de aristas netas, en la roca natural: el piso plano a una
