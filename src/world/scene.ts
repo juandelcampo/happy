@@ -6,7 +6,6 @@ import { accelerateRaycast } from './fastRaycast.ts';
 import * as THREE from 'three';
 import { buildArch, buildBeams } from './arch.ts';
 import { buildOverhang } from './overhang.ts';
-import { buildStairs } from './stairs.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -111,8 +110,6 @@ export function buildWorld(): World3D {
   if (overhang) scene.add(overhang);
   const arch = buildArch();
   if (arch) scene.add(arch);
-  const stairs = buildStairs();
-  if (stairs) scene.add(stairs);
   const beams = buildBeams(sun);
   if (beams) scene.add(beams);
 

@@ -1179,6 +1179,8 @@ async function main(): Promise<void> {
       teleport,
       /** La piedra (y el jugador detrás, mirando cuesta arriba) en (x, z). */
       placeAt: (x: number, z: number) => placeAt(x, z),
+      /** Para capturas: la piedra no se dibuja (sigue estando). */
+      hideRock: () => { world.rock.visible = false; },
       toSummit,
       /** Directo a la cinemática del final (desde la cima). */
       credits: () => jumpToCredits?.(),

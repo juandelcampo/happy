@@ -30,7 +30,7 @@ import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
 import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, nearStair, stairCut, stairDeck, geoCut, gmCut, carveAt, tunnelShelter, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
-import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, baseStairSink, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
+import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
 // Parámetros de la montaña
@@ -1901,7 +1901,7 @@ export function mountainTerrain(): TerrainDef {
     name: 'montaña',
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
     heightAt: mountainHeight,
-    renderHeightAt: (x, z) => mountainRenderHeight(x, z) - baseStairSink(x, z),
+    renderHeightAt: mountainRenderHeight,
     carveAt,
     shelterAt: tunnelShelter,
     surfaceAt: mountainSurface,
