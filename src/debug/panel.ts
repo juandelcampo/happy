@@ -31,6 +31,8 @@ export interface DebugHooks {
   timeScale: () => number;
   setTimeScale: (v: number) => void;
   toggleFreeCam: () => void;
+  /** Rearma la malla del terreno (cambió algo de cómo se dibuja). */
+  rebuildGround?: () => void;
 }
 
 const STORAGE_KEY = 'happy.debug.params';
@@ -252,6 +254,7 @@ export class DebugPanel {
     ren.add(P, 'doreCool', 0, 1, 0.05).name('Doré: sombra fría');
     ren.add(P, 'doreMid', 0, 1, 0.05).name('Doré: medios sin color');
     ren.add(P, 'doreFill', 0.2, 1.2, 0.05).name('Doré: luz de relleno');
+    ren.add(P, 'terrainRound', 0, 2, 0.05).name('montaña: redondeo (puntas y aristas)').onFinishChange(() => hooks.rebuildGround?.());
     ren.add(P, 'doreCliff', 0, 1, 0.05).name('Doré: paredes de roca');
     ren.add(P, 'doreCliffTex', { 'cornisas (03)': 3, 'agrietada (06)': 6 }).name('Doré: textura de pared');
     ren.add(P, 'doreCliffScale', 3, 30, 0.5).name('Doré: pared, tamaño (m)');

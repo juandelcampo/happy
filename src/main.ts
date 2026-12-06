@@ -468,6 +468,10 @@ async function main(): Promise<void> {
     timeScale: () => timeScale,
     setTimeScale,
     toggleFreeCam,
+    rebuildGround: () => {
+      world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
+      world.refreshPebbles();
+    },
   });
 
   // El mixer (F2, junto al panel): niveles por canal y en qué sector suena cada uno.

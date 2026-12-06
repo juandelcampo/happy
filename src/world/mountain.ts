@@ -27,6 +27,7 @@ import {
   valueNoise,
 } from './terrain.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
+import { P } from '../config.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
 import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, nearStair, stairCut, stairDeck, geoCut, gmCut, carveAt, tunnelShelter, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
@@ -541,6 +542,8 @@ const KIND = new Uint8Array(STRIDE * STRIDE); // 0 ladera, 1 tramo, 2 rellano, 3
 const ZONE = new Uint8Array(STRIDE * STRIDE);
 /** Lo que baja cada cresta en el dibujo (≤ 0; sculptRock, 3). */
 const CREST = new Float32Array(STRIDE * STRIDE);
+/** Lo que baja lo convexo de toda la montaña en el dibujo (≤ 0; sculptRock, 4), × P.terrainRound. */
+const ROUND = new Float32Array(STRIDE * STRIDE);
 const SCREE_CELL = new Uint8Array(STRIDE * STRIDE); // 1: pedrero suelto (la ladera)
 const GULLY_CELL = new Uint8Array(STRIDE * STRIDE); // hondura de la cárcava (cm)
 
@@ -692,6 +695,8 @@ const ROUND_LIFT = 2; // m que puede sobresalir antes de recortarse
 const TERRACE_AMT = 0.9;
 const CREST_ROUND = 1.5; // cuánto baja lo convexo hacia el promedio de alrededor, por pasada
 const CREST_DROP = 1.2; // m: lo más que baja una cresta
+const ROUND_PASSES = 5; // el redondeo general: pasadas (más: aristas más anchas, ~2 m cada una)
+const ROUND_DROP = 2.5; // m: lo más que baja una punta
 
 export let GEN_MS = 0;
 export const MASSIF_MS = () => MASSIF.ms;
@@ -891,6 +896,37 @@ function sculptRock(): void {
       }
   }
   for (let i = 0; i < n; i++) CREST[i] = round[i] - HMAP[i];
+  // 4. Toda la montaña, gastada: puntas, crestas y aristas (lo convexo) bajan
+  // hacia el promedio de alrededor; los rincones y el pie de las paredes,
+  // no. Ni la ruta ni el borde de afuera de la cornisa (lo que queda a la
+  // altura de la ruta, cerca). Solo en el dibujo, y cuánto lo dice
+  // P.terrainRound (se puede cambiar en vivo). Los cortes tallados se aplican
+  // después: sus aristas quedan.
+  const wear = Float32Array.from(round);
+  const wearW = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const di = dist[i];
+    if (di < 0.5) continue;
+    const iz = Math.floor(i / STRIDE), ix = i - iz * STRIDE;
+    const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
+    const near = Math.max(smoothstep(1.5, 4, HMAP[i] - routeH[i]), smoothstep(12, 25, di));
+    wearW[i] = (1 - MASK[i] / 255) ** 2 * smoothstep(0.5, 3, di) * near * baseClear(x, z);
+  }
+  for (let it = 0; it < ROUND_PASSES; it++) {
+    tmp.set(wear);
+    for (let iz = 1; iz < N; iz++)
+      for (let ix = 1; ix < N; ix++) {
+        const i = iz * STRIDE + ix;
+        const w = wearW[i];
+        if (w <= 0) continue;
+        const avg =
+          (4 * tmp[i] + 2 * (tmp[i - 1] + tmp[i + 1] + tmp[i - STRIDE] + tmp[i + STRIDE]) +
+            tmp[i - STRIDE - 1] + tmp[i - STRIDE + 1] + tmp[i + STRIDE - 1] + tmp[i + STRIDE + 1]) / 16;
+        const e = tmp[i] - avg;
+        if (e > 0) wear[i] = Math.max(round[i] - ROUND_DROP, tmp[i] - e * CREST_ROUND * w);
+      }
+  }
+  for (let i = 0; i < n; i++) ROUND[i] = wear[i] - round[i];
 }
 
 /**
@@ -1113,7 +1149,7 @@ function gridHeight(x: number, z: number): number {
 /** La montaña como se ve: la forma, con las crestas redondeadas (sculptRock, 3). */
 function mountainRenderHeight(x: number, z: number): number {
   const h = mountainShape(x, z);
-  return inBase(x, z) ? h : h + sample(CREST, x, z);
+  return inBase(x, z) ? h : h + sample(CREST, x, z) + (P.terrainRound > 0 ? sample(ROUND, x, z) * P.terrainRound : 0);
 }
 
 /** La forma de la montaña (sin la cueva: el hueco lo recorta el dibujo). */
