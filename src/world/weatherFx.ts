@@ -109,6 +109,10 @@ export class WeatherFx {
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
       world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, Math.min(1, w.flash)));
+      // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
+      // el cielo, deja las masas como siluetas contra él. Adentro de la nube
+      // y en la tormenta, no (ahí el aire es blanco).
+      fog.color.multiplyScalar(1 - 0.5 * (1 - world.inCloud) * (1 - w.storm));
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
     if (w.flash > 0.001) {
