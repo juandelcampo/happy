@@ -122,7 +122,8 @@ export interface TerrainDef {
   timeKeys?: [number, number][];
   /** Hora fija (rampa) o null (montaña: según la altura). */
   fixedTime: number | null;
-  summit: { x: number; z: number; y: number; r: number } | null;
+  /** La cima; `entry`: un punto del camino justo antes de llegar (por ahí se entra). */
+  summit: { x: number; z: number; y: number; r: number; entry?: { x: number; z: number } } | null;
   /** Altura sin la ruta tallada: para la caída final. */
   bareHeightAt?(x: number, z: number): number;
   /** Banco de nubes (zona 4): alturas de abajo y arriba. */

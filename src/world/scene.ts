@@ -153,9 +153,9 @@ export function buildWorld(): World3D {
   // El cartel
   let sign: Sign | null = null;
   if (T.summit) {
-    // Del lado opuesto a la llegada, mirando hacia ella.
-    const land = T.landings[T.landings.length - 1];
-    const ax = land.x - T.summit.x, az = land.z - T.summit.z;
+    // Del lado opuesto a por donde entra el camino, mirándolo de frente.
+    const from = T.summit.entry ?? T.landings[T.landings.length - 1];
+    const ax = from.x - T.summit.x, az = from.z - T.summit.z;
     const al = Math.hypot(ax, az) || 1;
     const sx = T.summit.x - (ax / al) * (T.summit.r - 3), sz = T.summit.z - (az / al) * (T.summit.r - 3);
     sign = new Sign(sx, heightAt(sx, sz) - 0.3, sz, Math.atan2(ax, az), heightAt);

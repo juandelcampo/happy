@@ -104,7 +104,7 @@ let HEND = 0;
 // ---------------------------------------------------------------------------
 // 2. El cono
 
-const SUMMIT_R = 14; // radio de la explanada de la cima
+const SUMMIT_R = 18; // radio de la explanada de la cima
 // La cueva: una gruta (el modelo, caveView.ts) metida en la pared de un
 // rellano. La montaña que se ve no se toca: el terreno que cae dentro del
 // hueco no se dibuja (terrainMesh.ts) y adentro se pisa el piso de la gruta
@@ -1342,15 +1342,19 @@ const OBST: Obstacle[] = [];
     }
   }
 }
+// Por dónde entra el camino a la explanada de la cima (el cartel la mira de frente).
+const SUMMIT_ENTRY = (() => {
+  const route = routePolyline().filter((p) => p.kind !== 'summit');
+  return [...route].reverse().find((p) => Math.hypot(p.x, p.z) > SUMMIT_R + 4) ?? route[route.length - 1];
+})();
+
 // Las piedras de los que subieron antes: en la cima y alrededor, cada una
 // con su forma (variantes de la misma piedra, ver relics.ts). Dejan libre
 // la llegada del camino y el cartel (del lado opuesto), y el medio de la
 // explanada, donde hay que dejar la piedra.
 {
   const rr = mulberry32(777);
-  const route = routePolyline().filter((p) => p.kind !== 'summit');
-  // Por dónde entra el camino a la explanada.
-  const entry = [...route].reverse().find((p) => Math.hypot(p.x, p.z) > SUMMIT_R + 4) ?? route[route.length - 1];
+  const entry = SUMMIT_ENTRY;
   const thIn = Math.atan2(entry.z, entry.x), thSign = thIn + Math.PI;
   const dAng = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
   const placed: { x: number; z: number; size: number }[] = [];
@@ -1796,7 +1800,7 @@ export function mountainTerrain(): TerrainDef {
     route: routePolyline().filter((p) => p.kind !== 'summit'),
     progressAt: (h) => Math.min(1, Math.max(0, h / HEND)),
     fixedTime: null,
-    summit: { x: 0, z: 0, y: HEND, r: SUMMIT_R },
+    summit: { x: 0, z: 0, y: HEND, r: SUMMIT_R, entry: { x: SUMMIT_ENTRY.x, z: SUMMIT_ENTRY.z } },
     cave: CAVE,
     clouds: { bottom: ZONE_TOPS[2], top: ZONE_TOPS[3] },
     // El sol sale mientras se empuja el primer tramo: a los ¾ ya está afuera

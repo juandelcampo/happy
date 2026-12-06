@@ -2,7 +2,7 @@
 // puesto para el jugador: alguien dejó una silla mirando el paisaje, un auto
 // quedó enterrado, una cabeza de piedra asoma en la niebla. Los tiempos se
 // mezclan: abajo más de lo nuestro, arriba más de lo antiguo, pero no del
-// todo. Los juguetes (camello, león, dragón) y la plaza de juegos en lo
+// todo. Los juguetes (camello, león, dragón) y el tobogán en lo
 // alto son las tres metamorfosis; nunca se explica.
 //
 // Sin dependencias de dibujo: la física y el cuerpo los esquivan igual.
@@ -49,7 +49,7 @@ const OUT = -Math.PI / 2;
 // Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
 // los del macizo (massif.ts): el pueblo, las agujas, la escalera (dos), la
 // cornisa, la hondonada, los túneles, el agua quieta, el gran muro (tres),
-// la meseta (dos), el arco, la salida (dos), los planos y la cima (6 a 23).
+// la meseta (dos), el arco, la salida (dos), los planos y la cima (dos) (6 a 24).
 // `landing` cuenta desde 0: el oasis es el 4, los planos el 21.
 export const PLACES: Place[] = [
   // --- La base: lo nuestro, tirado en el desierto.
@@ -101,23 +101,23 @@ export const PLACES: Place[] = [
   { key: 'tree', at: { landing: 4, a: -6.5, c: -9.5 }, size: 5, byHeight: true, yaw: 1.3, tilt: [0.1, 0], foot: 0.3, block: 0.4 },
   { key: 'tree', at: { landing: 4, a: -5.5, c: -10.2 }, size: 3.8, byHeight: true, yaw: 0.9, tilt: [0.24, 0.04], foot: 0.3, color: 0xe4edc0, block: 0.35 },
 
-  // La silla de plástico mirando el paisaje, con el vino al lado: el rellano
-  // de la mejor vista: los planos, recién salido de la roca, sobre las nubes.
-  { key: 'chair', at: { landing: 21, a: 0, c: -4.4 }, size: 0.85, byHeight: true, yaw: OUT, block: 0.45, color: 0xe8e4da, dirt: 0.5 },
-  { key: 'flask', at: { landing: 21, a: 0.75, c: -4.75 }, size: 0.32, byHeight: true, bright: 2.5 },
-
-  // --- Sobre las nubes. El equipo de donde sale la música (zoneMusic.ts: arranca
-  // al salir de las nubes, justo debajo de este rellano).
-  { key: 'radio', at: { landing: 21, a: -1.5, c: 4.6 }, size: 0.5, yaw: OUT + 0.25 },
+  // En los planos, sobre las nubes, mirando al horizonte (hacia el llano):
+  // la silla de plástico, el vino al lado y, del otro lado, el equipo de donde
+  // sale la música (zoneMusic.ts: arranca al salir de las nubes; main.ts la
+  // pone en el equipo). Adelante = hacia el arranque: (0.191, 0.982); al
+  // costado (−0.982, 0.191).
+  { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
+  { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
+  { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },
   // La cueva (mountain.ts: CAVE; caveView.ts): al fondo el trono helado, a un
   // costado el esqueleto, y cerca de él las monedas.
   { key: 'throneFrozen', at: { cave: 13.5, u: 0 }, size: 2.2, byHeight: true, yaw: OUT, block: 0.8 },
   { key: 'skeleton', at: { cave: 9.5, u: -1.9 }, size: 1.1, yaw: OUT + 0.9, block: 0.5 },
   { key: 'coins', at: { cave: 8.6, u: -1.1 }, size: 0.5, yaw: 0.4, sink: -0.005, bright: 2.2 },
-  { key: 'playground', at: { landing: 18, a: -1, c: 2.5 }, size: 5.4, yaw: 0.3, block: 2.2 },
   { key: 'slide', at: { summit: 0.9, r: 10.5 }, size: 2.1, byHeight: true, yaw: 0, block: 0.9 },
-  // La caja que alimenta el cartel (está del lado opuesto a la llegada, a r − 3).
-  { key: 'electricBox', at: { summit: Math.PI + 0.28, r: 9.4 }, size: 2.1, byHeight: true, yaw: 0, block: 0.7 },
+  // La caja que alimenta el cartel: detrás de las letras (el cartel está del
+  // lado opuesto a la entrada, a r − 3), lejos de por donde se llega.
+  { key: 'electricBox', at: { summit: Math.PI + 0.3, r: 17 }, size: 2.1, byHeight: true, yaw: Math.PI, block: 0.7 },
 ];
 
 export interface Resolved {
@@ -186,8 +186,8 @@ export function resolvePlaces(): Resolved[] {
       x = cv.x + cv.nx * at.cave + cv.tx * at.u;
       z = cv.z + cv.nz * at.cave + cv.tz * at.u;
     } else {
-      // En la cima: hacia el último rellano, girado `summit` rad.
-      const L = T.landings[T.landings.length - 1];
+      // En la cima: hacia por donde entra el camino, girado `summit` rad.
+      const L = summit.entry ?? T.landings[T.landings.length - 1];
       const base = Math.atan2(L.z - summit.z, L.x - summit.x) + at.summit;
       x = summit.x + Math.cos(base) * at.r;
       z = summit.z + Math.sin(base) * at.r;

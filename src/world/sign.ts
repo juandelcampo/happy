@@ -135,28 +135,7 @@ export class Sign {
     }
     for (const p of poles) this.group.add(p);
 
-    // Tablero eléctrico: apoyado en el suelo, con su poste y el cable al cartel.
-    const bx = total / 2 + 2.2, bz = -1.5;
-    const by = groundLocal(bx, bz);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 0.45), new THREE.MeshStandardMaterial({ color: 0x8a8f86, roughness: 0.6, metalness: 0.4 }));
-    box.position.set(bx, by + 0.6, bz);
-    box.castShadow = true;
-    this.group.add(box);
-    pole(bx + 0.6, by - 0.2, bz, bx + 0.6, by + 3.2, bz, 0.06);
-    const cable = new THREE.Mesh(
-      new THREE.TubeGeometry(
-        new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(bx + 0.6, by + 3.1, bz),
-          new THREE.Vector3(bx - 1.5, by + 1.5, bz + 0.3),
-          new THREE.Vector3(total / 2 - 0.5, groundLocal(total / 2 - 0.5, -1.2) + 2.5, -1.2),
-        ),
-        16,
-        0.025,
-        4,
-      ),
-      new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 }),
-    );
-    this.group.add(cable);
+    // El tablero que lo alimenta es un modelo (propPlaces.ts: electricBox), detrás.
 
     // Luz cálida desde abajo, al frente.
     this.light = new THREE.PointLight(0xffb468, 0, 45, 1.5);

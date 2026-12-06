@@ -109,9 +109,9 @@ const NODES: Node[] = [
   n(-45, 42, 285, 15, { rest: 'Los planos' }),
   n(-25, 20, 288, 15),
   n(6, 40, 297, 16, { rest: 'La cima' }),
-  n(34, 18, 306, 16),
-  n(22, -10, 313, 16),
-  n(4, -14, 318, 16),
+  n(34, 18, 303, 16, { rest: 'La cima' }),
+  n(28, -10, 311, 16),
+  n(12, -14, 318, 16),
 ];
 
 /** Otros caminos (se tallan, pero no son «la ruta»): [x, z] o [x, z, h]. Los extremos tocan la ruta. */
