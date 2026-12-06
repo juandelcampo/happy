@@ -173,6 +173,69 @@ export function nearOverhang(x: number, z: number, margin = 6): boolean {
   return u > -margin && u < L + margin && Math.abs(v) < 20 + margin;
 }
 
+// ---------------------------------------------------------------------------
+// Los cortes: alguien sacó bloques enteros de la montaña (no se sabe quién).
+// Cajas a plomo, de aristas netas, en la roca natural: el piso plano a una
+// altura, y las paredes rectas hasta donde llegue la roca.
+
+interface Cut {
+  /** El medio del frente (sobre la pared), hacia dónde entra (n) y a lo ancho (t). */
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+  /** Ancho, hondo (m) y la altura del piso. */
+  w: number;
+  d: number;
+  floor: number;
+}
+
+/** Un corte que abre a un camino: frente a `off` m del medio del camino, hacia la montaña. */
+function cutAt(ax: number, az: number, bx: number, bz: number, off: number, w: number, d: number, floor: number): Cut {
+  const tl = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / tl, tz = (bz - az) / tl;
+  const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+  let nx = -tz, nz = tx;
+  if (nx * -mx + nz * -mz < 0) { nx = -nx; nz = -nz; }
+  return { x: mx + nx * off, z: mz + nz * off, nx, nz, w, d, floor };
+}
+
+export const CUTS: Cut[] = [
+  // La cornisa, antes del puente: una sala cuadrada a la altura del camino.
+  cutAt(256, 35, 267.6, 13.8, 3.8, 16, 14, 144.6),
+];
+
+/** El terreno con los cortes. */
+export function geoCut(x: number, z: number, h: number): number {
+  for (const c of CUTS) {
+    if (h <= c.floor) continue;
+    const dx = x - c.x, dz = z - c.z;
+    const b = dx * c.nx + dz * c.nz, a = -dx * c.nz + dz * c.nx;
+    if (b < -0.5 || b > c.d || Math.abs(a) > c.w / 2) continue;
+    // El frente se funde con la pared de abajo (medio metro); el resto, a plomo.
+    const k = b < 0 ? (b + 0.5) / 0.5 : 1;
+    h -= (h - c.floor) * k;
+  }
+  return h;
+}
+
+/** Cerca de un corte (ahí no se arman derrumbes: la pared es a plomo y lisa). */
+export function nearCut(x: number, z: number, margin = 8): boolean {
+  return CUTS.some((c) => Math.hypot(x - c.x, z - c.z) < Math.hypot(c.w / 2, c.d) + margin);
+}
+
+/** 0..1: en las paredes de un corte (y un poco más allá, para que la cara entera salga lisa). */
+export function carveAt(x: number, z: number): number {
+  let k = 0;
+  for (const c of CUTS) {
+    const dx = x - c.x, dz = z - c.z;
+    const b = dx * c.nx + dz * c.nz, a = Math.abs(-dx * c.nz + dz * c.nx);
+    const ka = 1 - smoothstep(c.w / 2 + 0.4, c.w / 2 + 1.4, a);
+    const kb = smoothstep(-1, 0, b) * (1 - smoothstep(c.d + 0.4, c.d + 1.4, b));
+    k = Math.max(k, ka * kb);
+  }
+  return k;
+}
+
 /** ¿Está en el fondo del tajo (donde no se llega)? */
 export function inGorge(x: number, z: number, h: number): boolean {
   return nearBridge(x, z, 0) && bridgeDeck(x, z) === null && h < BRIDGE.baseY + 8;

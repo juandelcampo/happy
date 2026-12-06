@@ -29,7 +29,7 @@ import {
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
-import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, nearStair, stairCut, stairDeck, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
+import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, nearStair, stairCut, stairDeck, geoCut, carveAt, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
 import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1081,7 @@ function gridHeight(x: number, z: number): number {
 
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  const h = stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z))));
+  const h = geoCut(x, z, stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z)))));
   return h + poolHeight(x, z, h);
 }
 
@@ -1865,6 +1865,7 @@ export function mountainTerrain(): TerrainDef {
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
     heightAt: mountainHeight,
     renderHeightAt: mountainRenderHeight,
+    carveAt,
     surfaceAt: mountainSurface,
     screeAt: mountainScree,
     colorAt: mountainColor,

@@ -211,6 +211,7 @@ export class TerrainMesh {
     const snow = new Float32Array(gridCount + skirtCount);
     const flow = new Float32Array(gridCount + skirtCount);
     const strata = new Float32Array(gridCount + skirtCount);
+    const carve = new Float32Array(gridCount + skirtCount);
     const glow = new Float32Array(gridCount + skirtCount);
     const cliffW = new Float32Array(gridCount + skirtCount);
     const water = runoffReady();
@@ -253,6 +254,7 @@ export class TerrainMesh {
         const sn = T.snowAt ? T.snowAt(x, z, slope) : 0;
         snow[i] = sn;
         strata[i] = T.strataAt ? T.strataAt(x, z) : 0;
+        carve[i] = T.carveAt ? T.carveAt(x, z) : 0;
         glow[i] = T.glowAt ? T.glowAt(x, z, y) : 0;
         if (water) flow[i] = runoffMeanderAt(x, z);
         col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
@@ -296,6 +298,7 @@ export class TerrainMesh {
       uv[si * 2] = uv[bi * 2]; uv[si * 2 + 1] = uv[bi * 2 + 1];
       snow[si] = snow[bi];
       strata[si] = strata[bi];
+      carve[si] = carve[bi];
       glow[si] = glow[bi];
       cliffW[si] = cliffW[bi];
       flow[si] = flow[bi];
@@ -313,6 +316,7 @@ export class TerrainMesh {
     geo.setAttribute('snow', new THREE.BufferAttribute(snow, 1));
     geo.setAttribute('flow', new THREE.BufferAttribute(flow, 1));
     geo.setAttribute('strata', new THREE.BufferAttribute(strata, 1));
+    geo.setAttribute('carve', new THREE.BufferAttribute(carve, 1));
     geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
     geo.setAttribute('cliffw', new THREE.BufferAttribute(cliffW, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
@@ -495,12 +499,12 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float carve;\nvarying float vCarve;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvCarve = carve;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -527,6 +531,9 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           vec3 side = texture2D(cliffMap, ux).rgb * cbw.x + texture2D(cliffMap, uz).rgb * cbw.y;
           float ao = texture2D(cliffArm, ux).r * cbw.x + texture2D(cliffArm, uz).r * cbw.y;
           tRock = mix(tRock, side * cliffGain * mix(1.0, ao, 0.8), steepK);
+          // Cortado (los cortes de massif.ts): un plano liso, la piedra pareja
+          // y apenas más clara; se lee contra la roca rota de alrededor.
+          if (vCarve > 0.001) tRock = mix(tRock, mix(vec3(1.08), side * cliffGain, 0.22), steepK * vCarve);
           // En la cara de una pared, el color del vértice no vale: un vértice
           // en el borde de una cornisa trae la arena de arriba y la chorrea
           // por la pared en vetas pálidas. La pared, del color de la roca.
@@ -616,8 +623,8 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           vec3 wn = normalize(mix(vec3(vDown.x, vUp, vDown.y), vec3(sideN.x, sideUp, sideN.y), 0.25));
           vec3 tx = texture2D(cliffNor, vCaveW.zy / cliffScale).xyz * 2.0 - 1.0;
           vec3 tz = texture2D(cliffNor, vCaveW.xy / cliffScale).xyz * 2.0 - 1.0;
-          tx.xy *= cliffBump;
-          tz.xy *= cliffBump;
+          tx.xy *= cliffBump * (1.0 - 0.85 * vCarve);
+          tz.xy *= cliffBump * (1.0 - 0.85 * vCarve);
           vec3 nx = vec3(tx.xy + wn.zy, abs(tx.z) * wn.x);
           vec3 nz = vec3(tz.xy + wn.xy, abs(tz.z) * wn.z);
           vec3 wN = normalize(nx.zyx * cbw.x + nz * cbw.y);
