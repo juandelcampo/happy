@@ -553,7 +553,7 @@ function trailGroove(z: number, d: number): number {
   if (z < TRAIL_END - 4) return 0;
   const k = smoothstep(TRAIL_END - 4, TRAIL_END + 3, z);
   const u = d / 1.5;
-  return k * (-0.08 * Math.exp(-u * u * 1.6) + 0.035 * Math.exp(-((d - 2.3) ** 2) * 1.5));
+  return k * (-0.16 * Math.exp(-u * u * 1.6) + 0.07 * Math.exp(-((d - 2.3) ** 2) * 1.5));
 }
 
 function placeBlocks(): void {
