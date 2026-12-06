@@ -451,21 +451,22 @@ export function buildBase(end: { x: number; z: number; h: number }, ds: number):
     [44, 490, N, 6, 6, 6, 0],
     [43, 478, N, 8, 12, 12, 0],
     [41, 466, N, 9, 12, 12, 0],
-    [39, 455, N, 9, 10, 10, 0],
-    [38, 446, N, 8, 8, 8, 1],
+    [39, 455, N, 10, 10, 10, 0],
+    [38, 446, N, 11, 8, 8, 1],
   ];
   // (La subida no es del camino: es el abanico de arena del llano, fanAt.)
   for (const p of legA) p[2] = llanoHeight(p[0], p[1]);
-  // Adentro del portal: un ensanche entre paredes altas.
+  // Adentro del portal: un ensanche entre paredes altas (ancho: desde acá,
+  // por la muesca del fondo, se ve la cima con el sol detrás).
   const land0: Ctl[] = [
-    [38, 446, h0 + 7.6, 8, 6, 6, 1],
-    [36, 437, h0 + 7.6, 8.5, 6, 6, 1],
-    [33, 429, h0 + 7.6, 8, 6, 6, 1],
+    [38, 446, h0 + 7.6, 11, 6, 6, 1],
+    [36, 437, h0 + 7.6, 12, 6, 6, 1],
+    [33, 429, h0 + 7.6, 11, 6, 6, 1],
   ];
   // El corredor, todavía ancho, hasta la sala.
   const legB: Ctl[] = [
-    [33, 429, h0 + 7.6, 6, 4, 4, 1],
-    [29, 419, h0 + 8.6, 5, 3, 3, 1],
+    [33, 429, h0 + 7.6, 9, 4, 4, 1],
+    [29, 419, h0 + 8.6, 7, 3, 3, 1],
     [24, 409, h0 + 9.4, 4.5, 3, 3, 1],
   ];
   // La sala: el corredor se abre en una cámara redonda; de arriba entra el sol.
@@ -827,7 +828,72 @@ export function baseHeight(x: number, z: number, g: number): number {
       }
     }
   }
-  return h;
+  return notchCut(x, z, h);
+}
+
+// ---------------------------------------------------------------------------
+// La muesca: desde la salida y el corredor del portal se ve la cima
+
+/** La cima (mountain.ts: el centro, a HEND). */
+const SUMMIT_AT = [0, 0, 318] as const;
+/** Desde dónde se tiene que ver (x, z, ojos): el llano de la salida y el ensanche del portal. */
+let VIEWS: [number, number, number, number][] | null = null;
+/** El eje de la muesca: de la mitad del camino de entrada hacia la cima. */
+const NOTCH_FROM = [39, 455] as const;
+/** Medio ancho del fondo (m), cuánto sube la pared por metro de costado, y cuánto pasa la mirada sobre el fondo. */
+const NOTCH_W = 5;
+const NOTCH_SLOPE = 2.6;
+const NOTCH_MARGIN = 7;
+/** Escalones de la arenisca en las paredes de la muesca (m de alto). */
+const NOTCH_STEP = 7;
+
+function notchViews(): [number, number, number, number][] {
+  if (VIEWS) return VIEWS;
+  const h0 = llanoHeight(38, 446) - 7.2;
+  const pts: [number, number, number][] = [
+    [44, 488, llanoHeight(44, 488)],
+    [43, 478, llanoHeight(43, 478)],
+    [41, 466, llanoHeight(41, 466)],
+    [39, 455, llanoHeight(39, 455)],
+    [38, 446, h0 + 7.6],
+    [36, 437, h0 + 7.6],
+    [33, 429, h0 + 7.6],
+  ];
+  VIEWS = pts.map(([x, z, y]) => {
+    const eye = y + 1.7;
+    return [x, z, eye, (SUMMIT_AT[2] - eye) / Math.hypot(SUMMIT_AT[0] - x, SUMMIT_AT[1] - z)];
+  });
+  return VIEWS;
+}
+
+/**
+ * Un tajo en V en lo alto del macizo, en la línea que va del corredor a la
+ * cima: el fondo pasa por debajo de la mirada desde cualquier punto de la
+ * entrada, las paredes suben en escalones de arenisca y el eje serpentea
+ * apenas. No se llega (el fondo queda decenas de metros sobre el piso).
+ */
+function notchCut(x: number, z: number, h: number): number {
+  const ax = SUMMIT_AT[0] - NOTCH_FROM[0], az = SUMMIT_AT[1] - NOTCH_FROM[1];
+  const al = Math.hypot(ax, az);
+  const ux = ax / al, uz = az / al;
+  const rx = x - NOTCH_FROM[0], rz = z - NOTCH_FROM[1];
+  const u = rx * ux + rz * uz;
+  if (u < 20 || u > 130) return h;
+  const v = rx * uz - rz * ux;
+  if (Math.abs(v) > 48) return h;
+  // El fondo: la mirada más baja de todas las de la entrada, en este punto.
+  let bottom = Infinity;
+  for (const [vx, vz, vy, tan] of notchViews()) bottom = Math.min(bottom, vy + Math.hypot(x - vx, z - vz) * tan);
+  // En las puntas el fondo sube (la muesca nace y se cierra en la roca).
+  bottom += -NOTCH_MARGIN + 90 * (1 - smoothstep(20, 36, u)) + 90 * smoothstep(112, 130, u);
+  const wander = (valueNoise(u / 23 + 3, 5.5) - 0.5) * 6;
+  const av = Math.abs(v - wander) + (fbm(u / 9 + 1, v / 9 + 2, 3) - 0.5) * 4;
+  let cut = bottom + Math.max(0, av - NOTCH_W) * NOTCH_SLOPE;
+  // Escalones: tramos de pared a pique y repisas (como la cara del macizo).
+  const s = cut / NOTCH_STEP + (valueNoise(u / 13 + 7, v / 13) - 0.5) * 0.6;
+  const fl = Math.floor(s);
+  cut = (fl + smoothstep(0.25, 0.75, s - fl)) * NOTCH_STEP;
+  return cut < h + 3 ? smin(h, cut, 3) : h;
 }
 
 /** Cuánto es pared de la base acá (0..1): para no tallarla como la montaña. */
