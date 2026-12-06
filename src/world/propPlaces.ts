@@ -47,6 +47,8 @@ export interface Place {
   y?: number;
   worldYaw?: number;
   scale3?: [number, number, number];
+  /** El puente: se le aplana el pretil de los costados al nivel del tablero. */
+  noParapet?: boolean;
   /** Tallado en la montaña: la roca de las paredes (la misma textura, proyectada en el mundo, del color de la pared de al lado). */
   carved?: boolean;
 }
@@ -134,7 +136,7 @@ export const PLACES: Place[] = [
   // pone en el equipo). Adelante = hacia el arranque: (0.191, 0.982); al
   // costado (−0.982, 0.191).
   // --- La cornisa: el puente sobre el tajo (massif.ts: BRIDGE). Hay que cruzarlo.
-  { key: 'bridge', at: { x: BRIDGE.cx, z: BRIDGE.cz }, size: 71.82, y: BRIDGE.baseY, worldYaw: BRIDGE.yaw, scale3: [BRIDGE.sx, BRIDGE.sy, BRIDGE.sz], color: 0xd9c2a0, bright: 2.3, dirt: 0.35 },
+  { key: 'bridge', at: { x: BRIDGE.cx, z: BRIDGE.cz }, size: 71.82, y: BRIDGE.baseY, worldYaw: BRIDGE.yaw, scale3: [BRIDGE.sx, BRIDGE.sy, BRIDGE.sz], color: 0xd9c2a0, bright: 2.3, dirt: 0.35, noParapet: true },
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },

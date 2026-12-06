@@ -13,6 +13,7 @@ import { RockFeel } from '../../src/audio/rockFeel.ts';
 import { DT, type Sim, frame, idle, useTerrain } from '../harness.ts';
 
 const T = await useTerrain('mountain');
+const { nearBridge } = await import('../../src/world/massif.ts');
 const { routePolyline } = await import('../../src/world/mountain.ts');
 const route = routePolyline();
 // Lo más alto del camino hasta cada punto: las bajadas que tiene (la hondonada) no cuentan como caída.
@@ -52,7 +53,17 @@ function climbLeg(g: number) {
       return { ok: true, minutes: sim.t / 60, escapes, maxFall };
     }
     const intent = idle();
-    const aim = route[Math.min(route.length - 1, ri + 5)];
+    const aim = { ...route[Math.min(route.length - 1, ri + 5)] };
+    // En el puente (sin baranda): mira más cerca y corrige hacia el medio
+    // (lo que hace alguien que mira el borde).
+    if (nearBridge(r.x, r.z, 0)) {
+      const p = route[nr], q = route[Math.min(route.length - 1, nr + 1)];
+      const tl = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / tl, nz = (q.x - p.x) / tl;
+      const e = (r.x - p.x) * nx + (r.z - p.z) * nz;
+      const a2 = route[Math.min(route.length - 1, nr + 2)];
+      aim.x = a2.x - nx * e * 1.5;
+      aim.z = a2.z - nz * e * 1.5;
+    }
     const want = Math.atan2(-(aim.x - r.x), -(aim.z - r.z));
     if (s.phase === 'contact' || s.phase === 'engaging') {
       if (s.onLanding && s.fatigue > 0.45) resting = true;

@@ -66,14 +66,15 @@ const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; 
 // ---------------------------------------------------------------------------
 // El puente de la cornisa: el modelo de piedra (props: 'bridge') cruza el
 // tajo, una grieta que baja de la pared y se abre al vacío. Lo que se pisa es
-// su tablero (con el cordón de los costados); lo que se ve abajo, el tajo.
+// su tablero, sin baranda; lo que se ve abajo, el tajo.
 // Si la piedra se cae, no se puede bajar a buscarla: vuelve al rellano.
 
 /** El modelo, sin escalar: x a lo largo (−28 a 43,6; el lomo en 0), y desde la base. */
 const BR_X0 = -28.18, BR_X1 = 43.64;
 /** El tablero: plano en el lomo, baja 1 cada 10 hacia las puntas. */
-const brDeck = (xm: number) => 14.91 - 0.1 * Math.max(0, Math.abs(xm) - 6);
-const BR_HALF = 1.7, BR_CURB = 2.13, BR_CURB_H = 0.83;
+export const brDeck = (xm: number) => 14.91 - 0.1 * Math.max(0, Math.abs(xm) - 6);
+/** El modelo trae un pretil a los costados; se le saca (props.ts lo aplana): el tablero queda pelado hasta el borde. */
+const BR_EDGE = 2.13;
 
 export const BRIDGE = (() => {
   // A: donde arranca (la punta baja del modelo); hacia B, la punta alta.
@@ -104,13 +105,11 @@ function brLocal(x: number, z: number): { xm: number; w: number } {
   return { xm: -(rx * B.dx + rz * B.dz) / B.sx, w: rx * B.px + rz * B.pz };
 }
 
-/** Lo que se pisa sobre el puente (el tablero, y el cordón a los costados), o null fuera. */
+/** Lo que se pisa sobre el puente (el tablero, sin baranda), o null fuera. */
 export function bridgeDeck(x: number, z: number): number | null {
   const { xm, w } = brLocal(x, z);
-  if (xm < BR_X0 || xm > BR_X1 || Math.abs(w) > BR_CURB * BRIDGE.sz) return null;
-  let h = BRIDGE.baseY + brDeck(xm) * BRIDGE.sy;
-  if (Math.abs(w) > BR_HALF * BRIDGE.sz && xm > -26 && xm < 42) h += BR_CURB_H * BRIDGE.sy;
-  return h;
+  if (xm < BR_X0 || xm > BR_X1 || Math.abs(w) > BR_EDGE * BRIDGE.sz) return null;
+  return BRIDGE.baseY + brDeck(xm) * BRIDGE.sy;
 }
 
 /** Cerca del puente y su tajo (ahí no van rocas sueltas, pilares ni derrumbes). */

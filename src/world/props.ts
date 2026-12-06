@@ -12,6 +12,7 @@ import type { PropKey } from './propCredits.gen.ts';
 import { type Resolved, computeBlockers, groundUnder, resolvePlaces } from './propPlaces.ts';
 import { POOL, poolSite, poolWobble } from './pool.ts';
 import { heightAt, terrain } from './terrain.ts';
+import { brDeck } from './massif.ts';
 import { P as CFG } from '../config.ts';
 import { slabModel } from './scene.ts';
 
@@ -99,6 +100,36 @@ function prepare(key: PropKey, scene: THREE.Group): THREE.Group {
   scene.traverse((o) => (skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true));
   holder.userData.skinned = skinned;
   return holder;
+}
+
+/**
+ * El puente sin baranda: los vértices del pretil (a los costados, por
+ * encima del tablero) bajan al tablero. En el espacio del modelo original
+ * (x a lo largo, z de costado); `brDeck` es la altura del tablero ahí.
+ */
+function flattenParapet(model: THREE.Group): void {
+  model.userData.flat = true;
+  model.updateMatrixWorld(true);
+  const scene = model.children[0];
+  const toScene = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const M = new THREE.Matrix4().multiplyMatrices(toScene, m.matrixWorld), Mi = M.clone().invert();
+    const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(M);
+      const top = brDeck(v.x);
+      if (Math.abs(v.z) < 1.5 || v.y <= top + 0.02) continue;
+      v.y = top;
+      v.applyMatrix4(Mi);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    pos.needsUpdate = true;
+    m.geometry.computeBoundingBox();
+    m.geometry.computeBoundingSphere();
+  });
 }
 
 /**
@@ -555,6 +586,7 @@ export class Props {
         m.material = Array.isArray(m.material) ? m.material.map(lift) : lift(m.material);
       });
     }
+    if (p.noParapet && !model.userData.flat) flattenParapet(model);
     if (p.carved) {
       // El color de la pared alrededor (a media altura, empinada).
       const T = terrain(), rgb: [number, number, number] = [0, 0, 0], sum = [0, 0, 0];
