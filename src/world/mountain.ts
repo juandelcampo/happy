@@ -539,6 +539,8 @@ const GROUND = new Float32Array(STRIDE * STRIDE);
 const MASK = new Uint8Array(STRIDE * STRIDE); // 0..255: cuánto es ruta
 const KIND = new Uint8Array(STRIDE * STRIDE); // 0 ladera, 1 tramo, 2 rellano, 3 sin salida, 4 cima
 const ZONE = new Uint8Array(STRIDE * STRIDE);
+/** Lo que baja cada cresta en el dibujo (≤ 0; sculptRock, 3). */
+const CREST = new Float32Array(STRIDE * STRIDE);
 const SCREE_CELL = new Uint8Array(STRIDE * STRIDE); // 1: pedrero suelto (la ladera)
 const GULLY_CELL = new Uint8Array(STRIDE * STRIDE); // hondura de la cárcava (cm)
 
@@ -688,6 +690,8 @@ const STRATA = [0.242, 0.539, 0.828];
 const ROUND_SIGMA = 4; // celdas: el tamaño de "alrededor"
 const ROUND_LIFT = 2; // m que puede sobresalir antes de recortarse
 const TERRACE_AMT = 0.9;
+const CREST_ROUND = 1.5; // cuánto baja lo convexo hacia el promedio de alrededor, por pasada
+const CREST_DROP = 1.2; // m: lo más que baja una cresta
 
 export let GEN_MS = 0;
 export const MASSIF_MS = () => MASSIF.ms;
@@ -795,7 +799,7 @@ function sculptRock(): void {
   // Cuánto se toca cada celda: las puntas, hasta casi el borde de la ruta
   // (las crestas entre dos tramos del zigzag tienen ruta a los dos lados);
   // los escalones, un poco más lejos.
-  const weight = new Float32Array(n), roundW = new Float32Array(n);
+  const weight = new Float32Array(n), roundW = new Float32Array(n), crestW = new Float32Array(n);
   for (let iz = 0; iz <= N; iz++)
     for (let ix = 0; ix <= N; ix++) {
       const i = iz * STRIDE + ix;
@@ -803,13 +807,16 @@ function sculptRock(): void {
       if (di < 0.5) continue;
       const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
       let w = (1 - MASK[i] / 255) ** 2;
-      if (zone[i] === 0) w *= smoothstep(40, 60, di);
-      if (w <= 0) continue;
       if (cave) w *= smoothstep(35, 50, Math.sqrt((x - cave.x) ** 2 + (z - cave.z) ** 2));
       w *= smoothstep(r0, r1, Math.sqrt(x * x + z * z));
       // La base no se toca: tiene su propia forma (base.ts), y en su caja se
       // dibuja desde GROUND, no desde acá.
       w *= baseClear(x, z);
+      if (w <= 0) continue;
+      // Las crestas: lo que está bien por encima de la ruta (el borde de
+      // afuera de la cornisa, no), también en el desierto: solo se dibuja.
+      crestW[i] = w * smoothstep(0.5, 3, di) * smoothstep(4, 6, HMAP[i] - routeH[i]);
+      if (zone[i] === 0) w *= smoothstep(40, 60, di);
       if (w <= 0) continue;
       roundW[i] = w * smoothstep(0.5, 3, di);
       weight[i] = w * smoothstep(1.5, 7, di);
@@ -860,6 +867,30 @@ function sculptRock(): void {
       const k = smoothstep(0.7, 1.15, g) * w * TERRACE_AMT;
       if (k > 0) HMAP[i] = keep(i, tmp[i], tmp[i] + (terrace(tmp[i]) - tmp[i]) * k);
     }
+  // 3. El borde de arriba de las paredes, redondeado: subía a pique y se
+  // aplanaba en un metro, y la malla (un vértice por metro, la grilla de 2 m)
+  // partía esa arista en diagonal en dientes. Lo que sobresale de sus
+  // vecinos (lo convexo) baja hacia el promedio; lo cóncavo, el pie de la
+  // pared y las repisas, no se toca. Baja a lo sumo CREST_DROP: la pared
+  // sigue tapando lo que tapaba. Solo en el dibujo (CREST): los
+  // desprendimientos eligen su pared y nacen detrás de la cresta de la
+  // física, y eso no cambia.
+  const round = Float32Array.from(HMAP);
+  for (let it = 0; it < 3; it++) {
+    tmp.set(round);
+    for (let iz = 1; iz < N; iz++)
+      for (let ix = 1; ix < N; ix++) {
+        const i = iz * STRIDE + ix;
+        const w = crestW[i];
+        if (w <= 0) continue;
+        const avg =
+          (4 * tmp[i] + 2 * (tmp[i - 1] + tmp[i + 1] + tmp[i - STRIDE] + tmp[i + STRIDE]) +
+            tmp[i - STRIDE - 1] + tmp[i - STRIDE + 1] + tmp[i + STRIDE - 1] + tmp[i + STRIDE + 1]) / 16;
+        const e = tmp[i] - avg;
+        if (e > 0) round[i] = Math.max(HMAP[i] - CREST_DROP, tmp[i] - e * CREST_ROUND * w);
+      }
+  }
+  for (let i = 0; i < n; i++) CREST[i] = round[i] - HMAP[i];
 }
 
 /**
@@ -1079,8 +1110,14 @@ function gridHeight(x: number, z: number): number {
   return (t[k] * (1 - a) + t[k + 1] * a) * (1 - b) + (t[k + FN] * (1 - a) + t[k + FN + 1] * a) * b;
 }
 
-/** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
+/** La montaña como se ve: la forma, con las crestas redondeadas (sculptRock, 3). */
 function mountainRenderHeight(x: number, z: number): number {
+  const h = mountainShape(x, z);
+  return inBase(x, z) ? h : h + sample(CREST, x, z);
+}
+
+/** La forma de la montaña (sin la cueva: el hueco lo recorta el dibujo). */
+function mountainShape(x: number, z: number): number {
   const h = gmCut(x, z, geoCut(x, z, stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z))))));
   return h + poolHeight(x, z, h);
 }
@@ -1089,7 +1126,7 @@ function mountainRenderHeight(x: number, z: number): number {
 function mountainHeight(x: number, z: number): number {
   const cave = caveFloorAt(x, z);
   if (cave !== null) return cave;
-  const h = mountainRenderHeight(x, z), deck = bridgeDeck(x, z) ?? stairDeck(x, z);
+  const h = mountainShape(x, z), deck = bridgeDeck(x, z) ?? stairDeck(x, z);
   return deck === null ? h : Math.max(h, deck);
 }
 
@@ -1406,8 +1443,8 @@ function nicheCut(x: number, z: number, h: number): number {
       // hasta que el suelo fino (no la grilla) esté a la altura del camino.
       const min = p.halfWidth + 0.3 + size * 0.6;
       let off = Math.max(min, foot < 0 ? p.halfWidth + 2 + rr() * 4 : foot - size * 0.3);
-      while (off > min && Math.abs(mountainRenderHeight(x + nx * off, z + nz * off) - h0) > 0.6) off -= 0.25;
-      if (Math.abs(mountainRenderHeight(x + nx * off, z + nz * off) - h0) > 0.9) continue;
+      while (off > min && Math.abs(mountainShape(x + nx * off, z + nz * off) - h0) > 0.6) off -= 0.25;
+      if (Math.abs(mountainShape(x + nx * off, z + nz * off) - h0) > 0.9) continue;
       const ox = x + nx * off, oz = z + nz * off;
       if (LANDINGS.some((l) => Math.hypot(l.x - ox, l.z - oz) < 12)) continue;
       if (pillarNear(ox, oz, 1.5)) continue;
@@ -1467,14 +1504,14 @@ const PEBBLE_DENS: Record<Surface, number> = { landing: 0.35, dirt: 0.7, gravel:
  * el triángulo pasa lejos de la altura del punto y la piedra flota.
  */
 function restsFlat(x: number, z: number, r: number): boolean {
-  const h = mountainRenderHeight(x, z), e = 0.6, tol = 0.12 + r;
-  if (!(Math.abs(mountainRenderHeight(x + e, z) - h) < tol && Math.abs(mountainRenderHeight(x - e, z) - h) < tol &&
-    Math.abs(mountainRenderHeight(x, z + e) - h) < tol && Math.abs(mountainRenderHeight(x, z - e) - h) < tol)) return false;
+  const h = mountainShape(x, z), e = 0.6, tol = 0.12 + r;
+  if (!(Math.abs(mountainShape(x + e, z) - h) < tol && Math.abs(mountainShape(x - e, z) - h) < tol &&
+    Math.abs(mountainShape(x, z + e) - h) < tol && Math.abs(mountainShape(x, z - e) - h) < tol)) return false;
   // Ni en una repisa de la pared ni al lado: las paredes son roca, no arena
   // con cascotes. A 1,6 m, el suelo no sube ni baja más de ~20°.
   const E = 1.6, T = 0.6;
-  return Math.abs(mountainRenderHeight(x + E, z) - h) < T && Math.abs(mountainRenderHeight(x - E, z) - h) < T &&
-    Math.abs(mountainRenderHeight(x, z + E) - h) < T && Math.abs(mountainRenderHeight(x, z - E) - h) < T;
+  return Math.abs(mountainShape(x + E, z) - h) < T && Math.abs(mountainShape(x - E, z) - h) < T &&
+    Math.abs(mountainShape(x, z + E) - h) < T && Math.abs(mountainShape(x, z - E) - h) < T;
 }
 
 function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble[] {

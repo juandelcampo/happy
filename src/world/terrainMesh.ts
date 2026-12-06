@@ -369,14 +369,16 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
  */
 export function meshHeightAt(x: number, z: number): number {
   const T = terrain();
+  // La que se dibuja (con las crestas redondeadas), no la que se pisa.
+  const H = T.renderHeightAt ?? T.heightAt;
   const ix = Math.floor(x), iz = Math.floor(z);
   const fx = x - ix, fz = z - iz;
-  const hb = T.heightAt(ix + 1, iz), hc = T.heightAt(ix, iz + 1);
+  const hb = H(ix + 1, iz), hc = H(ix, iz + 1);
   if (fx + fz <= 1) {
-    const ha = T.heightAt(ix, iz);
+    const ha = H(ix, iz);
     return ha + (hb - ha) * fx + (hc - ha) * fz;
   }
-  const hd = T.heightAt(ix + 1, iz + 1);
+  const hd = H(ix + 1, iz + 1);
   return hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
 }
 
