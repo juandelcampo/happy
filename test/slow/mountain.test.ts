@@ -13,7 +13,7 @@ import { RockFeel } from '../../src/audio/rockFeel.ts';
 import { DT, type Sim, frame, idle, useTerrain } from '../harness.ts';
 
 const T = await useTerrain('mountain');
-const { nearBridge } = await import('../../src/world/massif.ts');
+const { nearBridge, nearStair } = await import('../../src/world/massif.ts');
 const { routePolyline } = await import('../../src/world/mountain.ts');
 const route = routePolyline();
 // Lo más alto del camino hasta cada punto: las bajadas que tiene (la hondonada) no cuentan como caída.
@@ -54,9 +54,9 @@ function climbLeg(g: number) {
     }
     const intent = idle();
     const aim = { ...route[Math.min(route.length - 1, ri + 5)] };
-    // En el puente (sin baranda): mira más cerca y corrige hacia el medio
+    // En el puente (sin baranda) y en la escalera: mira más cerca y corrige hacia el medio
     // (lo que hace alguien que mira el borde).
-    if (nearBridge(r.x, r.z, 0)) {
+    if (nearBridge(r.x, r.z, 0) || nearStair(r.x, r.z, 0)) {
       const p = route[nr], q = route[Math.min(route.length - 1, nr + 1)];
       const tl = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / tl, nz = (q.x - p.x) / tl;
       const e = (r.x - p.x) * nx + (r.z - p.z) * nz;

@@ -58,10 +58,10 @@ interface Node {
   sector: number;
   rest?: string;
   turn?: boolean;
-  /** El tramo que llega a este punto es el puente (recto, a la altura del tablero). */
-  bridge?: boolean;
+  /** El tramo que llega a este punto va tal cual (sin suavizar): el puente, la escalera. */
+  pin?: boolean;
 }
-const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; turn?: boolean; bridge?: boolean } = {}): Node => ({ x, z, h, sector, ...o });
+const n = (x: number, z: number, h: number, sector: number, o: { rest?: string; turn?: boolean; pin?: boolean } = {}): Node => ({ x, z, h, sector, ...o });
 
 // ---------------------------------------------------------------------------
 // El puente de la cornisa: el modelo de piedra (props: 'bridge') cruza el
@@ -159,6 +159,90 @@ export function inGorge(x: number, z: number, h: number): boolean {
   return nearBridge(x, z, 0) && bridgeDeck(x, z) === null && h < BRIDGE.baseY + 8;
 }
 
+// ---------------------------------------------------------------------------
+// La escalera redonda del gran muro (props: 'stairsRound'): en vez de un giro
+// en U, media vuelta de escalones que sube de una fila a la de arriba, en un
+// nicho redondo cortado en la roca. Se pisa una rampa por las narices de los
+// escalones (la piedra no entra entre uno y otro); abajo, el piso de la fila.
+
+/**
+ * El modelo, sin escalar: media corona (x ≤ 0) alrededor del eje; se entra
+ * por z = +5 (abajo) y se sale por z = −5 (arriba). Los escalones suben
+ * parejo con el ángulo: φ (desde +x, hacia +z) de 90° a 270°.
+ */
+const ST_RIN = 3.1, ST_ROUT = 6.9, ST_RISE = 13.9, ST_FIRST = 0.7, ST_NOSE = 0.3;
+
+export const STAIR = (() => {
+  const s = 1.15, sy = 0.45;
+  // Girada media vuelta: el lado abierto mira al oeste (por donde vienen las
+  // filas), la entrada al sur (la fila de abajo), la salida al norte.
+  const foot = 175;
+  const ex = -62, ez = -197; // la entrada (donde termina la fila de abajo)
+  const r = 5 * s;
+  const cx = ex, cz = ez + r;
+  const base = foot - (ST_FIRST + ST_NOSE) * sy;
+  const top = base + (ST_FIRST + ST_RISE + ST_NOSE) * sy;
+  return { s, sy, cx, cz, base, foot, top, r,
+    /** El centro de la caja del modelo: x de −6,8 a 0 (girado, hacia el este). */
+    bx: cx + 3.4 * s, bz: cz };
+})();
+
+/** (x, z) en el marco del modelo (sin escalar): girado media vuelta. */
+function stLocal(x: number, z: number): { lx: number; lz: number } {
+  return { lx: -(x - STAIR.cx) / STAIR.s, lz: -(z - STAIR.cz) / STAIR.s };
+}
+
+/** Lo que se pisa en la escalera (la rampa de las narices), o null fuera. */
+export function stairDeck(x: number, z: number): number | null {
+  const { lx, lz } = stLocal(x, z);
+  const r = Math.hypot(lx, lz);
+  if (lx > 0.05 || r < ST_RIN || r > ST_ROUT) return null;
+  let phi = (Math.atan2(lz, lx) * 180) / Math.PI;
+  if (phi < 0) phi += 360;
+  phi = Math.max(90, Math.min(270, phi));
+  return STAIR.base + (ST_FIRST + ((phi - 90) / 180) * ST_RISE + ST_NOSE) * STAIR.sy;
+}
+
+/** Puntos por donde va el camino en la escalera: por el medio de la corona. */
+export function stairPath(): { x: number; z: number; h: number }[] {
+  const out: { x: number; z: number; h: number }[] = [];
+  for (let phi = 90; phi <= 270; phi += 22.5) {
+    const a = (phi * Math.PI) / 180, rm = (ST_RIN + ST_ROUT) / 2;
+    const x = STAIR.cx - Math.cos(a) * rm * STAIR.s, z = STAIR.cz - Math.sin(a) * rm * STAIR.s;
+    out.push({ x, z, h: stairDeck(x, z)! });
+  }
+  return out;
+}
+
+/** Cerca de la escalera (sin rocas sueltas ni derrumbes). */
+export function nearStair(x: number, z: number, margin = 3): boolean {
+  return Math.hypot(x - STAIR.cx, z - STAIR.cz) < (ST_ROUT + 0.6) * STAIR.s + margin;
+}
+
+/** El nicho: media rueda cortada en la roca hasta el piso de la fila de abajo. */
+export function stairCut(x: number, z: number, h: number): number {
+  const { lx, lz } = stLocal(x, z);
+  if (lx > 0.5) return h;
+  const R = (ST_ROUT + 0.6) * STAIR.s, r = Math.hypot(lx, lz) * STAIR.s;
+  if (r > R + 1) return h;
+  const floor = STAIR.base - 0.1;
+  // Hacia arriba (el último cuarto de la vuelta) el nicho se cierra: los
+  // escalones de arriba entran en la roca de la fila de arriba.
+  let phi = (Math.atan2(lz, lx) * 180) / Math.PI;
+  if (phi < 0) phi += 360;
+  const open = 1 - smoothstep(205, 245, phi);
+  // Pared casi a plomo en el borde, y del lado abierto, nada.
+  const k = (1 - smoothstep(R - 0.3, R + 0.8, r)) * (1 - smoothstep(-0.2, 0.4, lx)) * open;
+  if (h > floor) h -= (h - floor) * k;
+  // La roca no tapa los escalones (ni el hueco del medio, más abajo).
+  const rl = r / STAIR.s;
+  if (lx < 0.3 && rl < ST_ROUT + 0.3) {
+    const ramp = STAIR.base + (ST_FIRST + ((Math.max(90, Math.min(270, phi)) - 90) / 180) * ST_RISE) * STAIR.sy;
+    h = Math.min(h, rl < ST_RIN ? ramp - 1 : ramp - 0.1);
+  }
+  return h;
+}
+
 const NODES: Node[] = [
   n(40, 262, 72, 4),
   n(100, 252, 81, 4, { rest: 'El pueblo' }),
@@ -173,7 +257,7 @@ const NODES: Node[] = [
   // Se llega al puente derecho, ya alineado.
   n(BRIDGE.ax - BRIDGE.dx * 16, BRIDGE.az - BRIDGE.dz * 16, BRIDGE.ah, 7),
   n(BRIDGE.ax, BRIDGE.az, BRIDGE.ah, 7),
-  n(BRIDGE.bx, BRIDGE.bz, BRIDGE.bh, 7, { bridge: true }),
+  n(BRIDGE.bx, BRIDGE.bz, BRIDGE.bh, 7, { pin: true }),
   n(205, -110, 150, 7),
   n(178, -126, 142, 8),
   n(160, -150, 134, 8, { rest: 'La hondonada' }),
@@ -187,8 +271,9 @@ const NODES: Node[] = [
   // El gran muro: filas cortadas en la cara, unidas por giros en U.
   n(-95, -216, 166, 11, { turn: true }),
   n(-97, -203, 166, 11),
-  n(-62, -197, 175, 11, { turn: true, rest: 'El gran muro' }),
-  n(-64, -184, 175, 11),
+  // La escalera redonda en vez del giro: se sube de una fila a la otra.
+  n(STAIR.cx, STAIR.cz - STAIR.r, STAIR.foot, 11, { rest: 'El gran muro' }),
+  ...stairPath().slice(1).map((p) => n(p.x, p.z, p.h, 11, { pin: true })),
   n(-112, -182, 186, 11, { turn: true, rest: 'El gran muro' }),
   n(-114, -169, 186, 11),
   n(-68, -164, 196, 11, { turn: true, rest: 'El gran muro' }),
@@ -316,9 +401,9 @@ export function buildRoute(start: { x: number; z: number; h: number }, ds: numbe
     // Los giros (y el punto donde terminan) quedan en ángulo: el tramo plano que los une, recto.
     if (k >= 0 && (nodes[k].turn || nodes[k - 1]?.turn)) for (let j = Math.max(0, i - 2); j <= Math.min(X.length - 1, i + 2); j++) pin[j] = 1;
   });
-  // El puente, recto de punta a punta.
+  // El puente y la escalera, tal cual.
   AT.forEach((k, i) => {
-    if (k < 0 || !nodes[k].bridge) return;
+    if (k < 0 || !nodes[k].pin) return;
     for (let j = AT.lastIndexOf(k - 1, i); j <= i; j++) pin[j] = 1;
   });
   pin[0] = pin[1] = pin[X.length - 1] = 1;
@@ -344,16 +429,18 @@ export function buildRoute(start: { x: number; z: number; h: number }, ds: numbe
       keys.push([s, nd.h]);
       wins.push({ s0: s, s1: S[j], node: nd });
     } else if (nd.rest) {
-      keys.push([s - REST_HALF, nd.h], [s + REST_HALF, nd.h]);
-      wins.push({ s0: s - REST_HALF, s1: s + REST_HALF, node: nd });
+      // Al pie de la escalera, el rellano termina en el primer escalón.
+      const after = nodes[k + 1]?.pin ? 0 : REST_HALF;
+      keys.push([s - REST_HALF, nd.h], [s + after, nd.h]);
+      wins.push({ s0: s - REST_HALF, s1: s + after, node: nd });
     } else keys.push([s, nd.h]);
   });
   keys.sort((a, b) => a[0] - b[0]);
   const H = S.map((s) => lerpKeys(keys, s));
   // Sobre el puente, la altura del tablero.
   for (let i = 0; i < X.length; i++) {
-    const dk = bridgeDeck(X[i], Z[i]);
-    if (dk !== null && SEC[i] === 7) H[i] = dk;
+    const dk = SEC[i] === 7 ? bridgeDeck(X[i], Z[i]) : SEC[i] === 11 ? stairDeck(X[i], Z[i]) : null;
+    if (dk !== null) H[i] = dk;
   }
   // Cortar en piezas.
   const winAt = (s: number) => wins.findIndex((w) => s >= w.s0 - 1e-6 && s <= w.s1 + 1e-6);

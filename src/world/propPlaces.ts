@@ -8,7 +8,7 @@
 // Sin dependencias de dibujo: la física y el cuerpo los esquivan igual.
 
 import type { PropKey } from './propCredits.gen.ts';
-import { BRIDGE, PUEBLO_HOUSES, STREET_EDGE } from './massif.ts';
+import { BRIDGE, PUEBLO_HOUSES, STAIR, STREET_EDGE } from './massif.ts';
 import { heightAt, terrain } from './terrain.ts';
 
 /** Dónde: a lo largo de la ruta (s en m, off: + hacia la pared, − hacia afuera), en un rellano (a: hacia donde sigue la subida, c: + hacia la pared), en la cima, en la cueva (cave: m desde la boca hacia adentro, u: de costado), o en x/z del mundo (F8/F9 en desarrollo; adelante = hacia donde arranca el camino). */
@@ -137,6 +137,8 @@ export const PLACES: Place[] = [
   // costado (−0.982, 0.191).
   // --- La cornisa: el puente sobre el tajo (massif.ts: BRIDGE). Hay que cruzarlo.
   { key: 'bridge', at: { x: BRIDGE.cx, z: BRIDGE.cz }, size: 71.82, y: BRIDGE.baseY, worldYaw: BRIDGE.yaw, scale3: [BRIDGE.sx, BRIDGE.sy, BRIDGE.sz], color: 0xd9c2a0, bright: 2.3, dirt: 0.35, noParapet: true },
+  // --- El gran muro: la escalera redonda (massif.ts: STAIR) entre dos filas. Hay que subirla.
+  { key: 'stairsRound', at: { x: STAIR.bx, z: STAIR.bz }, size: 14.63, y: STAIR.base, worldYaw: 0, scale3: [STAIR.s, STAIR.sy, STAIR.s], carved: true },
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },

@@ -29,7 +29,7 @@ import {
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
-import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
+import { type Massif, SECTORS, bridgeCut, bridgeDeck, buildRoute, inGorge, massifNoise, nearBridge, nearStair, stairCut, stairDeck, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
 import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1081,7 @@ function gridHeight(x: number, z: number): number {
 
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  const h = bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z)));
+  const h = stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z))));
   return h + poolHeight(x, z, h);
 }
 
@@ -1089,7 +1089,7 @@ function mountainRenderHeight(x: number, z: number): number {
 function mountainHeight(x: number, z: number): number {
   const cave = caveFloorAt(x, z);
   if (cave !== null) return cave;
-  const h = mountainRenderHeight(x, z), deck = bridgeDeck(x, z);
+  const h = mountainRenderHeight(x, z), deck = bridgeDeck(x, z) ?? stairDeck(x, z);
   return deck === null ? h : Math.max(h, deck);
 }
 
@@ -1853,8 +1853,10 @@ function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[
 // ---------------------------------------------------------------------------
 
 // El tajo del puente queda limpio: ni rocas sueltas ni afloramientos.
-for (let i = OBST.length - 1; i >= 0; i--) if (nearBridge(OBST[i].x, OBST[i].z)) OBST.splice(i, 1);
-for (let i = OUTCROPS.length - 1; i >= 0; i--) if (nearBridge(OUTCROPS[i].x, OUTCROPS[i].z)) OUTCROPS.splice(i, 1);
+// La escalera, igual.
+const clearOfWorks = (x: number, z: number) => !nearBridge(x, z) && !nearStair(x, z);
+for (let i = OBST.length - 1; i >= 0; i--) if (!clearOfWorks(OBST[i].x, OBST[i].z)) OBST.splice(i, 1);
+for (let i = OUTCROPS.length - 1; i >= 0; i--) if (!clearOfWorks(OUTCROPS[i].x, OUTCROPS[i].z)) OUTCROPS.splice(i, 1);
 
 export function mountainTerrain(): TerrainDef {
   return {
