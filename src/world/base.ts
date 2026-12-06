@@ -16,12 +16,6 @@ import { fbm, smoothstep, valueNoise } from './terrain.ts';
 // ---------------------------------------------------------------------------
 // Utilidades
 
-/** Mínimo suave (polinómico): redondea la arista donde se juntan a y b. */
-function smin(a: number, b: number, k: number): number {
-  const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / k));
-  return b + (a - b) * h - k * h * (1 - h);
-}
-
 /** Lo que ocupa la base: fuera de esta caja, baseHeight no toca nada. */
 export const BASE_BOX = { x0: -215, x1: 215, z0: 345, z1: 600 };
 
@@ -139,11 +133,6 @@ export function llanoWeight(x: number, z: number): number {
 // ---------------------------------------------------------------------------
 // El muro (el macizo)
 
-/** Media altura de la cara: el macizo mide unos 110 m sobre el llano. */
-const MESA_TOP = 112;
-/** Radio con que se redondea el borde de arriba (arenisca gastada). */
-const LIP_R = 7;
-
 /**
  * Entrantes de la cara: bahías que se meten en el macizo (anfiteatros de
  * paredes, como los de Petra). x del centro, medio ancho, hondura.
@@ -173,81 +162,6 @@ function frontRaw(x: number): number {
   const wrap = 0.0015 * (x - 40) ** 2;
   return 447 + wander + buttress + chimney + groove + bay + wrap;
 }
-
-/** La cara de atrás, que mira a la ladera de la montaña. */
-function backRaw(x: number): number {
-  return 384 + (fbm(x / 45 + 8, 2.2, 3) - 0.5) * 10 + 0.012 * Math.max(0, -x - 40) ** 1.4;
-}
-
-/** Los extremos, a los costados (x). */
-function sideRaw(z: number, side: number): number {
-  const base = side > 0 ? 196 : -194;
-  return base + side * (fbm(z / 40 + side * 5, 7.7, 3) - 0.5) * 26;
-}
-
-/** m adentro del macizo (negativo afuera), con las esquinas redondeadas. */
-function mesaInside(x: number, z: number): number {
-  const a = frontZ(x) - z;
-  const b = z - backZ(x);
-  const c = x - sideX(z, -1);
-  const d = sideX(z, 1) - x;
-  return smin(smin(a, b, 8), smin(c, d, 8), 10);
-}
-
-/** Altura de arriba del macizo: lomos y cúpulas de arenisca, ningún plano. */
-function mesaTopRaw(x: number, z: number): number {
-  const H = MESA_TOP + (fbm(x / 60 + 5, z / 60 - 2, 4) - 0.5) * 30 + (valueNoise(x / 17 + 2, z / 17 + 9) - 0.5) * 7;
-  // Hacia las puntas baja en escalones grandes, de cara a pique: el macizo
-  // se va rompiendo.
-  const dSide = Math.min(x - sideRaw(z, -1), sideRaw(z, 1) - x);
-  const s1 = smoothstep(16, 17.5, dSide + (valueNoise(z / 21, 3.3) - 0.5) * 8);
-  const s2 = smoothstep(36, 37.5, dSide + (valueNoise(z / 25, 8.1) - 0.5) * 10);
-  return H * (0.42 + 0.26 * s1 + 0.32 * s2);
-}
-
-/** Las cornisas de la cara: alturas (m sobre el llano) a las que se retira. */
-const LEDGES_AT = [21, 46, 74];
-
-/** El macizo en (x, z) sobre el suelo `g`; −∞ fuera. */
-function mesaHeight(x: number, z: number, g: number): number {
-  const din = mesaInside(x, z);
-  if (din <= 0) return -Infinity;
-  const H = mesaTop(x, z);
-  // La cara sube casi a pique (1 m cada 40) y se retira en cornisas: tramos
-  // planos de ancho variable (a veces nada, a veces varios metros), donde se
-  // junta arena. Arriba, el labio redondeado.
-  const along = (x + z) / 23;
-  let h = g, pos = 0, prev = g;
-  for (let k = 0; k < LEDGES_AT.length; k++) {
-    const level = Math.min(H - 16, LEDGES_AT[k] + (valueNoise(along / 3 + k * 7, k) - 0.5) * 6);
-    const rise = level - prev;
-    if (rise <= 0.5) continue;
-    h += rise * Math.max(0, Math.min(1, ((din - pos) * 40) / rise));
-    const width = 7 * Math.max(0, (valueNoise(along + k * 13, k * 3.1) - 0.42) / 0.58) ** 1.3;
-    pos += rise / 40 + width;
-    prev = level;
-  }
-  const rise = H - prev;
-  h += rise * Math.max(0, Math.min(1, ((din - pos) * 40) / rise));
-  const t = Math.max(0, Math.min(din - pos, LIP_R)) / LIP_R;
-  const lip = H - LIP_R + LIP_R * Math.sqrt(1 - (1 - t) * (1 - t));
-  return smin(h, lip, 2.5);
-}
-
-/** El talud al pie de la cara: cascotes acumulados, más en unos lados que en otros. */
-function talus(x: number, z: number): number {
-  const out = z - frontZ(x);
-  if (out < -0.5) return 0;
-  // Solo al pie de la cara: a los costados del macizo no hay.
-  const along = smoothstep(-5, 20, Math.min(x - sideX(z, -1), sideX(z, 1) - x));
-  if (along <= 0) return 0;
-  const T = talusSize(x);
-  const L = T * 2.6 + 3;
-  if (out > L) return 0;
-  const u = Math.max(0, out) / L;
-  return T * (1 - u) * (1 - u) * along;
-}
-
 
 // ---------------------------------------------------------------------------
 // Tablas: lo que depende de una sola coordenada (la línea de la cara, los
@@ -280,20 +194,8 @@ function table2(du: number, f: (x: number, z: number) => number): (x: number, z:
 }
 /** Donde está la cara que mira al llano (z), según x. */
 export const frontZ = table1(TX0, TX1, 0.25, frontRaw);
-/** La cara de atrás. */
-const backZ = table1(TX0, TX1, 0.5, backRaw);
-const sideL = table1(TZ0, TZ1, 0.5, (z) => sideRaw(z, -1));
-const sideR = table1(TZ0, TZ1, 0.5, (z) => sideRaw(z, 1));
-/** Los extremos, a los costados (x). */
-function sideX(z: number, side: number): number {
-  return side > 0 ? sideR(z) : sideL(z);
-}
-/** Altura de arriba del macizo. */
-const mesaTop = table2(1, mesaTopRaw);
 /** El llano. */
 export const llanoHeight = table2(1, llanoRaw);
-/** Cuánto talud hay al pie de la cara, según x (m de alto). */
-const talusSize = table1(TX0, TX1, 0.5, (x) => 1.2 + 10 * smoothstep(0.35, 0.8, fbm(x / 38 + 1, 0.3, 3)) ** 1.5);
 
 // ---------------------------------------------------------------------------
 // Los bloques caídos
@@ -533,6 +435,7 @@ export function buildBase(end: { x: number; z: number; h: number }, ds: number):
         arr.push(i);
       }
   }
+  placeRocks();
   placeBlocks();
   return { pieces, landings };
 }
@@ -642,6 +545,7 @@ function placeBlocks(): void {
   const clear = (x: number, z: number, rad: number, margin: number, force: boolean, overlap = false) => {
     const n = nearPath(x, z);
     if (n && n.d < n.hw + rad + margin) return false;
+    if (nearRock(x, z, rad + 1)) return false;
     if (!overlap) for (const b of BLOCKS) if (Math.hypot(b.x - x, b.z - z) < Math.max(b.a, b.b) + rad + 1.5) return false;
     if (force) return true;
     for (const p of PADS) if (Math.hypot(p.x - x, p.z - z) < p.r + rad + 4) return false;
@@ -718,7 +622,7 @@ function placeBlocks(): void {
     const side = rnd() < 0.5 ? -1 : 1, off = p.hw + 2.5 + rnd() * 7;
     const r = 0.8 + rnd() ** 2 * 2;
     const x = p.x + (-tz / tl) * side * off, z = p.z + (tx / tl) * side * off;
-    if (mesaInside(x, z) > -4) continue;
+    if (nearRock(x, z, 4)) continue;
     put(x, z, r, r * (0.7 + rnd() * 0.3), r * (0.7 + rnd() * 0.5), rnd() * Math.PI, { round: true, tilt: 0.3, margin: 1.5 });
   }
   // Índice: qué bloques tocan cada celda de 16 m.
@@ -782,7 +686,6 @@ export function baseHeight(x: number, z: number, g: number): number {
   const keep = near ? smoothstep(near.hw + 1.5, near.hw + 6, near.d) : 1;
   const ground = h;
   if (keep > 0) {
-    h += talus(x, z) * keep;
     for (const bi of BLOCK_GRID.get((Math.floor(x / 16) + 100) * 1000 + Math.floor(z / 16) + 100) ?? NO_BLOCKS) {
       const bl = BLOCKS[bi];
       const reach = Math.hypot(bl.a, bl.b) + 1;
@@ -793,12 +696,9 @@ export function baseHeight(x: number, z: number, g: number): number {
       h += (smax(h, hb, 3) - h) * keep;
     }
   }
-  // La pared nace del suelo con un rincón lleno de arena, no en un pliegue.
-  // (Afuera de la cara, la pared se sigue bajo tierra para que el rincón no
-  // tenga un escalón justo en el borde.)
-  const din = mesaInside(x, z);
-  const m = din > 0 ? mesaHeight(x, z, h) : h + din * 3;
-  h = smax(h, m, 6);
+  // Las rocas: nacen del suelo con un rincón lleno de arena, no en un pliegue.
+  const rk = rocksAt(x, z);
+  if (rk > -Infinity) h = smax(h, ground + rk, 5);
   // El camino: el piso a su altura y las paredes que suben al costado.
   if (near) {
     // Al final se apaga: ahí sigue el tallado de la montaña (el rellano).
@@ -828,27 +728,105 @@ export function baseHeight(x: number, z: number, g: number): number {
       }
     }
   }
-  return notchCut(x, z, h);
+  return h;
 }
 
 // ---------------------------------------------------------------------------
-// La muesca: desde la salida y el corredor del portal se ve la cima
+// Las rocas: lo que queda de la meseta, en pedazos
+
+/**
+ * Entre el llano y la ladera, la meseta no es un muro: son pedazos sueltos,
+ * con aire entre ellos (mesetas chicas, aletas largas y angostas, agujas),
+ * de alturas distintas. Paredes casi a pique que se retiran en repisas (los
+ * estratos), cimas redondeadas, nunca en punta, y la arena subida contra el
+ * pie. El camino pasa entre ellas; ninguna tapa la cima vista desde la
+ * entrada (el hueco sale solo, entre dos).
+ */
+interface Rock {
+  x: number;
+  z: number;
+  /** Radio (m), alto (m sobre el suelo), giro, estiramiento (largo/ancho). */
+  R: number;
+  H: number;
+  yaw: number;
+  st: number;
+  /** Repisas en la pared (cuántos escalones de estratos). */
+  tiers: number;
+  /** Qué tan redondeada la cima (0 casi plana, 1 domo). */
+  dome: number;
+  seed: number;
+}
+const ROCKS: Rock[] = [];
+const ROCK_GRID = new Map<number, number[]>();
+const NO_ROCKS: number[] = [];
+const rkey = (x: number, z: number) => (Math.floor(x / 16) + 100) * 1000 + Math.floor(z / 16) + 100;
+
+/** Hasta dónde llega (m desde el centro, en lo largo): pared, repisas y arena. */
+function rockReach(r: Rock): number {
+  return r.R * r.st * 1.7;
+}
+
+/** La roca en (x, z): alto sobre el suelo (−∞ fuera) y qué tan adentro (s: 1 = el pie de la pared). */
+function rockShape(r: Rock, x: number, z: number): { h: number; s: number } {
+  const dx = x - r.x, dz = z - r.z;
+  const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+  const u = (dx * c + dz * sn) / r.st, v = -dx * sn + dz * c;
+  const d = Math.hypot(u, v);
+  const ang = Math.atan2(v, u);
+  // La planta: bahías y espolones, y canaletas verticales (el agua de siglos).
+  const rr = r.R * (0.86 + 0.28 * fbm(Math.cos(ang) * 1.5 + r.seed, Math.sin(ang) * 1.5 - r.seed, 3) + 0.03 * Math.sin(ang * Math.round(r.R * 1.1) + 3 * valueNoise(ang * 3, r.seed)));
+  const s = d / rr;
+  if (s > 1.7) return { h: -Infinity, s };
+  // La cima: redondeada hacia el borde, con lomos suaves.
+  const top = r.H * (1 - (0.08 + 0.3 * r.dome) * s * s) + (fbm(x / 13 + r.seed, z / 13 - r.seed, 2) - 0.5) * r.H * 0.08;
+  let h = top * (1 - smoothstep(0.92, 1.0, s));
+  // La pared se retira en repisas: cada estrato un poco más afuera y más bajo.
+  for (let k = 1; k <= r.tiers; k++) {
+    const lvl = r.H * (1 - k / (r.tiers + 1)) * (0.92 + 0.16 * valueNoise(ang * 2 + k * 3.1, r.seed + k));
+    const out = 1 + k * 0.075 * (0.7 + 0.6 * valueNoise(ang * 3 + k, r.seed - k));
+    h = Math.max(h, lvl * (1 - smoothstep(out - 0.035, out, s)));
+  }
+  // El derrumbe y la arena contra el pie.
+  const last = 1 + r.tiers * 0.075 + 0.05;
+  const apron = r.H * 0.1 * (1 - smoothstep(last, 1.7, s)) * (0.7 + 0.6 * valueNoise(ang * 4 + r.seed, 2));
+  return { h: Math.max(h, apron), s };
+}
+
+/** Las rocas en (x, z): el alto sobre el suelo (−∞ si no hay ninguna). */
+function rocksAt(x: number, z: number): number {
+  let best = -Infinity;
+  for (const i of ROCK_GRID.get(rkey(x, z)) ?? NO_ROCKS) best = Math.max(best, rockShape(ROCKS[i], x, z).h);
+  return best;
+}
+
+/** Cuánto es pared de roca acá (0..1): para los estratos. */
+function rocksStrata(x: number, z: number): number {
+  let w = 0;
+  for (const i of ROCK_GRID.get(rkey(x, z)) ?? NO_ROCKS) {
+    const { s } = rockShape(ROCKS[i], x, z);
+    w = Math.max(w, 1 - smoothstep(1.1, 1.5, s));
+  }
+  return w;
+}
+
+/** ¿Hay roca a menos de `pad` m de (x, z)? (aproximado por el contorno del pie). */
+function nearRock(x: number, z: number, pad: number): boolean {
+  for (const r of ROCKS) {
+    const reach = r.R * r.st * 1.15 + pad;
+    if (Math.abs(x - r.x) > reach || Math.abs(z - r.z) > reach) continue;
+    const dx = x - r.x, dz = z - r.z;
+    const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+    const u = (dx * c + dz * sn) / r.st, v = -dx * sn + dz * c;
+    if (Math.hypot(u, v) < r.R * 1.15 + pad / Math.max(1, r.st * 0.6)) return true;
+  }
+  return false;
+}
 
 /** La cima (mountain.ts: el centro, a HEND). */
 const SUMMIT_AT = [0, 0, 318] as const;
-/** Desde dónde se tiene que ver (x, z, ojos): el llano de la salida y el ensanche del portal. */
-let VIEWS: [number, number, number, number][] | null = null;
-/** El eje de la muesca: de la mitad del camino de entrada hacia la cima. */
-const NOTCH_FROM = [39, 455] as const;
-/** Medio ancho del fondo (m), cuánto sube la pared por metro de costado, y cuánto pasa la mirada sobre el fondo. */
-const NOTCH_W = 5;
-const NOTCH_SLOPE = 2.6;
-const NOTCH_MARGIN = 7;
-/** Escalones de la arenisca en las paredes de la muesca (m de alto). */
-const NOTCH_STEP = 7;
 
-function notchViews(): [number, number, number, number][] {
-  if (VIEWS) return VIEWS;
+/** Desde dónde se tiene que ver la cima (x, z, ojos, pendiente de la mirada): el llano de la salida y la entrada. */
+function sightViews(): [number, number, number, number][] {
   const h0 = llanoHeight(38, 446) - 7.2;
   const pts: [number, number, number][] = [
     [44, 488, llanoHeight(44, 488)],
@@ -857,56 +835,115 @@ function notchViews(): [number, number, number, number][] {
     [39, 455, llanoHeight(39, 455)],
     [38, 446, h0 + 7.6],
     [36, 437, h0 + 7.6],
-    [33, 429, h0 + 7.6],
   ];
-  VIEWS = pts.map(([x, z, y]) => {
+  return pts.map(([x, z, y]) => {
     const eye = y + 1.7;
     return [x, z, eye, (SUMMIT_AT[2] - eye) / Math.hypot(SUMMIT_AT[0] - x, SUMMIT_AT[1] - z)];
   });
-  return VIEWS;
 }
 
-/**
- * Un tajo en V en lo alto del macizo, en la línea que va del corredor a la
- * cima: el fondo pasa por debajo de la mirada desde cualquier punto de la
- * entrada, las paredes suben en escalones de arenisca y el eje serpentea
- * apenas. No se llega (el fondo queda decenas de metros sobre el piso).
- */
-function notchCut(x: number, z: number, h: number): number {
-  const ax = SUMMIT_AT[0] - NOTCH_FROM[0], az = SUMMIT_AT[1] - NOTCH_FROM[1];
-  const al = Math.hypot(ax, az);
-  const ux = ax / al, uz = az / al;
-  const rx = x - NOTCH_FROM[0], rz = z - NOTCH_FROM[1];
-  const u = rx * ux + rz * uz;
-  if (u < 20 || u > 130) return h;
-  const v = rx * uz - rz * ux;
-  if (Math.abs(v) > 48) return h;
-  // El fondo: la mirada más baja de todas las de la entrada, en este punto.
-  let bottom = Infinity;
-  for (const [vx, vz, vy, tan] of notchViews()) bottom = Math.min(bottom, vy + Math.hypot(x - vx, z - vz) * tan);
-  // En las puntas el fondo sube (la muesca nace y se cierra en la roca).
-  bottom += -NOTCH_MARGIN + 90 * (1 - smoothstep(20, 36, u)) + 90 * smoothstep(112, 130, u);
-  const wander = (valueNoise(u / 23 + 3, 5.5) - 0.5) * 6;
-  const av = Math.abs(v - wander) + (fbm(u / 9 + 1, v / 9 + 2, 3) - 0.5) * 4;
-  let cut = bottom + Math.max(0, av - NOTCH_W) * NOTCH_SLOPE;
-  // Escalones: tramos de pared a pique y repisas (como la cara del macizo).
-  const s = cut / NOTCH_STEP + (valueNoise(u / 13 + 7, v / 13) - 0.5) * 0.6;
-  const fl = Math.floor(s);
-  cut = (fl + smoothstep(0.25, 0.75, s - fl)) * NOTCH_STEP;
-  return cut < h + 3 ? smin(h, cut, 3) : h;
+/** Reparte las rocas (después del camino: lo esquivan). */
+function placeRocks(): void {
+  ROCKS.length = 0;
+  let seed = 51721;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const views = sightViews();
+  /** Distancia del camino al punto (todo el camino: las rocas son grandes). */
+  const pathDist = (x: number, z: number) => {
+    let best = Infinity;
+    for (const p of PATH) best = Math.min(best, Math.hypot(x - p.x, z - p.z) - p.hw - Math.max(p.bl, p.br));
+    return best;
+  };
+  const ok = (r: Rock) => {
+    const foot = r.R * r.st * 1.25;
+    // Fuera del camino, con aire (en lo largo, la aleta se mide por puntos).
+    const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+    for (const t of [-1, -0.5, 0, 0.5, 1]) {
+      const ax = r.x + c * t * r.R * r.st, az = r.z + sn * t * r.R * r.st;
+      if (pathDist(ax, az) < r.R * 1.3 + 6) return false;
+    }
+    // Aire entre rocas.
+    for (const o of ROCKS) if (Math.hypot(o.x - r.x, o.z - r.z) < foot + o.R * o.st * 1.25 + 10) return false;
+    for (const p of PADS) if (Math.hypot(p.x - r.x, p.z - r.z) < p.r + foot + 6) return false;
+    for (const k of KEEP_CLEAR) if (Math.hypot(k[0] - r.x, k[1] - r.z) < k[2] + foot + 4) return false;
+    // La cima tiene que verse desde la entrada: ninguna roca más alta que la mirada sobre ella.
+    for (const [vx, vz, vy, tan] of views) {
+      const lx = SUMMIT_AT[0] - vx, lz = SUMMIT_AT[1] - vz, ll = Math.hypot(lx, lz);
+      const along = ((r.x - vx) * lx + (r.z - vz) * lz) / ll;
+      if (along < 0) continue;
+      const side = Math.abs((r.x - vx) * lz - (r.z - vz) * lx) / ll;
+      if (side < foot + 4 && r.H + llanoHeight(r.x, r.z) > vy + along * tan - 6) return false;
+    }
+    return true;
+  };
+  // Primero las que acompañan el camino (a un costado, con aire); después
+  // el resto de la franja entre el llano y la ladera.
+  // Primero las grandes (mesetas y aletas), y en lo que queda, unas agujas.
+  const make = (x: number, z: number, small = false): Rock => {
+    const k = rnd();
+    const kind = small ? 'needle' : k < 0.62 ? 'mesa' : 'fin';
+    const R = kind === 'mesa' ? 13 + rnd() * 17 : kind === 'fin' ? 7 + rnd() * 4 : 4 + rnd() * 3;
+    const st = kind === 'mesa' ? 1.1 + rnd() * 0.7 : kind === 'fin' ? 2.4 + rnd() * 1.6 : 1 + rnd() * 0.3;
+    const H = kind === 'needle' ? 22 + rnd() * 40 : kind === 'fin' ? 24 + rnd() * 46 : 30 + rnd() ** 0.8 * 60;
+    return { x, z, R, H, yaw: rnd() * Math.PI, st, tiers: 2 + Math.floor(rnd() * 3), dome: kind === 'needle' ? 0.8 : rnd() * 0.5, seed: rnd() * 50 };
+  };
+  for (let i = 0, tries = 0; tries < 900 && i < PATH.length; tries++) {
+    i += 3 + Math.floor(rnd() * 5);
+    if (i >= PATH.length) break;
+    const p = PATH[i], q = PATH[Math.min(PATH.length - 1, i + 1)], o = PATH[Math.max(0, i - 1)];
+    const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
+    const side = rnd() < 0.5 ? -1 : 1;
+    const r = make(0, 0);
+    const off = p.hw + Math.max(p.bl, p.br) + r.R * 1.3 + 7 + rnd() * 12;
+    r.x = p.x + (-tz / tl) * side * off;
+    r.z = p.z + (tx / tl) * side * off;
+    if (r.z < 360 || r.z > 476 || Math.abs(r.x) > 190) continue;
+    if (ok(r)) ROCKS.push(r);
+  }
+  for (let tries = 0; tries < 2500 && ROCKS.length < 20; tries++) {
+    const r = make(-185 + rnd() * 370, 378 + rnd() * 92);
+    if (ok(r)) ROCKS.push(r);
+  }
+  for (let tries = 0, n = 0; tries < 800 && n < 6; tries++) {
+    const r = make(-185 + rnd() * 370, 378 + rnd() * 92, true);
+    if (ok(r)) {
+      ROCKS.push(r);
+      n++;
+    }
+  }
+  ROCK_GRID.clear();
+  ROCKS.forEach((r, i) => {
+    const reach = rockReach(r);
+    for (let x = r.x - reach; x <= r.x + reach + 16; x += 16)
+      for (let z = r.z - reach; z <= r.z + reach + 16; z += 16) {
+        const key = rkey(Math.min(x, r.x + reach), Math.min(z, r.z + reach));
+        let a = ROCK_GRID.get(key);
+        if (!a) ROCK_GRID.set(key, (a = []));
+        if (!a.includes(i)) a.push(i);
+      }
+  });
+}
+
+/** Las rocas (para medir y para las pruebas). */
+export function baseRocks(): readonly Rock[] {
+  return ROCKS;
 }
 
 /** Cuánto es pared de la base acá (0..1): para no tallarla como la montaña. */
 export function baseInfluence(x: number, z: number): number {
   if (!inBase(x, z)) return 0;
-  const din = mesaInside(x, z);
-  return Math.max(smoothstep(-60, -10, din), llanoWeight(x, z));
+  // La franja de las rocas, entre el llano y la ladera, y el llano.
+  const band = smoothstep(350, 372, z) * (1 - smoothstep(196, 214, Math.abs(x)));
+  return Math.max(band, llanoWeight(x, z));
 }
 
 /** ¿Es talud (cascotes sueltos)? Para la superficie y el color. */
 export function talusAt(x: number, z: number): number {
   if (!inBase(x, z)) return 0;
-  return smoothstep(0.4, 2, talus(x, z));
+  return 0;
 }
 
 /** Adentro de la grieta (0..1), según el camino. */
@@ -919,7 +956,7 @@ export function slotAt(x: number, z: number): number {
 /** Cuánto es arenisca en capas acá (0..1): el macizo, los bloques y el talud. */
 export function strataWeight(x: number, z: number): number {
   if (!inBase(x, z)) return 0;
-  let w = Math.max(smoothstep(-45, -8, mesaInside(x, z)), massifRock(x, z));
+  let w = Math.max(rocksStrata(x, z), massifRock(x, z));
   if (w >= 1) return 1;
   // Las torres (en pie) también; los bloques caídos no: rodaron, sus capas
   // quedaron para cualquier lado (ver blockAt).
