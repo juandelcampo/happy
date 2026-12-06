@@ -90,8 +90,19 @@ export interface TerrainDef {
   screeAt?(x: number, z: number): number;
   /** Cuánta nieve hay (0..1), para la malla. */
   snowAt?(x: number, z: number, slopeDeg: number): number;
+  /**
+   * Arenisca en capas (0..1): en lo empinado, el color lo pone la altura de
+   * cada punto (en el shader; el color de los vértices de una pared alta se
+   * estiraría). El color del vértice ahí es neutro (STRATA_AVG).
+   */
+  strataAt?(x: number, z: number): number;
+  /** Preparar de a poco lo caro alrededor de (x, z), sin pasarse de `ms` (por cuadro). */
+  warm?(x: number, z: number, ms: number): void;
+  /** Luz que rebota (0..1): adentro de una grieta honda, las paredes al sol iluminan el fondo. */
+  glowAt?(x: number, z: number, y: number): number;
   /** Color base del suelo (lineal), para la malla. */
-  colorAt(x: number, z: number, slopeDeg: number, out: [number, number, number]): void;
+  /** `y`: la altura del punto que se pinta (en una pared, varía sin que cambie x/z). */
+  colorAt(x: number, z: number, slopeDeg: number, out: [number, number, number], y?: number): void;
   obstacles: Obstacle[];
   /** Piedritas en un rectángulo (deterministas). */
   pebblesIn(x0: number, z0: number, x1: number, z1: number): Pebble[];

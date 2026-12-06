@@ -28,7 +28,9 @@ import {
   valueNoise,
 } from './terrain.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
-import { groundPads } from './propPlaces.ts';
+import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
+import { PLACES, groundPads } from './propPlaces.ts';
+import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
 // Parámetros de la montaña
@@ -158,14 +160,25 @@ export function bareHeight(x: number, z: number): number {
 // ---------------------------------------------------------------------------
 // 3. Trazado de la ruta sobre el cono
 
+/**
+ * El carácter de los tramos de la ladera, uno distinto cada uno: 'open', la
+ * falda abierta (el camino se ensancha y se borra hacia afuera); 'brink', la
+ * cornisa al borde del vacío (angosta, el borde neto y abajo nada);
+ * 'gullies', cárcavas secas que cruzan el paso y un pedrero suelto.
+ */
+type LegStyle = 'open' | 'brink' | 'gullies';
+
 interface Piece {
   kind: 'leg' | 'landing' | 'branch' | 'summit' | 'ring';
   zone: number;
+  style?: LegStyle;
   xs: number[];
   zs: number[];
   hs: number[];
   halfWidth: number;
   index: number; // número de tramo o de rellano
+  /** De la base (base.ts): su forma la da base.ts, no el tallado de acá. */
+  base?: boolean;
 }
 
 const PIECES: Piece[] = [];
@@ -311,6 +324,81 @@ const LEDGES: { x: number; z: number; yaw: number; halfWidth: number }[] = [];
   }
 }
 
+// La ladera: en orden de subida, con cárcavas, al borde, abierta. (Las
+// cárcavas, en el primero: abajo tiene la pared de la base, que no se corta.)
+{
+  const styles: LegStyle[] = ['gullies', 'brink', 'open'];
+  PIECES.filter((p) => p.kind === 'leg' && p.zone === 1).forEach((p, k) => {
+    p.style = styles[k];
+    if (p.style === 'brink') p.halfWidth = 3.8;
+  });
+}
+
+// La base (base.ts): el llano, el pie del muro y la ranura reemplazan a los
+// tramos de abajo del zigzag. Llega al rellano donde empieza la ladera; los
+// dos rellanos de la base ocupan el lugar de los dos de antes (los números
+// de los rellanos de arriba no cambian). Las piezas de antes quedan
+// anotadas: los frenos de la ruta se reparten igual que antes (mismo azar).
+const ORIG_PIECES = PIECES.slice();
+const REMOVED = new Set<Piece>();
+{
+  const keepFrom = PIECES.findIndex((p) => p.kind === 'landing' && p.index === 2);
+  const L2 = PIECES[keepFrom];
+  for (const p of PIECES.slice(0, keepFrom)) REMOVED.add(p);
+  setBasePads(groundPads());
+  // Donde van las cosas del camino no cae ningún bloque.
+  keepBaseClear(PLACES.flatMap((p) => ('x' in p.at ? [[p.at.x, p.at.z, Math.max(p.block ?? 0, p.size * 0.6) + 3] as [number, number, number]] : [])));
+  const built = buildBase({ x: L2.xs[0], z: L2.zs[0], h: L2.hs[0] }, DS);
+  let li = 0, gi = 0;
+  const fresh: Piece[] = built.pieces.map((b) => ({
+    kind: b.kind, zone: 0, xs: b.xs, zs: b.zs, hs: b.hs, halfWidth: b.halfWidth, index: b.kind === 'landing' ? li++ : gi++, base: true,
+  }));
+  PIECES.splice(0, keepFrom, ...fresh);
+  LANDINGS.splice(0, 2, ...built.landings.map((l) => ({ ...l, zone: 0 })));
+}
+
+/** Hasta dónde, del lado de afuera, la ladera baja desde el borde del tramo (m). */
+const FALL_REACH = 30;
+/** Cuánto baja hacia afuera, por metro, después del borde (la falda, el vacío). */
+const FALL: Record<LegStyle, number> = { open: 0.32, brink: 1.35, gullies: 0.55 };
+/** Las cárcavas: dónde cruzan el tramo (fracción del largo), medio ancho y hondura (m). */
+const GULLIES = [
+  { at: 0.3, half: 5.5, depth: 0.8 },
+  { at: 0.72, half: 6, depth: 0.7 },
+];
+/** El pedrero: entre qué fracciones del tramo de las cárcavas. */
+const SCREE: [number, number] = [0.44, 0.58];
+
+/** Medio ancho, transición de cada lado y lomo, en el punto `sAlong` (m) del tramo. */
+function legShape(p: Piece, sAlong: number, outer: boolean): { hw: number; band: number; berm: number; taper: number } {
+  const len = (p.xs.length - 1) * DS;
+  // Cerca de los rellanos, el tramo es el de siempre (ahí se une).
+  const taper = smoothstep(0, 12, sAlong) * smoothstep(0, 12, len - sAlong);
+  let hw = p.halfWidth, band = BAND, berm = BERM_H;
+  if (p.style === 'open') {
+    const widen = 5 * smoothstep(0.25, 0.75, valueNoise(sAlong / 16 + p.index * 13.7, 3.1)) * taper;
+    hw += outer ? widen : widen * 0.25;
+    band += (outer ? 6 : 2) * taper;
+    // El lomo de afuera, de a ratos: lo que queda es la falda.
+    berm *= 1 - taper * smoothstep(0.3, 0.6, valueNoise(sAlong / 9 + p.index * 3.3, 8.2));
+  } else if (p.style === 'brink' && outer) {
+    band = BAND - 2.5 * taper;
+    berm *= 1 - 0.3 * taper;
+  }
+  return { hw, band, berm, taper };
+}
+
+/** Hondura de las cárcavas en el punto `sAlong` del tramo (0 fuera de ellas). */
+function gullyDepth(p: Piece, sAlong: number): number {
+  const len = (p.xs.length - 1) * DS;
+  let g = 0;
+  for (const c of GULLIES) {
+    const u = Math.abs(sAlong - c.at * len) / c.half;
+    if (u < 1) g = Math.max(g, c.depth * 0.5 * (1 + Math.cos(Math.PI * u)));
+  }
+  return g;
+}
+
 export const ROUTE_START = (() => {
   const p = PIECES[0];
   const x = p.xs[2], z = p.zs[2];
@@ -321,6 +409,25 @@ export const ROUTE_START = (() => {
 {
   const r = Math.hypot(ROUTE_START.x, ROUTE_START.z) || 1;
   setCraterSite({ x: ROUTE_START.x, z: ROUTE_START.z, ux: ROUTE_START.x / r, uz: ROUTE_START.z / r });
+}
+// La poza del oasis: donde propPlaces pone el agua (`pool`), con el mismo
+// marco que usa ahí (adelante: la subida; n: hacia el eje, a lo largo de la
+// pared del fondo del rellano).
+{
+  const p = PLACES.find((q) => q.pool && 'landing' in q.at);
+  const at = p?.at as { landing: number; a: number; c: number } | undefined;
+  const L = at && LANDINGS[at.landing];
+  if (at && L) {
+    const tx = -Math.sin(L.yaw), tz = -Math.cos(L.yaw);
+    let nx = -L.x, nz = -L.z;
+    const along = nx * tx + nz * tz;
+    nx -= tx * along;
+    nz -= tz * along;
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l;
+    nz /= l;
+    setPoolSite({ x: L.x + tx * at.a + nx * at.c, z: L.z + tz * at.a + nz * at.c, y: L.h, nx, nz, wx: -tx, wz: -tz });
+  }
 }
 
 /** Puntos de la ruta viable en orden (para el jugador simulado). */
@@ -341,16 +448,22 @@ const EXT = 600;
 const N = Math.round((2 * EXT) / CELL); // subdivisiones
 const STRIDE = N + 1;
 const HMAP = new Float32Array(STRIDE * STRIDE);
+/** El suelo sin la base (el cono y sus tramos): base.ts arma la base encima, con más detalle que la grilla. */
+const GROUND = new Float32Array(STRIDE * STRIDE);
 const MASK = new Uint8Array(STRIDE * STRIDE); // 0..255: cuánto es ruta
 const KIND = new Uint8Array(STRIDE * STRIDE); // 0 ladera, 1 tramo, 2 rellano, 3 sin salida, 4 cima
 const ZONE = new Uint8Array(STRIDE * STRIDE);
+const SCREE_CELL = new Uint8Array(STRIDE * STRIDE); // 1: pedrero suelto (la ladera)
+const GULLY_CELL = new Uint8Array(STRIDE * STRIDE); // hondura de la cárcava (cm)
 
 // Índice espacial de segmentos
 const BUCKET = 16;
 const buckets = new Map<number, number[]>(); // celda → [pieza, segmento, ...]
 const bkey = (bx: number, bz: number) => (bx + 1000) * 4000 + (bz + 1000);
 PIECES.forEach((p, pi) => {
-  const reach = p.halfWidth + BAND;
+  // Los de la ladera llegan más lejos: afuera, la falda baja desde su borde.
+  // Sus vecinos también: su pared no tiene que quedar debajo de esa falda.
+  const reach = p.style ? p.halfWidth + FALL_REACH + 2 : p.zone <= 1 ? p.halfWidth + 21 : p.halfWidth + BAND;
   for (let i = 0; i < p.xs.length - 1; i++) {
     const x0 = Math.min(p.xs[i], p.xs[i + 1]) - reach, x1 = Math.max(p.xs[i], p.xs[i + 1]) + reach;
     const z0 = Math.min(p.zs[i], p.zs[i + 1]) - reach, z1 = Math.max(p.zs[i], p.zs[i + 1]) + reach;
@@ -366,12 +479,12 @@ PIECES.forEach((p, pi) => {
 
 const KIND_CODE = { leg: 1, landing: 2, branch: 3, summit: 4, ring: 5 } as const;
 
-function carve(x: number, z: number): { h: number; mask: number; kind: number; zone: number } {
-  const bare = bareHeight(x, z);
+function carve(x: number, z: number): { h: number; mask: number; kind: number; zone: number; scree?: boolean; gully?: number } {
+  let bare = bareHeight(x, z);
   const arr = buckets.get(bkey(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
   if (!arr) return { h: bare, mask: 0, kind: 0, zone: zoneForHeight(bare) };
-  // Por pieza: la distancia mínima y la altura de la ruta en ese punto.
-  const best = new Map<number, { d: number; h: number; w: number; branchK: number }>();
+  // Por pieza: el segmento más cercano (y a qué distancia).
+  const near = new Map<number, { d: number; i: number; t: number }>();
   for (let k = 0; k < arr.length; k += 2) {
     const pi = arr[k], i = arr[k + 1];
     const p = PIECES[pi];
@@ -391,27 +504,72 @@ function carve(x: number, z: number): { h: number; mask: number; kind: number; z
       const past = (tr < 0 ? -tr : tr - 1) * len;
       d = Math.hypot(lateral, past * 3);
     }
-    const cur = best.get(pi);
-    if (!cur || d < cur.d) {
-      let h = p.hs[i] + (p.hs[i + 1] - p.hs[i]) * t;
-      // Cornisa inclinada hacia la montaña (la piedra que se escapa va contra la
-      // pared, no al vacío) y lomo en el borde de afuera.
-      if (p.kind === 'leg' || p.kind === 'branch' || p.kind === 'ring') {
-        const px = ax + vx * t, pz = az + vz * t;
-        const outer = x * x + z * z > px * px + pz * pz;
-        const tilt = Math.tan(((p.zone >= 2 ? 6 : 3) * Math.PI) / 180);
-        h += (outer ? 1 : -1) * Math.min(d, p.halfWidth) * tilt;
-        if (outer) {
-          const u = (d - (p.halfWidth - 0.4)) / 1.1;
-          if (u > -1 && u < 1) h += BERM_H * (1 - u * u);
-        }
-      }
-      best.set(pi, { d, h, w: p.halfWidth, branchK: p.kind === 'branch' ? smoothstep(4, 7, i + t) * 0.98 + 0.02 : 1 });
-    }
+    const cur = near.get(pi);
+    if (!cur || d < cur.d) near.set(pi, { d, i, t });
   }
+  // Por pieza: la altura de la ruta en ese punto y cómo se mezcla.
+  const best = new Map<number, { d: number; h: number; w: number; band: number; branchK: number; fall: number; floor: number; gully: number; scree: boolean }>();
+  for (const [pi, { d, i, t }] of near) {
+    const p = PIECES[pi];
+    const flat = p.kind === 'landing' || p.kind === 'summit';
+    const px = p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t, pz = p.zs[i] + (p.zs[i + 1] - p.zs[i]) * t;
+    const outer = x * x + z * z > px * px + pz * pz;
+    let h = p.hs[i] + (p.hs[i + 1] - p.hs[i]) * t;
+    const hc = h;
+    let hw = p.halfWidth, band = BAND, berm = BERM_H, fall = Infinity, gully = 0, scree = false;
+    if (p.style) {
+      const sAlong = (i + t) * DS;
+      const sh = legShape(p, sAlong, outer);
+      hw = sh.hw;
+      band = sh.band;
+      berm = sh.berm;
+      // Afuera, la ladera no sube por encima de un plano que baja desde el
+      // borde: se ve el vacío, la falda, el desierto (no una zanja).
+      if (outer && sh.taper > 0 && d < hw + FALL_REACH) {
+        fall = hc - FALL[p.style] * Math.max(0, d - hw - 0.8) + (1 - sh.taper) * 60 + 60 * smoothstep(FALL_REACH - 8, FALL_REACH, d - hw);
+      }
+      if (p.style === 'gullies') {
+        gully = gullyDepth(p, sAlong) * (1 - smoothstep(hw + 4, hw + 16, d));
+        const f = sAlong / ((p.xs.length - 1) * DS);
+        // El borde del pedrero, deshilachado.
+        const edge = (valueNoise(x / 3.1 + 4, z / 3.1 - 2) - 0.5) * 0.08;
+        scree = f > SCREE[0] + edge && f < SCREE[1] - edge && d < hw + 2.5;
+      }
+    }
+    // Cornisa inclinada hacia la montaña (la piedra que se escapa va contra la
+    // pared, no al vacío) y lomo en el borde de afuera.
+    if (p.kind === 'leg' || p.kind === 'branch' || p.kind === 'ring') {
+      const tilt = Math.tan(((p.zone >= 2 ? 6 : 3) * Math.PI) / 180);
+      h += (outer ? 1 : -1) * Math.min(d, hw) * tilt;
+      if (outer) {
+        const u = (d - (hw - 0.4)) / 1.1;
+        if (u > -1 && u < 1) h += berm * (1 - u * u);
+      }
+    }
+    // Lo que la falda de otro tramo no puede bajar: este tramo y su pared,
+    // que sube por lo menos hasta 6 m sobre él (lo de más arriba sí se
+    // corta: de ahí se ve por encima). Los rellanos, de cualquier lado.
+    let floor = -Infinity;
+    if (p.kind !== 'summit' && p.kind !== 'ring') {
+      if (d <= hw + 0.5) floor = hc + 0.6;
+      // La pared de la base no se toca: ahí caen los desprendimientos (rockfall.ts).
+      else if (!outer && d < hw + 20 && p.zone === 0) floor = Infinity;
+      else if ((!outer && d < hw + 20) || (flat && d < hw + 8)) floor = hc + 0.6 + Math.min(6, 0.8 * (d - hw - 0.5));
+    }
+    best.set(pi, { d, h, w: hw, band, floor, branchK: p.kind === 'branch' ? smoothstep(4, 7, i + t) * 0.98 + 0.02 : 1, fall, gully, scree });
+  }
+  // La ladera baja hacia afuera de sus tramos; las cárcavas bajan todo.
+  let gully = 0, scree = false, lim = Infinity, floor = -Infinity;
+  for (const b of best.values()) {
+    if (b.fall < lim) lim = b.fall;
+    if (b.floor > floor) floor = b.floor;
+    if (b.gully > gully) gully = b.gully;
+    scree ||= b.scree;
+  }
+  if (lim < Infinity) bare = Math.min(bare, Math.max(lim, floor));
   let sw = 0, sh = 0, m = 0, kind = 0, zone = 0, kw = -1;
   for (const [pi, b] of best) {
-    const w = 1 - smoothstep(b.w, b.w + BAND, b.d);
+    const w = 1 - smoothstep(b.w, b.w + b.band, b.d);
     if (w <= 0) continue;
     // Los callejones sin salida casi no cuentan en sus primeros metros, donde
     // se cruzan con el rellano del que salen: el rellano queda plano.
@@ -426,9 +584,9 @@ function carve(x: number, z: number): { h: number; mask: number; kind: number; z
       zone = PIECES[pi].zone;
     }
   }
-  if (sw <= 0) return { h: bare, mask: 0, kind: 0, zone: zoneForHeight(bare) };
+  if (sw <= 0) return { h: bare - gully, mask: 0, kind: 0, zone: zoneForHeight(bare), gully };
   const hb = sh / sw;
-  return { h: bare + (hb - bare) * m, mask: m, kind, zone };
+  return { h: bare + (hb - bare) * m - gully, mask: m, kind, zone, scree, gully };
 }
 
 function zoneForHeight(h: number): number {
@@ -450,6 +608,15 @@ const ZONE_HEIGHTS: number[] = (() => {
 })();
 export const ZONE_TOPS = ZONE_HEIGHTS.map((f) => f * HEND);
 
+// La roca de Doré (sculptRock, más abajo): antes de generar, que la usa.
+/** m que abarca una repetición de la textura de pared (P.doreCliffScale). */
+export const ROCK_TILE = 30;
+/** Las cornisas de marble_cliff_03: fracción de la repetición, desde abajo. */
+const STRATA = [0.242, 0.539, 0.828];
+const ROUND_SIGMA = 4; // celdas: el tamaño de "alrededor"
+const ROUND_LIFT = 2; // m que puede sobresalir antes de recortarse
+const TERRACE_AMT = 0.9;
+
 export let GEN_MS = 0;
 {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -459,10 +626,13 @@ export let GEN_MS = 0;
       const x = -EXT + ix * CELL;
       const c = carve(x, z);
       const i = iz * STRIDE + ix;
-      HMAP[i] = c.h;
+      GROUND[i] = c.h;
+      HMAP[i] = baseHeight(x, z, c.h);
       MASK[i] = Math.round(c.mask * 255);
       KIND[i] = c.kind;
       ZONE[i] = c.zone;
+      SCREE_CELL[i] = c.scree ? 1 : 0;
+      GULLY_CELL[i] = Math.round(Math.min(2.55, c.gully ?? 0) * 100);
     }
   }
   // Explanada de la cima: recorta el cono a la altura del final de la ruta.
@@ -479,9 +649,144 @@ export let GEN_MS = 0;
       }
     }
   }
+  sculptRock();
   carveCave();
   flattenPads();
   if (typeof performance !== 'undefined') GEN_MS = performance.now() - t0;
+}
+
+/**
+ * La roca de los grabados de Doré, lejos de la ruta. Primero las puntas: lo
+ * que sobresale mucho de su alrededor (picos, aristas, las pirámides donde la
+ * falda de un tramo corta la pared del otro) se recorta a la forma suave de
+ * alrededor, y quedan masas redondeadas. Después las paredes empinadas se
+ * vuelven escalones (repisa y frente casi a pique) a las alturas de las
+ * cornisas de la textura de pared (terrainMesh.ts): el dibujo y la forma
+ * coinciden. No se toca: la ruta y unos metros a cada lado, las paredes del
+ * desierto (ahí caen los desprendimientos, rockfall.ts), la cueva y la cima.
+ */
+/** Escalones: cada tramo entre dos cornisas es repisa abajo y frente arriba. */
+function terrace(h: number): number {
+  const k = Math.floor(h / ROCK_TILE);
+  let lo = 0, hi = 0;
+  for (let j = -1; j < STRATA.length; j++) {
+    lo = (k + (j < 0 ? STRATA[STRATA.length - 1] - 1 : STRATA[j])) * ROCK_TILE;
+    hi = (k + (j + 1 < STRATA.length ? STRATA[j + 1] : STRATA[0] + 1)) * ROCK_TILE;
+    if (h < hi) break;
+  }
+  const f = (h - lo) / (hi - lo);
+  return lo + (hi - lo) * smoothstep(0.45, 1, f);
+}
+
+/** 0 en la caja de la base, 1 a 30 m de ella o más. */
+function baseClear(x: number, z: number): number {
+  const B = BASE_BOX;
+  const dx = Math.max(B.x0 - x, 0, x - B.x1), dz = Math.max(B.z0 - z, 0, z - B.z1);
+  return smoothstep(0, 30, Math.hypot(dx, dz));
+}
+
+function sculptRock(): void {
+  const n = STRIDE * STRIDE;
+  // Distancia a la ruta (m), la zona y la altura de su punto más cercano
+  // (chamfer: una pasada hacia adelante y una hacia atrás).
+  const dist = new Float32Array(n).fill(1e9);
+  const zone = new Uint8Array(n);
+  const routeH = new Float32Array(n);
+  // La ruta es lo que es ruta más que ladera; la cola de la franja de
+  // transición ya es la pared que sube (ahí también quedaban puntas).
+  for (let i = 0; i < n; i++) if (MASK[i] >= 128) { dist[i] = 0; zone[i] = ZONE[i]; routeH[i] = HMAP[i]; }
+  const D1 = CELL, D2 = CELL * Math.SQRT2;
+  const pass = (fwd: boolean) => {
+    const s = fwd ? 1 : -1;
+    // Vecinos ya vistos en esta pasada: el de atrás en la fila y tres de la fila anterior.
+    const off = [-s, -s * STRIDE, -s * STRIDE - s, -s * STRIDE + s];
+    const cost = [D1, D1, D2, D2];
+    for (let iz = fwd ? 0 : N; fwd ? iz <= N : iz >= 0; iz += s)
+      for (let ix = fwd ? 0 : N; fwd ? ix <= N : ix >= 0; ix += s) {
+        const i = iz * STRIDE + ix;
+        let d = dist[i], j = -1;
+        for (let k = 0; k < 4; k++) {
+          const jx = ix + (k === 0 ? -s : k === 2 ? -s : k === 3 ? s : 0);
+          const jz = iz - (k === 0 ? 0 : s);
+          if (jx < 0 || jx > N || jz < 0 || jz > N) continue;
+          const c = dist[i + off[k]] + cost[k];
+          if (c < d) { d = c; j = i + off[k]; }
+        }
+        if (j >= 0) { dist[i] = d; zone[i] = zone[j]; routeH[i] = routeH[j]; }
+      }
+  };
+  pass(true);
+  pass(false);
+  const cave = LANDINGS[CAVE_LANDING];
+  const r0 = SUMMIT_R + 25, r1 = SUMMIT_R + 45;
+  // Cuánto se toca cada celda: las puntas, hasta casi el borde de la ruta
+  // (las crestas entre dos tramos del zigzag tienen ruta a los dos lados);
+  // los escalones, un poco más lejos.
+  const weight = new Float32Array(n), roundW = new Float32Array(n);
+  for (let iz = 0; iz <= N; iz++)
+    for (let ix = 0; ix <= N; ix++) {
+      const i = iz * STRIDE + ix;
+      const di = dist[i];
+      if (di < 0.5) continue;
+      const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
+      let w = (1 - MASK[i] / 255) ** 2;
+      if (zone[i] === 0) w *= smoothstep(40, 60, di);
+      if (w <= 0) continue;
+      if (cave) w *= smoothstep(35, 50, Math.sqrt((x - cave.x) ** 2 + (z - cave.z) ** 2));
+      w *= smoothstep(r0, r1, Math.sqrt(x * x + z * z));
+      // La base no se toca: tiene su propia forma (base.ts), y en su caja se
+      // dibuja desde GROUND, no desde acá.
+      w *= baseClear(x, z);
+      if (w <= 0) continue;
+      roundW[i] = w * smoothstep(0.5, 3, di);
+      weight[i] = w * smoothstep(1.5, 7, di);
+    }
+  // Lo de alrededor: tres desenfoques de caja seguidos (casi un gaussiano
+  // de ROUND_SIGMA celdas), con suma corrida: no depende del radio.
+  const blur = Float32Array.from(HMAP);
+  const tmp = new Float32Array(n);
+  const R = Math.round(Math.sqrt((4 * ROUND_SIGMA * ROUND_SIGMA) / 3 + 0.25) - 0.5) || 1;
+  const box = (src: Float32Array, dst: Float32Array, step: number, lineStep: number) => {
+    const inv = 1 / (2 * R + 1);
+    for (let L = 0; L <= N; L++) {
+      const base = L * lineStep;
+      let acc = src[base] * (R + 1);
+      for (let k = 1; k <= R; k++) acc += src[base + Math.min(N, k) * step];
+      for (let k = 0; k <= N; k++) {
+        dst[base + k * step] = acc * inv;
+        acc += src[base + Math.min(N, k + R + 1) * step] - src[base + Math.max(0, k - R) * step];
+      }
+    }
+  };
+  for (let it = 0; it < 3; it++) {
+    box(blur, tmp, 1, STRIDE);
+    box(tmp, blur, STRIDE, 1);
+  }
+  // Cerca de la ruta, la pared de al lado no baja de 6 m sobre ella (como
+  // la deja carve: no se ve por encima de lo que no hay que ver).
+  const keep = (i: number, was: number, h: number) =>
+    dist[i] < 22 && h < was ? Math.max(h, Math.min(was, routeH[i] + 6.6)) : h;
+  // 1. Las puntas, recortadas con un mínimo suave (sin dejar otra arista).
+  for (let i = 0; i < n; i++) {
+    const w = roundW[i];
+    if (w <= 0) continue;
+    const a = HMAP[i], b = blur[i] + ROUND_LIFT;
+    const kk = 3;
+    const hh = Math.max(0, Math.min(1, 0.5 + (0.5 * (b - a)) / kk));
+    const smin = b + (a - b) * hh - kk * hh * (1 - hh);
+    HMAP[i] = keep(i, a, a + (smin - a) * w);
+  }
+  // 2. Escalones en lo empinado (la pendiente, de antes de escalonar).
+  tmp.set(HMAP);
+  for (let iz = 1; iz < N; iz++)
+    for (let ix = 1; ix < N; ix++) {
+      const i = iz * STRIDE + ix;
+      const w = weight[i];
+      if (w <= 0) continue;
+      const g = Math.hypot(tmp[i + 1] - tmp[i - 1], tmp[i + STRIDE] - tmp[i - STRIDE]) / (2 * CELL);
+      const k = smoothstep(0.7, 1.15, g) * w * TERRACE_AMT;
+      if (k > 0) HMAP[i] = keep(i, tmp[i], tmp[i] + (terrace(tmp[i]) - tmp[i]) * k);
+    }
 }
 
 /**
@@ -529,6 +834,7 @@ function carveCave(): void {
  */
 function flattenPads(): void {
   for (const p of groundPads()) {
+    if (inBase(p.x, p.z)) continue; // la base los aplana ella (base.ts)
     const R = p.r + 4;
     let sum = 0, n = 0;
     for (let a = 0; a < 12; a++)
@@ -625,8 +931,12 @@ function detail(x: number, z: number): number {
   const onRoute = sample(MASK, x, z) / 255;
   const k = 1 - 0.55 * onRoute;
   const fine = ((valueNoise(x * 0.9, z * 0.9) - 0.5) * 0.08 + (valueNoise(x * 3.1 + 17, z * 3.1) - 0.5) * 0.035) * k;
-  const relief = onRoute > 0.001 ? routeRelief(x, z) * onRoute : 0;
-  const off = (1 - onRoute) ** 2;
+  // En la base: el llano es arena (sin roca viva) y el camino no tiene el
+  // desnivel de las cornisas, apenas lomas y pozos.
+  const llano = inBase(x, z) ? llanoWeight(x, z) : 0;
+  const inB = inBase(x, z) ? 1 : 0;
+  const relief = onRoute > 0.001 ? routeRelief(x, z) * onRoute * (1 - 0.7 * inB) : 0;
+  const off = (1 - onRoute) ** 2 * (1 - 0.8 * llano);
   if (off < 0.001) return fine + relief;
   // Más áspero cuanto más alto.
   const amp = 0.7 + 0.6 * smoothstep(0, HEND, sample(HMAP, x, z));
@@ -652,9 +962,59 @@ function ledgeBump(x: number, z: number): number {
   return 0;
 }
 
+/**
+ * La base, ya calculada: baldosas de 32 m con un punto cada 50 cm (base.ts
+ * es caro, y la malla y la física piden miles de alturas). Se arman la
+ * primera vez que se piden, o de a poco alrededor del jugador (warmBase).
+ */
+const FT = 32, FC = 0.5, FN = FT / FC + 1;
+const FINE = new Map<number, Float32Array>();
+function fineTile(tx: number, tz: number): Float32Array {
+  const key = (tx + 100) * 1000 + (tz + 100);
+  let t = FINE.get(key);
+  if (t) return t;
+  t = new Float32Array(FN * FN);
+  for (let j = 0; j < FN; j++)
+    for (let i = 0; i < FN; i++) {
+      const x = tx * FT + i * FC, z = tz * FT + j * FC;
+      t[j * FN + i] = baseHeight(x, z, sample(GROUND, x, z));
+    }
+  FINE.set(key, t);
+  return t;
+}
+
+/** Arma baldosas de la base que falten cerca de (x, z), hasta gastar `ms`. */
+function warmBase(x: number, z: number, ms: number): void {
+  if (!inBase(x, z) && baseClear(x, z) >= 1) return;
+  const t0 = performance.now();
+  const cx = Math.floor(x / FT), cz = Math.floor(z / FT);
+  for (let r = 0; r <= 4; r++)
+    for (let dz = -r; dz <= r; dz++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const tx = cx + dx, tz = cz + dz;
+        if (!inBase(tx * FT + FT / 2, tz * FT + FT / 2) && !inBase(tx * FT, tz * FT) && !inBase(tx * FT + FT, tz * FT + FT)) continue;
+        if (FINE.has((tx + 100) * 1000 + (tz + 100))) continue;
+        fineTile(tx, tz);
+        if (performance.now() - t0 > ms) return;
+      }
+}
+
+/** La altura de la grilla; en la base, la que arma base.ts sobre el suelo. */
+function gridHeight(x: number, z: number): number {
+  if (!inBase(x, z)) return sample(HMAP, x, z);
+  const tx = Math.floor(x / FT), tz = Math.floor(z / FT);
+  const t = fineTile(tx, tz);
+  const fx = (x - tx * FT) / FC, fz = (z - tz * FT) / FC;
+  const i = Math.min(FN - 2, Math.floor(fx)), j = Math.min(FN - 2, Math.floor(fz));
+  const a = fx - i, b = fz - j, k = j * FN + i;
+  return (t[k] * (1 - a) + t[k + 1] * a) * (1 - b) + (t[k + FN] * (1 - a) + t[k + FN + 1] * a) * b;
+}
+
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  return sample(HMAP, x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z);
+  const h = gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z);
+  return h + poolHeight(x, z, h);
 }
 
 /** La montaña como se pisa: adentro de la cueva, su piso. */
@@ -677,6 +1037,7 @@ function mountainSurface(x: number, z: number): Surface {
   const i = nearestIndex(x, z);
   const kind = KIND[i];
   if (kind === 2 || kind === 4) return 'landing';
+  if (SCREE_CELL[i]) return 'gravel';
   const zone = ZONE[i];
   if (MASK[i] > 128) {
     if (zone === 1 && valueNoise(x / 9, z / 9) > 0.55) return 'gravel';
@@ -707,7 +1068,41 @@ function mix3(a: number[], b: number[], t: number, out: [number, number, number]
   out[2] = a[2] + (b[2] - a[2]) * t;
 }
 
-function mountainColor(x: number, z: number, slopeDeg: number, out: [number, number, number]): void {
+/** La arenisca en capas, según la altura (en el vértice; en lo empinado la pone el shader). */
+function strataColor(x: number, z: number, y: number, out: [number, number, number]): void {
+  // Las mismas capas que en el shader (terrainMesh.ts): se ondulan apenas.
+  const w = y + Math.sin(x / 37) * 2.4 + Math.sin(z / 53 + 1.3) * 3.1;
+  const t = w / 5.5;
+  const k = Math.floor(t);
+  const f = smoothstep(0.6, 1, t - k);
+  const pick = (n: number) => {
+    const h = Math.sin(n * 127.1) * 43758.5453;
+    return STRATA_PAL[Math.floor((h - Math.floor(h)) * 6.999)];
+  };
+  mix3(pick(k), pick(k + 1), f, out);
+  mix3(STRATA_AVG_SRGB, out, 0.62, out);
+}
+/** El promedio de las capas, en sRGB (el vértice neutro donde las pone el shader). */
+const STRATA_AVG_SRGB = STRATA_AVG.map((c) => c ** (1 / 2.2));
+
+/**
+ * Cuánto cielo ve el punto (0..1), de la grilla: en el fondo de la grieta,
+ * casi nada. Solo en la base (afuera la montaña queda como estaba).
+ */
+function skyView(x: number, z: number, y: number): number {
+  let occ = 0;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.3;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    let tan = 0;
+    for (const r of [2.5, 6, 14, 32]) tan = Math.max(tan, (sample(HMAP, x + dx * r, z + dz * r) - y) / r);
+    occ += tan / Math.hypot(1, tan);
+  }
+  return 1 - occ / 8;
+}
+
+function mountainColor(x: number, z: number, slopeDeg: number, out: [number, number, number], y?: number): void {
+  if (inBase(x, z)) return baseColor(x, z, slopeDeg, out, y ?? gridHeight(x, z));
   const i = nearestIndex(x, z);
   const zone = ZONE[i];
   const route = sample(MASK, x, z) / 255;
@@ -731,10 +1126,30 @@ function mountainColor(x: number, z: number, slopeDeg: number, out: [number, num
     mix3(out, path, route * 0.8, out);
   }
   if (KIND[i] === 2) mix3(out, C.polvo, 0.2, out);
+  // Las cárcavas: el fondo de arena que dejó el agua, más oscura en el cauce.
+  const gully = sample(GULLY_CELL, x, z) / 100;
+  if (gully > 0.02) {
+    const bed: [number, number, number] = [0, 0, 0];
+    mix3(C.arena, C.rocaSombra, 0.35 + 0.25 * valueNoise(x / 2.3, z / 2.3), bed);
+    mix3(out, bed, smoothstep(0.05, 0.5, gully) * 0.75, out);
+  }
+  // El pedrero: piedra suelta, gris y despareja (se lee antes de pisarlo).
+  const scree = sample(SCREE_CELL, x, z);
+  if (scree > 0.01) {
+    const stones: [number, number, number] = [0, 0, 0];
+    mix3(C.rocaSombra, C.rocaLuz, valueNoise(x / 0.9 + 3, z / 0.9 - 1), stones);
+    mix3(out, stones, scree * 0.8, out);
+  }
   // El cráter de la partida: tierra quemada y rayos de polvo.
   const ct = craterTint(x, z);
   if (ct.dust > 0) mix3(out, C.polvo, ct.dust * 0.55, out);
   if (ct.burn > 0) mix3(out, C.quemado, ct.burn * 0.8, out);
+  // La poza: la arena mojada de la orilla, y la de abajo del agua.
+  const wet = poolWet(x, z);
+  if (wet > 0) mix3(out, [0.5, 0.45, 0.36], wet * 0.75, out);
+  // El fondo, bajo el agua: caliza clara (el turquesa lo pone el agua encima).
+  const bed = poolBed(x, z);
+  if (bed > 0) mix3(out, [0.78, 0.76, 0.66], bed * 0.8, out);
   // Manchas: nada es parejo.
   const v = 0.88 + valueNoise(x / 4.3 + 9, z / 4.3) * 0.2;
   // La paleta está en sRGB; la malla quiere lineal.
@@ -743,27 +1158,83 @@ function mountainColor(x: number, z: number, slopeDeg: number, out: [number, num
   out[2] = (out[2] * v) ** 2.2;
 }
 
+/** La base: arena del llano, cascotes del talud, la arenisca en capas, la grieta en sombra. */
+function baseColor(x: number, z: number, slopeDeg: number, out: [number, number, number], y: number): void {
+  const n = fbm(x / 23, z / 23, 3);
+  // El llano: arena, con manchas más ocres y más pálidas.
+  const sand: [number, number, number] = [0, 0, 0];
+  mix3(C.arena, C.ocre, smoothstep(0.35, 0.75, n) * 0.6, sand);
+  mix3(sand, C.polvo, smoothstep(0.55, 0.8, fbm(x / 61 + 4, z / 61, 2)) * 0.45, sand);
+  // La roca: la arenisca en capas.
+  const rock: [number, number, number] = [0, 0, 0];
+  const bi = blockAt(x, z);
+  if (bi >= 0) {
+    // Un bloque caído: de una sola capa (cada uno vino de otra altura).
+    const c = STRATA_PAL[Math.floor(hash2(bi, 31) * STRATA_PAL.length)];
+    mix3(c, STRATA_AVG_SRGB, 0.35, rock);
+  } else {
+    strataColor(x, z, y, rock);
+    // Donde el shader pone las capas (lo empinado), el vértice queda neutro.
+    const steep = 1 - smoothstep(0.5, 0.8, Math.cos((slopeDeg * Math.PI) / 180));
+    mix3(rock, STRATA_AVG_SRGB, steep * strataWeight(x, z), rock);
+  }
+  const rocky = smoothstep(24, 42, slopeDeg);
+  mix3(sand, rock, rocky, out);
+  // El talud: cascotes de la misma piedra, más claros y desparejos.
+  const tal = talusAt(x, z) * (1 - rocky);
+  if (tal > 0) {
+    const stones: [number, number, number] = [0, 0, 0];
+    mix3(rock, C.rocaLuz, 0.35 + 0.4 * valueNoise(x / 0.9 + 3, z / 0.9 - 1), stones);
+    mix3(out, stones, tal * 0.75, out);
+  }
+  // El camino casi no se marca: arena pisada, apenas más pálida.
+  const route = sample(MASK, x, z) / 255;
+  if (route > 0) mix3(out, C.polvo, route * 0.18 * (1 - rocky), out);
+  // La huella, sí: angosta, fina y clara; es lo que dice por dónde se va.
+  const tr = trailAt(x, z) * (1 - rocky);
+  if (tr > 0) mix3(out, [0.9, 0.83, 0.69], tr * 0.55, out);
+  // Adentro de la grieta, el piso es arena fina, más fría (no le da el sol).
+  const slot = slotAt(x, z) * (1 - rocky);
+  if (slot > 0) mix3(out, [0.7, 0.6, 0.5], slot * 0.5, out);
+  const ct = craterTint(x, z);
+  if (ct.dust > 0) mix3(out, C.polvo, ct.dust * 0.55, out);
+  if (ct.burn > 0) mix3(out, C.quemado, ct.burn * 0.8, out);
+  // Cuánto cielo ve: lo hondo de la grieta y el pie de las paredes, oscuro.
+  const sky = skyView(x, z, y);
+  const ao = 0.55 + 0.45 * smoothstep(0.15, 0.85, sky);
+  const v = 0.9 + valueNoise(x / 4.3 + 9, z / 4.3) * 0.18;
+  out[0] = (out[0] * v) ** 2.2 * ao;
+  out[1] = (out[1] * v) ** 2.2 * ao;
+  out[2] = (out[2] * v) ** 2.2 * ao;
+}
+
 // ---------------------------------------------------------------------------
 // 5. Frenos, árboles, piedritas
 
 const OBST: Obstacle[] = [];
 {
   const rr = mulberry32(23);
-  for (const p of PIECES) {
+  // Sobre las piezas de antes (el mismo azar que siempre); las de la base
+  // vieja ya no están y no dejan nada.
+  for (const p of ORIG_PIECES) {
     if (p.kind !== 'leg') continue;
+    const gone = REMOVED.has(p);
     // Rocas grandes en el borde de afuera de cada tramo. Arriba, donde una
     // caída no tiene nada debajo, forman casi una baranda.
-    const gap = p.zone >= 3 ? 4 : p.zone >= 2 ? 7 : 10;
+    // En la cornisa al vacío, pocas y sobre el labio: que se vea abajo.
+    const brink = p.style === 'brink';
+    const gap = p.zone >= 3 ? 4 : p.zone >= 2 ? 7 : brink ? 15 : 10;
     for (let i = 3; i < p.xs.length - 2; i += gap + Math.floor(rr() * (p.zone >= 3 ? 2 : 6))) {
       const x = p.xs[i], z = p.zs[i];
       const r = Math.hypot(x, z);
       const ox = x / r, oz = z / r; // hacia afuera (cuesta abajo)
-      const off = p.halfWidth + (p.zone >= 3 ? 0.7 : 1.2) + rr() * (p.zone >= 3 ? 0.5 : 2);
-      OBST.push({ kind: 'boulder', x: x + ox * off, z: z + oz * off, size: (p.zone >= 3 ? 0.8 : 0.9) + rr() * 0.6 });
+      const off = brink ? p.halfWidth - 0.1 + rr() * 0.5 : p.halfWidth + (p.zone >= 3 ? 0.7 : 1.2) + rr() * (p.zone >= 3 ? 0.5 : 2);
+      const size = (p.zone >= 3 ? 0.8 : 0.9) + rr() * 0.6;
+      if (!gone) OBST.push({ kind: 'boulder', x: x + ox * off, z: z + oz * off, size });
     }
   }
   // Olivos y un ciprés: como mucho cinco en toda la montaña, abajo.
-  const legs = PIECES.filter((p) => p.kind === 'leg' && p.zone <= 1);
+  const legs = ORIG_PIECES.filter((p) => p.kind === 'leg' && p.zone <= 1);
   const picks = [0, 1, 2, 4].filter((k) => k < legs.length);
   for (const k of picks) {
     const p = legs[k];
@@ -772,7 +1243,14 @@ const OBST: Obstacle[] = [];
     const r = Math.hypot(x, z);
     const side = rr() < 0.5 ? 1 : -1;
     const off = (p.halfWidth + 2 + rr() * 3) * side;
-    OBST.push({ kind: 'olive', x: x + (x / r) * off, z: z + (z / r) * off, size: 0.35 });
+    if (!REMOVED.has(p)) OBST.push({ kind: 'olive', x: x + (x / r) * off, z: z + (z / r) * off, size: 0.35 });
+  }
+  // La roca de la partida (la grabada, inscriptions.ts): al costado del
+  // arranque, en el llano.
+  {
+    const p = PIECES[0];
+    const tx = p.xs[4] - p.xs[0], tz = p.zs[4] - p.zs[0], tl = Math.hypot(tx, tz) || 1;
+    OBST.push({ kind: 'boulder', x: p.xs[1] - (tz / tl) * 5.2, z: p.zs[1] + (tx / tl) * 5.2, size: 1.25 });
   }
   if (legs.length > 3) {
     const p = legs[3];
@@ -821,6 +1299,22 @@ const OBST: Obstacle[] = [];
 
 const PEBBLE_DENS: Record<Surface, number> = { landing: 0.35, dirt: 0.7, gravel: 0.3, rock: 0.45 };
 
+/**
+ * ¿Se puede apoyar una piedrita acá? Solo en suelo que la malla dibuja casi
+ * plano: en una pared, o en el pliegue donde la pared se junta con el piso,
+ * el triángulo pasa lejos de la altura del punto y la piedra flota.
+ */
+function restsFlat(x: number, z: number, r: number): boolean {
+  const h = mountainRenderHeight(x, z), e = 0.6, tol = 0.12 + r;
+  if (!(Math.abs(mountainRenderHeight(x + e, z) - h) < tol && Math.abs(mountainRenderHeight(x - e, z) - h) < tol &&
+    Math.abs(mountainRenderHeight(x, z + e) - h) < tol && Math.abs(mountainRenderHeight(x, z - e) - h) < tol)) return false;
+  // Ni en una repisa de la pared ni al lado: las paredes son roca, no arena
+  // con cascotes. A 1,6 m, el suelo no sube ni baja más de ~20°.
+  const E = 1.6, T = 0.6;
+  return Math.abs(mountainRenderHeight(x + E, z) - h) < T && Math.abs(mountainRenderHeight(x - E, z) - h) < T &&
+    Math.abs(mountainRenderHeight(x, z + E) - h) < T && Math.abs(mountainRenderHeight(x, z - E) - h) < T;
+}
+
 function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble[] {
   const out: Pebble[] = [];
   const cell = 0.8;
@@ -839,6 +1333,7 @@ function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble
       const t = hash2(cx + 59, cz + 61);
       const r = big ? 0.1 + t * 0.04 : 0.03 + t * t * 0.055;
       if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
+      if (!restsFlat(px, pz, r) || (inBase(px, pz) && trailAt(px, pz) > 0.3)) continue;
       out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.3 });
     }
   }
@@ -1079,9 +1574,9 @@ const RUIN_SITES: { x: number; z: number; r: number }[] = [];
     return false;
   };
 
-  // Lo primero que se ve: un templo en la llanura, al lado del arranque, con
-  // columnas todavía en pie. Busca el lugar más plano cerca.
-  {
+  // (Antes, lo primero que se veía era un templo en la llanura, al lado del
+  // arranque. Ahora el llano está vacío: lo primero es el muro.)
+  if (false as boolean) {
     const p = PIECES[0];
     const tx = p.xs[3] - p.xs[1], tz = p.zs[3] - p.zs[1];
     const tl = Math.hypot(tx, tz);
@@ -1108,7 +1603,7 @@ const RUIN_SITES: { x: number; z: number; r: number }[] = [];
   let next = SPACING[0] * 0.4;
   let walked = 0;
   for (const p of PIECES) {
-    if (p.kind !== 'leg') continue;
+    if (p.kind !== 'leg' || p.base) continue;
     for (let i = 1; i < p.xs.length - 1; i++) {
       walked += DS;
       if (walked < next) continue;
@@ -1147,6 +1642,12 @@ const OUTCROPS: Outcrop[] = [];
       if (sample(MASK, x, z) > 0 || sample(MASK, x + 5, z) > 0 || sample(MASK, x - 5, z) > 0 || sample(MASK, x, z + 5) > 0 || sample(MASK, x, z - 5) > 0) continue;
       // Ni encima de una ruina.
       if (RUIN_SITES.some((s) => Math.hypot(s.x - x, s.z - z) < s.r)) continue;
+      // En la base: solo en el llano (ni en el talud, ni en los bloques, ni en el muro).
+      if (inBase(x, z)) {
+        if (talusAt(x, z) > 0.1 || baseRouteDistance(x, z) < 12) continue;
+        const gx = mountainHeight(x + 2, z) - mountainHeight(x - 2, z), gz = mountainHeight(x, z + 2) - mountainHeight(x, z - 2);
+        if (Math.hypot(gx, gz) / 4 > 0.25) continue;
+      }
       const h = sample(HMAP, x, z);
       // Campos de pedregal: manchas donde se amontonan.
       const field = fbm(x / 60 + 7, z / 60 - 3, 3);
@@ -1179,6 +1680,7 @@ function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[
       const t = hash2(cx + 59, cz + 613);
       const r = 0.04 + t * t * 0.16;
       if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
+      if (!restsFlat(px, pz, r)) continue;
       out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.15 });
     }
   }
@@ -1197,6 +1699,9 @@ export function mountainTerrain(): TerrainDef {
     screeAt: mountainScree,
     colorAt: mountainColor,
     snowAt: mountainSnow,
+    strataAt: strataWeight,
+    warm: warmBase,
+    glowAt: (x, z) => (inBase(x, z) ? slotAt(x, z) * 0.8 : 0),
     obstacles: OBST,
     pebblesIn: mountainPebbles,
     stonesIn: mountainStones,
@@ -1221,7 +1726,9 @@ export function mountainTerrain(): TerrainDef {
     ],
     bareHeightAt: (x, z) => {
       const r = Math.hypot(x, z);
-      return r < SUMMIT_R ? HEND : bareHeight(x, z) + detail(x, z) + craterHeight(x, z);
+      if (r < SUMMIT_R) return HEND;
+      const h = baseHeight(x, z, bareHeight(x, z)) + detail(x, z) + craterHeight(x, z);
+      return h + poolHeight(x, z, h);
     },
     reachable(x, z) {
       if (Math.abs(x) > EXT - 10 || Math.abs(z) > EXT - 10) return false;

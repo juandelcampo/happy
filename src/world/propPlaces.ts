@@ -34,8 +34,12 @@ export interface Place {
   bright?: number;
   /** Plástico liso de este color en vez de la textura (quedan los pliegues del mapa de normales): la bolsa negra de la textura no se lee de noche. */
   plastic?: number;
+  /** Radio (m) del pie, para apoyarlo (si no, la huella: la copa de un árbol junto al agua lo hundiría hasta el fondo). */
+  foot?: number;
   /** Radio (m) del piso que se aplana debajo (solo con x/z: el terreno se arma antes que esto). */
   pad?: number;
+  /** La poza del oasis: el terreno la cava (pool.ts) y el agua es la de props.ts (poolWater). */
+  pool?: boolean;
   /** Radio (m) con que estorba al cuerpo y a la piedra; nada si no estorba. */
   block?: number;
 }
@@ -48,24 +52,53 @@ const OUT = -Math.PI / 2;
 // pared en s = 84, 116, 140, 184, 222 y 268: ahí, nada de ese lado.
 export const PLACES: Place[] = [
   // --- La base: lo nuestro, tirado en el desierto.
-  // Su casa, a unos 40 m de donde arranca el camino: acaba de salir. Al
-  // lado, el auto que lo dejó acá hace mucho.
-  { key: 'houseViking', at: { x: 60.8, z: 475.1 }, size: 9, yaw: Math.PI, pad: 5.5 }, // la puerta, hacia el camino
-  { key: 'car', at: { x: 62.5, z: 466.5 }, size: 4.6, yaw: 2.2, block: 2.2, bright: 1.7, pad: 3 },
-  // Un basural en el primer rellano: un tacho grande y bolsas alrededor.
-  { key: 'trashCan', at: { landing: 0, a: -2, c: -4.6 }, size: 1.25, byHeight: true, yaw: 0.4, block: 0.55, bright: 1.6 },
-  { key: 'trashBag', at: { landing: 0, a: -3.1, c: -4.9 }, size: 0.85, byHeight: true, yaw: 1.1, block: 0.4, plastic: 0x5e6066 },
-  { key: 'trashBag', at: { landing: 0, a: -1.0, c: -5.1 }, size: 0.75, byHeight: true, yaw: -0.6, block: 0.35, plastic: 0x5e6066 },
-  { key: 'trashBag', at: { landing: 0, a: -2.6, c: -3.6 }, size: 0.8, byHeight: true, yaw: 2.6, block: 0.4, plastic: 0x5e6066 },
-  { key: 'trashBag', at: { landing: 0, a: -4.0, c: -4.1 }, size: 0.7, byHeight: true, yaw: 0.2, block: 0.35, plastic: 0x5e6066 },
-  { key: 'trashBag', at: { landing: 0, a: -1.3, c: -3.9 }, size: 0.65, byHeight: true, yaw: 1.9, block: 0.3, plastic: 0x5e6066 },
+  // Su casa, en el llano, a unos 40 m de donde arranca el camino: acaba de
+  // salir. Al lado, el auto que lo dejó acá hace mucho. Delante, el muro.
+  // Un basural al costado del primer rellano, al pie del muro, contra el
+  // bloque grande que se cayó: un contenedor oxidado, una heladera vieja y
+  // bolsas tiradas como cayeron, paradas, volcadas, desparramadas.
+  { key: 'container', at: { x: 80.6, z: 458.0 }, size: 4.2, yaw: -1.45, block: 2, pad: 3, bright: 2.4 },
+  // La pila, contra el frente y las puntas del contenedor; se tocan.
+  { key: 'trashBag', at: { x: 82.4, z: 457.0 }, size: 0.9, byHeight: true, yaw: 0.4, block: 0.45, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 82.9, z: 456.6 }, size: 0.75, byHeight: true, yaw: 2.1, tilt: [1.5, 0], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 82.5, z: 457.8 }, size: 0.85, byHeight: true, yaw: -0.8, block: 0.4, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 83.1, z: 457.4 }, size: 0.65, byHeight: true, yaw: 0.9, tilt: [0, 1.4], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 82.3, z: 456.0 }, size: 0.7, byHeight: true, yaw: -2.6, tilt: [-1.4, 0.3], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 82.6, z: 458.7 }, size: 0.6, byHeight: true, yaw: 1.7, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 82.4, z: 459.5 }, size: 0.8, byHeight: true, yaw: 0.3, block: 0.4, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 83.0, z: 459.1 }, size: 0.7, byHeight: true, yaw: -1.9, tilt: [1.4, 0.2], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 83.4, z: 458.2 }, size: 0.55, byHeight: true, yaw: 2.4, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 81.9, z: 455.3 }, size: 0.75, byHeight: true, yaw: 1.1, block: 0.4, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 81.1, z: 455.1 }, size: 0.65, byHeight: true, yaw: -0.5, tilt: [1.5, 0], plastic: 0x5e6066 },
+  // Las que rodaron o tiraron de lejos.
+  { key: 'trashBag', at: { x: 84.2, z: 458.3 }, size: 0.55, byHeight: true, yaw: -2.2, tilt: [1.3, 0.3], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 83.7, z: 455.8 }, size: 0.6, byHeight: true, yaw: 2.8, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 80.7, z: 460.8 }, size: 0.7, byHeight: true, yaw: -1.2, tilt: [1.45, 0], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 84.9, z: 456.9 }, size: 0.45, byHeight: true, yaw: 0.7, tilt: [0.4, -1.3], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 81.7, z: 461.3 }, size: 0.6, byHeight: true, yaw: 0.2, plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 85.2, z: 459.0 }, size: 0.5, byHeight: true, yaw: 1.4, tilt: [1.5, 0], plastic: 0x5e6066 },
+  { key: 'trashBag', at: { x: 84.0, z: 460.3 }, size: 0.65, byHeight: true, yaw: -2.9, plastic: 0x5e6066 },
+  // La heladera, parada al lado del contenedor, apenas volcada contra él.
+  { key: 'fridge', at: { x: 77.6, z: 460.9 }, size: 1.75, byHeight: true, yaw: 0.6, tilt: [0, -0.12], block: 0.6, dirt: 0.55, pad: 1.6 },
+  // La botella de agua, tirada en la arena a la entrada de la ranura.
+  { key: 'bottle', at: { x: 47.5, z: 470 }, size: 0.3, yaw: 0.7, tilt: [1.52, 0.1], sink: -0.02 },
+  // Unos guantes, adentro de la ranura, al pie de la pared: alguien pasó antes.
+  { key: 'glove', at: { x: 28.5, z: 432 }, size: 0.26, yaw: 2.1, dirt: 0.4 },
   // El camello, parado arriba de la piedra grabada de la partida (main.ts: props.perch).
-  { key: 'camelToy', at: { x: 23, z: 459 }, size: 0.5, yaw: 1.2, bright: 1.5 },
+  { key: 'camelToy', at: { x: 49.2, z: 487.4 }, size: 0.5, yaw: 1.2, bright: 1.5 },
 
-  // Un rellano con agua: un laguito contra la pared, un árbol con hojas, y la cabeza de Esquilo mirándolo.
-  { key: 'lake', at: { landing: 8, a: -1.5, c: 3.6 }, size: 5.2, block: 2 },
-  { key: 'tree', at: { landing: 8, a: 2.6, c: 5.4 }, size: 5, byHeight: true, block: 0.4 },
-  { key: 'aeschylus', at: { landing: 8, a: -5.6, c: 2.2 }, size: 1.8, byHeight: true, yaw: 0.6, block: 0.8 },
+  // Rellano 5: el oasis. La poza al pie de la pared del fondo, en la esquina
+  // de afuera, fuera del paso (la piedra grabada de este rellano queda más allá, del otro lado del paso):
+  // agua quieta casi al ras, orilla baja de arena mojada (pool.ts). De acá
+  // sale la calle del pueblo.
+  // (La cabeza de Esquilo, sacada por ahora: quizás más grande, más arriba.)
+  { key: 'lake', at: { landing: 4, a: -5.2, c: -6.3 }, size: 11.6, pool: true, block: 3.8 },
+  // Los dos árboles juntos, en el rincón de las dos paredes, sobre la tierra
+  // del pie de la roca, inclinados sobre el agua (como las palmeras de las
+  // fotos): el grande atrás, contra la pared; el chico adelante, más vencido,
+  // de un verde más claro.
+  { key: 'tree', at: { landing: 4, a: -6.5, c: -9.5 }, size: 5, byHeight: true, yaw: 1.3, tilt: [0.1, 0], foot: 0.3, block: 0.4 },
+  { key: 'tree', at: { landing: 4, a: -5.5, c: -10.2 }, size: 3.8, byHeight: true, yaw: 0.9, tilt: [0.24, 0.04], foot: 0.3, color: 0xe4edc0, block: 0.35 },
 
   // La silla de plástico mirando el paisaje, con el vino al lado: el rellano
   // de la mejor vista, recién salido de las nubes.

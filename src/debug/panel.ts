@@ -228,6 +228,20 @@ export class DebugPanel {
     const ren = g.addFolder('Render');
     ren.add(P, 'renderScale', 0.4, 1, 0.05).name('escala').onChange((v: number) => hooks.setRenderScale(v));
     ren.add(P, 'fpsCap', { '30': 30, '60': 60 }).name('fps tope');
+    ren.add(P, 'engrave', 0, 1, 0.05).name('grabado');
+    ren.add(P, 'engraveLines', 0, 1, 0.05).name('grabado: cuánta línea');
+    ren.add(P, 'engravePitch', 1.5, 6, 0.25).name('grabado: líneas (px)');
+    ren.add(P, 'engraveDark', 0.6, 2.5, 0.05).name('grabado: oscuridad');
+    ren.add(P, 'dore', 0, 1, 0.05).name('Doré: tono');
+    ren.add(P, 'doreContrast', 1, 2, 0.05).name('Doré: sombras hondas');
+    ren.add(P, 'doreLift', 0.8, 1.6, 0.05).name('Doré: luces abiertas');
+    ren.add(P, 'doreCool', 0, 1, 0.05).name('Doré: sombra fría');
+    ren.add(P, 'doreMid', 0, 1, 0.05).name('Doré: medios sin color');
+    ren.add(P, 'doreFill', 0.2, 1.2, 0.05).name('Doré: luz de relleno');
+    ren.add(P, 'doreCliff', 0, 1, 0.05).name('Doré: paredes de roca');
+    ren.add(P, 'doreCliffTex', { 'cornisas (03)': 3, 'agrietada (06)': 6 }).name('Doré: textura de pared');
+    ren.add(P, 'doreCliffScale', 3, 30, 0.5).name('Doré: pared, tamaño (m)');
+    ren.add(P, 'doreCliffBump', 0, 2.5, 0.05).name('Doré: pared, relieve');
 
     const io = g.addFolder('Guardar');
     io.add({ save: () => this.save() }, 'save').name('Guardar parámetros (local)');

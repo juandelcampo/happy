@@ -5,6 +5,23 @@ export const P = {
   // Render
   renderScale: 0.7,
   fpsCap: 30,
+  // Grabado (prueba, post.ts): 0 el juego como es, 1 blanco y negro dramático
+  // sobre papel, con líneas de grabado encima.
+  engrave: 0,
+  engraveLines: 0.6, // cuánto se ven las líneas sobre la imagen (0..1)
+  engravePitch: 2.5, // px de pantalla entre líneas
+  engraveDark: 1.15, // cuánto se oscurece (1 = igual)
+  // Luz de Doré a color (post.ts y sky.ts) y paredes de roca (terrainMesh.ts).
+  dore: 0, // 0 apaga el ajuste de tono (Juan lo prefirió apagado, 2026-12-05)
+  doreContrast: 1.35, // contraste debajo del tono medio: sombras más hondas
+  doreLift: 1.1, // contraste arriba del tono medio: las luces se abren
+  doreCool: 0, // las sombras van hacia una tinta fría
+  doreMid: 0, // los tonos medios pierden color; la luz lo guarda
+  doreFill: 0.8, // × la luz de relleno del cielo (lo que no da el sol)
+  doreCliff: 1, // paredes de roca (textura de pared proyectada de costado)
+  doreCliffTex: 3, // 3: marble_cliff_03 (cornisas) · 6: marble_cliff_06 (agrietada)
+  doreCliffScale: 30, // m que abarca una repetición (los escalones de mountain.ts siguen las cornisas a 30: ROCK_TILE)
+  doreCliffBump: 1.85, // relieve del mapa de normales
 
   // Piedra
   rockMass: 1800,

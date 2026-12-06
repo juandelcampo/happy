@@ -6,8 +6,9 @@
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import { heightAt } from '../world/terrain.ts';
+import { meshHeightAt } from '../world/terrainMesh.ts';
 import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
-import { slopeFrame } from './climb.ts';
+import { slopeFrame, viewSide } from './climb.ts';
 import { type PlayerState, clamp, lerp, smoothstep, tiredness } from './state.ts';
 
 /** Normal del terreno en un punto (para apoyar la mano escalando). */
@@ -46,6 +47,8 @@ interface Hand {
   /** Cómo empuja: 0 con las yemas, 1 con la palma abierta (suavizado), y hacia dónde va. */
   flat: number;
   flatTo: number;
+  /** Escalando: cuánto se aferra a la piedra (0..1). */
+  grip: number;
   /** Segundos hasta que se reacomoda sin mover la mano (cambia de agarre). */
   restyle: number;
   wasTouching: boolean;
@@ -58,6 +61,11 @@ interface Hand {
   normal: THREE.Vector3;
   offX: number;
   offY: number;
+}
+
+/** El suelo como se dibuja (el más alto entre la malla y el terreno): lo que se apoya, se apoya acá. */
+function drawnGround(x: number, z: number): number {
+  return Math.max(heightAt(x, z), meshHeightAt(x, z));
 }
 
 export class Hands {
@@ -174,7 +182,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
   }
 
   /**
@@ -366,10 +374,13 @@ export class Hands {
     const targetLow = (contact || climbing) && !s.freeLook ? 0 : s.phase === 'slipping' ? 0.2 : 1;
     // Al soltar caen como brazos cansados: rápido, y más pesadas cuanto más cansado.
     const fall = lerp(4.5, 6.5, tiredness(s));
-    this.lowered += (targetLow - this.lowered) * (1 - Math.exp(-dt * (targetLow > this.lowered ? fall : 4)));
     // La muñeca se afloja primero (antes de que la mano baje) y se vuelve a armar al subir.
     const wantDrop = (contact || climbing) && !s.freeLook ? 0 : s.phase === 'slipping' ? 0 : 1;
     this.drop += (wantDrop - this.drop) * (1 - Math.exp(-dt * (wantDrop > this.drop ? 12 : 9)));
+    // Al subir, la mano se arma abajo, fuera de cuadro: recién después entra
+    // (si no, al arrancar se veían un instante dadas vuelta).
+    const low = targetLow < this.lowered && this.drop > 0.25 ? this.lowered : targetLow;
+    this.lowered += (low - this.lowered) * (1 - Math.exp(-dt * (low > this.lowered ? fall : 4)));
 
     const tension = s.pushing ? 1 : 0.3;
     // Temblor del cansancio: crece con él y se dispara en las flojeras.
@@ -418,11 +429,11 @@ export class Hands {
         // ladera) a su agarre, y ahí apoya sobre el suelo.
         const e = smoothstep(0, 1, ch.move);
         this.tmpW.set(ch.from.x, ch.from.y, ch.from.z).lerp(this.tmpD.set(ch.at.x, ch.at.y, ch.at.z), e);
-        // Nunca por debajo del terreno en el camino.
-        this.tmpW.y = Math.max(this.tmpW.y, heightAt(this.tmpW.x, this.tmpW.z));
+        // Nunca por debajo del terreno en el camino, ni del que se ve: la malla
+        // va recta entre vértices y en lo cóncavo queda por encima.
+        this.tmpW.y = Math.max(this.tmpW.y, drawnGround(this.tmpW.x, this.tmpW.z));
         groundNormal(this.tmpW.x, this.tmpW.z, this.tmpN);
-        // La malla del terreno no coincide del todo con heightAt entre vértices: algo de margen.
-        this.tmpW.addScaledVector(this.tmpN, SKIN + 0.012 + Math.sin(Math.PI * e) * 0.16);
+        this.tmpW.addScaledVector(this.tmpN, SKIN + 0.02 + Math.sin(Math.PI * e) * 0.16);
         h.touching = ch.planted;
         placed = true;
       } else if (contact && this.lowered < 0.5) {
@@ -530,12 +541,22 @@ export class Hands {
         // El codo, abajo y hacia afuera.
         t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
         if (climbing) {
-          // Escalando: el codo, hacia atrás (ladera abajo), despegado de ella y apenas abierto.
+          // Escalando: el codo, hacia el costado y ladera abajo, casi pegado a
+          // ella (si sale hacia afuera, viene a la cara y tapa la vista).
           const f = frame;
-          t.pole.set(f.r.x * h.side * 0.35 + f.n.x * 0.6 - f.t.x * 0.8, f.n.y * 0.6 - f.t.y * 0.8, f.r.z * h.side * 0.35 + f.n.z * 0.6 - f.t.z * 0.8).normalize();
+          const vs = h.side * viewSide(s, f);
+          t.pole.set(f.r.x * vs * 0.9 + f.n.x * 0.15 - f.t.x * 0.6, f.r.y * vs * 0.9 + f.n.y * 0.15 - f.t.y * 0.6, f.r.z * vs * 0.9 + f.n.z * 0.15 - f.t.z * 0.6).normalize();
         }
         t.curl = h.touching ? curl : Math.max(curl, 0.35);
         this.gripStyle(h, t, dt);
+        if (climbing) {
+          // Agarrada a la piedra: los dedos se cierran y clavan la punta, con
+          // la muñeca algo levantada; más cerrados cuanto más tira.
+          h.grip += ((s.climb[i].planted && h.touching ? 1 : 0) - h.grip) * (1 - Math.exp(-dt * 10));
+          t.curl = lerp(t.curl, 0.62 + 0.18 * h.press, h.grip);
+          t.flat = lerp(t.flat, 0.05, h.grip);
+          t.contact *= 1 - 0.5 * h.grip;
+        }
         this.dropPose(t, h.side, q);
         this.lookPose(t, i, h.side, q, time);
       }
@@ -586,7 +607,7 @@ export class Hands {
       const use = [0, 1].map((k) => climbing && s.climb[k].shown);
       const wantC = climbing && this.lowered < 0.6 ? clamp(this.climbLean + this.rig.leanFor(this.targets, 0.93, use), -0.25, 0.4) : 0;
       this.climbLean += (wantC - this.climbLean) * (1 - Math.exp(-dt * 5));
-      this.rig.solve(this.targets, rock, climbing ? heightAt : null);
+      this.rig.solve(this.targets, rock, climbing ? drawnGround : null);
       this.elbows = this.rig.elbowDeg();
       this.rig.setTint(1, lerp(1, 0.86, red), lerp(1, 0.84, red));
       // Ya arranca con algo de tierra: no es la primera vez que sube.

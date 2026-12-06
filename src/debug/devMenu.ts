@@ -2,7 +2,7 @@
 // clic que el navegador pide para el audio y el mouse.
 //
 // Teclas: Enter sigue donde estaba (o la base) · P la presentación · 0 la base · 1–9 cada tramo
-// · C la cima.
+// · C la cima · R el recorrido sin la piedra.
 
 import { type DevTweaks, type HandsPreset, type Moment, saveTweaks, savedTweaks } from './devStart.ts';
 
@@ -11,6 +11,7 @@ export type DevChoice =
   | { kind: 'start' }
   | { kind: 'landing'; i: number }
   | { kind: 'summit' }
+  | { kind: 'tour' }
   | { kind: 'moment'; name: string };
 
 export interface DevMenuInfo {
@@ -100,6 +101,9 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
     intro.innerHTML = '<kbd>P</kbd><span>Presentación (carga, título y menú, como el público)</span>';
     intro.onclick = toIntro;
     box.appendChild(intro);
+    // Subir solo, sin la piedra: para ver el camino, el clima y la hora.
+    const tour = btn(box, 'Recorrido sin la piedra (caminás vos; el clima y la hora pasan)', 'R', { kind: 'tour' }, 'main');
+    tour.style.marginTop = '6px';
 
     h('h3', 'Ir a');
     const sectors = document.createElement('div');
@@ -191,7 +195,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
 
     const foot = document.createElement('p');
     foot.className = 'foot';
-    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · <b>F8</b> coordenadas (<b>F9</b> las copia) · la presentación también con <b>?intro</b> en la URL`;
+    foot.innerHTML = `En el juego: <b>F2</b> panel · <b>F3</b> cámara libre · <b>F4</b> velocidad del tiempo · <b>F8</b> coordenadas (<b>F9</b> las copia) · en el recorrido: <b>+ −</b> más o menos rápido, <b>RePág AvPág</b> rellano siguiente / anterior · la presentación también con <b>?intro</b> en la URL`;
     box.appendChild(foot);
 
     const readTweaks = (): DevTweaks => ({
@@ -212,6 +216,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       else if (n >= 1 && n <= info.landings.length) done({ kind: 'landing', i: n - 1 });
       else if (e.code === 'KeyC' && info.summit) done({ kind: 'summit' });
       else if (e.code === 'KeyP') toIntro();
+      else if (e.code === 'KeyR') done({ kind: 'tour' });
       else return;
       e.preventDefault();
       e.stopPropagation();

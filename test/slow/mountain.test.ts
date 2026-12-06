@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { createPhysics, placeRock } from '../../src/physics.ts';
 import { placeAtRock, updateDerived } from '../../src/player/push.ts';
 import { createPlayerState, wrapAngle } from '../../src/player/state.ts';
+import { RockFeel } from '../../src/audio/rockFeel.ts';
 import { DT, type Sim, frame, idle, useTerrain } from '../harness.ts';
 
 const T = await useTerrain('mountain');
@@ -30,7 +31,7 @@ function climbLeg(g: number) {
   const s = createPlayerState();
   updateDerived(s, ph);
   placeAtRock(s, ph);
-  const sim: Sim = { ph, s, leash: null, acc: 0, t: 0, leashReturns: 0 };
+  const sim: Sim = { ph, s, leash: null, acc: 0, t: 0, leashReturns: 0, feel: new RockFeel(), hits: [] };
   const goalIdx = nearest(b.x, b.z);
   let ri = nearest(a.x, a.z);
   let escapes = 0, resting = false, aroundCd = 0, peak = -Infinity, maxFall = 0;

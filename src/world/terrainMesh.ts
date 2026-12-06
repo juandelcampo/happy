@@ -3,9 +3,12 @@
 // baja por debajo del borde para tapar grietas entre niveles de detalle.
 
 import * as THREE from 'three';
+import { P } from '../config.ts';
 import { PERF_FLAGS } from '../debug/perfFlags.ts';
 import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
-import { terrain } from './terrain.ts';
+import { smoothstep, terrain } from './terrain.ts';
+import { cloudShadowGlsl, cloudShadowUniforms } from './cloudShadow.ts';
+import { STRATA_AVG, STRATA_PAL } from './base.ts';
 
 const CHUNK = 64;
 const LODS = [
@@ -91,6 +94,9 @@ export class TerrainMesh {
 
   /** Decide el detalle de cada bloque según la cámara; arma unos pocos por cuadro. */
   update(cx: number, cz: number, budget = 3): void {
+    terrain().warm?.(cx, cz, 2);
+    (this.material.userData.setCliff as (on: number, id: number, scale: number, bump: number) => void)(
+      P.doreCliff, P.doreCliffTex, P.doreCliffScale, P.doreCliffBump);
     for (const c of this.chunks) {
       const dx = Math.max(0, Math.abs(cx - (c.x0 + CHUNK / 2)) - CHUNK / 2);
       const dz = Math.max(0, Math.abs(cz - (c.z0 + CHUNK / 2)) - CHUNK / 2);
@@ -204,6 +210,9 @@ export class TerrainMesh {
     const uv = new Float32Array((gridCount + skirtCount) * 2);
     const snow = new Float32Array(gridCount + skirtCount);
     const flow = new Float32Array(gridCount + skirtCount);
+    const strata = new Float32Array(gridCount + skirtCount);
+    const glow = new Float32Array(gridCount + skirtCount);
+    const cliffW = new Float32Array(gridCount + skirtCount);
     const water = runoffReady();
     const rgb: [number, number, number] = [0, 0, 0];
     const e = Math.max(0.5, step * 0.5);
@@ -215,15 +224,28 @@ export class TerrainMesh {
         const x = x0 + ((x1 - x0) * ix) / nx;
         const i = iz * cols + ix;
         const y = H(x, z);
-        const gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
-        const gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
+        let gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
+        let gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
+        // Al pie o en el borde de una pared, la pendiente de cerca es la del
+        // suelo, pero la malla une este punto con el de al lado, ya en la
+        // pared: con esa normal la pared se iluminaba como si fuera llana
+        // (manchas claras). Si la de la malla es más empinada, vale esa.
+        const gx2 = (H(x + step, z) - H(x - step, z)) / (2 * step);
+        const gz2 = (H(x, z + step) - H(x, z - step)) / (2 * step);
+        if (gx2 * gx2 + gz2 * gz2 > (gx * gx + gz * gz) * 1.5 + 0.5) { gx = gx2; gz = gz2; }
+        // Pared (0..1) a la escala de la malla: la cara de cada triángulo
+        // sola, en una pared en diagonal, alterna empinado y llano (dientes).
+        const gw = Math.max(Math.hypot(gx, gz), Math.hypot(gx2, gz2));
+        cliffW[i] = 1 - smoothstep(0.5, 0.8, 1 / Math.hypot(1, gw));
         const inv = 1 / Math.hypot(gx, 1, gz);
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
         nor[i * 3] = -gx * inv; nor[i * 3 + 1] = inv; nor[i * 3 + 2] = -gz * inv;
         const slope = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
-        T.colorAt(x, z, slope, rgb);
+        T.colorAt(x, z, slope, rgb, y);
         const sn = T.snowAt ? T.snowAt(x, z, slope) : 0;
         snow[i] = sn;
+        strata[i] = T.strataAt ? T.strataAt(x, z) : 0;
+        glow[i] = T.glowAt ? T.glowAt(x, z, y) : 0;
         if (water) flow[i] = runoffMeanderAt(x, z);
         col[i * 3] = rgb[0] + (SNOW_TINT[0] - rgb[0]) * sn;
         col[i * 3 + 1] = rgb[1] + (SNOW_TINT[1] - rgb[1]) * sn;
@@ -235,7 +257,11 @@ export class TerrainMesh {
     for (let iz = 0; iz < nz; iz++)
       for (let ix = 0; ix < nx; ix++) {
         const a = iz * cols + ix, bb = a + 1, cc = a + cols, d = cc + 1;
-        idx.push(a, cc, bb, bb, cc, d);
+        // La diagonal que va a lo largo de la pared (une las dos esquinas
+        // más parejas): con la otra, una pared en diagonal queda en dientes.
+        const ya = pos[a * 3 + 1], yb = pos[bb * 3 + 1], yc = pos[cc * 3 + 1], yd = pos[d * 3 + 1];
+        if (Math.abs(ya - yd) < Math.abs(yb - yc)) idx.push(a, cc, d, a, d, bb);
+        else idx.push(a, cc, bb, bb, cc, d);
       }
     // Faldón: copia del borde, más abajo.
     const border: number[] = [];
@@ -246,10 +272,24 @@ export class TerrainMesh {
     const drop = step * 2 + 1;
     border.forEach((bi, k) => {
       const si = gridCount + k;
-      pos[si * 3] = pos[bi * 3]; pos[si * 3 + 1] = pos[bi * 3 + 1] - drop; pos[si * 3 + 2] = pos[bi * 3 + 2];
+      // Hasta abajo del vecino de afuera: donde una pared cae justo en el
+      // borde entre dos bloques de distinto detalle, el faldón la tapa entera.
+      // (El vecino puede tener menos detalle: su borde une puntos cada 8 m,
+      // y entre dos de esos puntos la pared no está; se mira a lo largo del
+      // borde hasta esa distancia.)
+      const bx = pos[bi * 3], bz = pos[bi * 3 + 2];
+      const onZ = bz <= z0 || bz >= z1, onX = bx <= x0 || bx >= x1;
+      let low = pos[bi * 3 + 1];
+      // (Siempre: queda bajo tierra, a lo largo del borde, y una pared que
+      // corre pegada al borde no avisa con un escalón al lado.)
+      for (const d of [-8, -4, -2, 2, 4, 8]) low = Math.min(low, onZ ? H(bx + d, bz) : low, onX ? H(bx, bz + d) : low);
+      pos[si * 3] = bx; pos[si * 3 + 1] = low - drop; pos[si * 3 + 2] = bz;
       for (let q = 0; q < 3; q++) { nor[si * 3 + q] = nor[bi * 3 + q]; col[si * 3 + q] = col[bi * 3 + q] * 0.8; }
       uv[si * 2] = uv[bi * 2]; uv[si * 2 + 1] = uv[bi * 2 + 1];
       snow[si] = snow[bi];
+      strata[si] = strata[bi];
+      glow[si] = glow[bi];
+      cliffW[si] = cliffW[bi];
       flow[si] = flow[bi];
     });
     for (let k = 0; k < border.length; k++) {
@@ -264,6 +304,9 @@ export class TerrainMesh {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setAttribute('snow', new THREE.BufferAttribute(snow, 1));
     geo.setAttribute('flow', new THREE.BufferAttribute(flow, 1));
+    geo.setAttribute('strata', new THREE.BufferAttribute(strata, 1));
+    geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
+    geo.setAttribute('cliffw', new THREE.BufferAttribute(cliffW, 1));
     geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     return geo;
@@ -331,6 +374,19 @@ const SNOW_TINT = [0.78, 0.79, 0.84];
 const ROCK_AVG = [0.251, 0.148, 0.082];
 const SNOW_AVG = [0.384, 0.384, 0.394];
 
+
+
+/**
+ * Paredes de roca (Poly Haven, CC0): marble_cliff_03 (cornisas y bloques,
+ * como las paredes de Doré) y marble_cliff_06 (más agrietada). Cada una con
+ * su color medio (lineal), por el que se divide igual que en el suelo.
+ */
+const CLIFFS = {
+  3: { name: 'marble_cliff_03', avg: [0.34, 0.216, 0.113] },
+  6: { name: 'marble_cliff_06', avg: [0.313, 0.213, 0.131] },
+} as const;
+type CliffId = keyof typeof CLIFFS;
+
 /**
  * Suelo: textura de sendero pedregoso (Poly Haven, CC0) teñida por los
  * colores de los vértices, mezclada con una segunda lectura más grande para
@@ -361,6 +417,38 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   const time = { value: 0 };
   mat.userData.runoff = runoff;
   mat.userData.time = time;
+  // Paredes de roca (P.doreCliff...): la textura se carga recién cuando se usa.
+  const cliff = {
+    cliffOn: { value: 1 },
+    cliffMap: { value: null as THREE.Texture | null },
+    cliffNor: { value: null as THREE.Texture | null },
+    cliffArm: { value: null as THREE.Texture | null },
+    cliffGain: { value: new THREE.Vector3(1, 1, 1) },
+    cliffScale: { value: 10 },
+    cliffBump: { value: 1 },
+  };
+  const cliffSets = new Map<CliffId, { map: THREE.Texture; nor: THREE.Texture; arm: THREE.Texture }>();
+  let cliffId: CliffId | null = null;
+  const setCliff = (on: number, id: number, scale: number, bump: number) => {
+    cliff.cliffOn.value = on;
+    cliff.cliffScale.value = scale;
+    cliff.cliffBump.value = bump;
+    const want: CliffId = id === 6 ? 6 : 3;
+    if (want === cliffId) return;
+    cliffId = want;
+    const c = CLIFFS[want];
+    let set = cliffSets.get(want);
+    if (!set) {
+      set = { map: tex(`${c.name}_diff_1k.jpg`, true), nor: tex(`${c.name}_nor_gl_1k.jpg`, false), arm: tex(`${c.name}_arm_1k.jpg`, false) };
+      cliffSets.set(want, set);
+    }
+    cliff.cliffMap.value = set.map;
+    cliff.cliffNor.value = set.nor;
+    cliff.cliffArm.value = set.arm;
+    cliff.cliffGain.value.set(1 / c.avg[0], 1 / c.avg[1], 1 / c.avg[2]);
+  };
+  setCliff(P.doreCliff, P.doreCliffTex, P.doreCliffScale, P.doreCliffBump);
+  mat.userData.setCliff = setCliff;
   const snowMap = tex('snow_02_diff.jpg', true);
   const snowNormal = tex('snow_02_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
@@ -387,20 +475,24 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         }
       }`,
     );
+    Object.assign(sh.uniforms, cloudShadowUniforms);
     sh.uniforms.snowMap = { value: snowMap };
     sh.uniforms.snowNormal = { value: snowNormal };
     sh.uniforms.wet = wet;
     sh.uniforms.runoff = runoff;
     sh.uniforms.waterTime = time;
+    Object.assign(sh.uniforms, cliff);
+    sh.uniforms.strataPal = { value: STRATA_PAL.map((c) => new THREE.Vector3(c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2)) };
+    sh.uniforms.strataAvg = { value: new THREE.Vector3(...STRATA_AVG) };
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -408,6 +500,50 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         vec3 tNear = texture2D(map, vMapUv).rgb;
         vec3 tFar = texture2D(map, vMapUv * 0.213 + vec2(0.37, 0.71)).rgb;
         vec3 tRock = tNear * mix(0.7, 1.3, clamp(dot(tFar, vec3(0.3, 0.6, 0.1)) / 0.34, 0.0, 1.0)) * rockGain;
+        // Paredes (Doré): en lo empinado, roca de pared proyectada de costado
+        // (la del suelo, proyectada desde arriba, se estiraba en una mancha).
+        // Las grietas y bajo las cornisas, más oscuro (la oclusión).
+        // Lo empinado, según la cara del triángulo además de la normal del
+        // vértice: en una pared alta los triángulos van de abajo a arriba y
+        // sus vértices (en el borde de arriba y el de abajo) tienen la normal
+        // a medias; la cara no miente.
+        vec3 fN = normalize(cross(dFdx(vCaveW), dFdy(vCaveW)));
+        if (fN.y < 0.0) fN = -fN;
+        sideUp = min(vUp, fN.y);
+        sideN = fN.y < vUp ? fN.xz : vDown;
+        steepK = max(1.0 - smoothstep(0.5, 0.8, sideUp), vCliffW) * cliffOn;
+        if (steepK > 0.001) {
+          cbw = pow(abs(sideN) + 1e-3, vec2(4.0));
+          cbw /= cbw.x + cbw.y;
+          vec2 ux = vCaveW.zy / cliffScale, uz = vCaveW.xy / cliffScale;
+          vec3 side = texture2D(cliffMap, ux).rgb * cbw.x + texture2D(cliffMap, uz).rgb * cbw.y;
+          float ao = texture2D(cliffArm, ux).r * cbw.x + texture2D(cliffArm, uz).r * cbw.y;
+          tRock = mix(tRock, side * cliffGain * mix(1.0, ao, 0.8), steepK);
+          // En la cara de una pared, el color del vértice no vale: un vértice
+          // en el borde de una cornisa trae la arena de arriba y la chorrea
+          // por la pared en vetas pálidas. La pared, del color de la roca.
+          #ifdef USE_COLOR
+          if (vStrata > 0.001) tRock *= mix(vec3(1.0), strataAvg / max(vColor.rgb, vec3(0.02)), steepK * vStrata);
+          #endif
+          // Arenisca en capas: el color, según la altura de este punto (las
+          // capas se ondulan un poco y tienen vetas finas).
+          if (vStrata > 0.001) {
+            float lum = dot(side, vec3(0.3, 0.6, 0.1)) / 0.22;
+            float y = vCaveW.y + sin(vCaveW.x / 37.0) * 2.4 + sin(vCaveW.z / 53.0 + 1.3) * 3.1 + (lum - 1.0) * 0.6;
+            float t = y / 5.5;
+            float k = floor(t);
+            float f = smoothstep(0.6, 1.0, t - k);
+            vec3 ca = strataPal[int(floor(fract(sin(k * 127.1) * 43758.5453) * 6.999))];
+            vec3 cb = strataPal[int(floor(fract(sin((k + 1.0) * 127.1) * 43758.5453) * 6.999))];
+            vec3 band = mix(strataAvg, mix(ca, cb, f), 0.62) / strataAvg;
+            band *= 0.9 + 0.2 * fract(sin(floor(y / 0.7) * 91.7) * 4375.85);
+            tRock *= mix(vec3(1.0), band, steepK * vStrata);
+          }
+          // Hombro: lo claro del mármol (x3 por la ganancia, y la capa encima)
+          // se quemaba en manchas blancas; arriba de 1 se aplana suave (~1,7).
+          vec3 over = max(tRock - 1.0, 0.0);
+          tRock = min(tRock, vec3(1.0)) + over / (1.0 + over * 1.4);
+        }
         vec3 tSnow = texture2D(snowMap, vMapUv * 0.7).rgb * snowGain;
         diffuseColor.rgb *= mix(tRock, tSnow, vSnow);
         // Mojado: primero se oscurecen las manchas (la lectura grande de la
@@ -452,6 +588,46 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           diffuseColor.rgb = mix(diffuseColor.rgb, mud, water);
         }`,
       )
+      // Sombras de nubes: lo que tapa acá, comparado con lo que tapa donde
+      // está el jugador (ahí ya bajó el sol entero).
+      .replace(
+        '#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          'getDirectionalLightInfo( directionalLight, directLight );',
+          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudLight(vCaveW) / max(csHere, 0.05);',
+        ),
+      )
+      // Relieve de la pared: el mapa de normales de cada proyección, mezclado
+      // sobre la normal del terreno (whiteout), y pasado a la vista.
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+        if (steepK > 0.001) {
+          // La luz, con la normal suave (la de la cara deja facetas); la
+          // cara solo elige la proyección y un poco la inclinación.
+          vec3 wn = normalize(mix(vec3(vDown.x, vUp, vDown.y), vec3(sideN.x, sideUp, sideN.y), 0.25));
+          vec3 tx = texture2D(cliffNor, vCaveW.zy / cliffScale).xyz * 2.0 - 1.0;
+          vec3 tz = texture2D(cliffNor, vCaveW.xy / cliffScale).xyz * 2.0 - 1.0;
+          tx.xy *= cliffBump;
+          tz.xy *= cliffBump;
+          vec3 nx = vec3(tx.xy + wn.zy, abs(tx.z) * wn.x);
+          vec3 nz = vec3(tz.xy + wn.xy, abs(tz.z) * wn.z);
+          vec3 wN = normalize(nx.zyx * cbw.x + nz * cbw.y);
+          // El relieve no da vuelta la pared: una grieta de una pared en
+          // sombra no mira al cielo (se prendía al sol en motas claras).
+          wN.y = min(wN.y, wn.y + 0.22);
+          wN = normalize(wN);
+          vec3 vN = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
+          #if NUM_DIR_LIGHTS > 0
+          // Donde la pared le da la espalda al sol, el relieve no lo agarra
+          // (se prendían grietas sueltas en una pared a la sombra).
+          vec3 gN = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+          float gl = dot(gN, directionalLights[0].direction);
+          vN = normalize(mix(gN, vN, smoothstep(-0.05, 0.25, gl)));
+          #endif
+          normal = normalize(mix(normal, vN, steepK));
+        }`,
+      )
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, wetK);\nroughnessFactor = mix(roughnessFactor, 0.12, puddle);\nroughnessFactor = mix(roughnessFactor, 0.1, water);',
@@ -459,11 +635,13 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       .replace(
         '#include <emissivemap_fragment>',
         // Apenas un destello del cielo en las crestas de la trama que corre.
-        '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * 0.05 * smoothstep(1.1, 1.6, ripple);\n#endif',
+        // Y la luz que rebota adentro de la grieta: las paredes de arriba, al
+        // sol, iluminan el fondo (de color de la piedra, según el cielo).
+        '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * 0.05 * smoothstep(1.1, 1.6, ripple);\ntotalEmissiveRadiance += diffuseColor.rgb * fogColor * vGlow * 0.55;\n#endif',
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(puddle * 0.85, water * 0.5));',
+        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(max(puddle * 0.85, water * 0.5), steepK * 0.7));',
       );
   };
   return mat;

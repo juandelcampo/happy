@@ -8,7 +8,7 @@ import { FALLEN, Rockfall } from '../src/world/rockfall.ts';
 
 await useTerrain('mountain');
 const ph = createPhysics();
-const rf = new Rockfall();
+const rf = new Rockfall(1);
 const DT = 1 / 30;
 const far = { x: 1e4, z: 1e4 };
 
@@ -22,9 +22,14 @@ function runFor(seconds: number, player = far, rock = far, landing = -1) {
   return sounds;
 }
 
-test('hay desprendimientos en el desierto, al pie de una pared', () => {
-  assert.ok(rf.sites.length >= 5, `${rf.sites.length} lugares`);
+test('5 o 6 desprendimientos a lo largo del camino, al pie de una pared, separados', () => {
+  assert.ok(rf.sites.length >= 5 && rf.sites.length <= 6, `${rf.sites.length} lugares`);
   for (const s of rf.sites) assert.ok(s.src > s.foot && s.foot > 4, `pie ${s.foot}, fuente ${s.src}`);
+  for (let i = 1; i < rf.sites.length; i++) assert.ok(rf.sites[i].plan.s - rf.sites[i - 1].plan.s >= 110, 'separados');
+  assert.ok(rf.sites.some((s) => s.plan.trigger === 'approach'), 'alguno al acercarse');
+  // Cada subida, otros lugares.
+  const other = new Rockfall(2);
+  assert.notDeepEqual(other.sites.map((s) => Math.round(s.plan.s)), rf.sites.map((s) => Math.round(s.plan.s)));
 });
 
 test('avisa antes de caer, y lo que queda deja la mitad de afuera libre', () => {
@@ -44,11 +49,12 @@ test('avisa antes de caer, y lo que queda deja la mitad de afuera libre', () => 
       assert.ok(inward + r.r < site.foot + 0.5, `${r.role}: contra la pared`);
     }
   }
-  assert.ok(FALLEN.length >= 4, `quedaron ${FALLEN.length} en el camino`);
+  const stay = rf.sites.reduce((n, s) => n + s.plan.rocks.filter((r) => r === 'big' || r === 'move').length, 0);
+  assert.equal(FALLEN.length, stay, `quedaron ${FALLEN.length} en el camino (de ${stay})`);
 });
 
 test('no cae con el cuerpo o la piedra cerca, a lo largo de la cornisa', () => {
-  rf.reset(ph);
+  rf.reset(ph, 1);
   const site = rf.sites.find((s) => s.plan.trigger === 'approach')!;
   // El jugador justo ahí: no se dispara aunque esté "acercándose".
   const here = { x: site.x - site.tx * 2, z: site.z - site.tz * 2 };

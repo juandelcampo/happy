@@ -177,11 +177,12 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inLean = s.phase === 'contact' || s.phase === 'engaging' ? lean : 0;
   const inRise = s.phase === 'contact' || s.phase === 'engaging' ? rise : 0;
   const ct = smoothstep(0, 1, s.climbT);
-  const fwd = lunge + inLean;
+  // Contra lo que no se sube caminando, el cuerpo se agacha hacia la ladera.
+  const fwd = lunge + inLean + s.balk * 0.1;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop - s.balk * 0.12,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 

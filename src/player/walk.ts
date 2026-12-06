@@ -20,8 +20,8 @@ import { BLOCKERS } from '../world/inscriptions.ts';
 import { FALLEN } from '../world/rockfall.ts';
 import { PROP_BLOCKERS } from '../world/propPlaces.ts';
 import { advanceSteps } from './body.ts';
-import { holding as climbHolding, releaseClimb, updateClimb } from './climb.ts';
-import { type Intent, type PlayerState, type SimEvent, clamp } from './state.ts';
+import { autoScramble, holding as climbHolding, releaseClimb, updateClimb } from './climb.ts';
+import { type Intent, type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
 
 const DEG = Math.PI / 180;
 const G = 9.81;
@@ -61,7 +61,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   }
 
   const sv0 = Math.hypot(s.slide.x, s.slide.z);
-  const hanging = updateClimb(s, intent, [clickL, clickR], g.deg, sv0, dt, events, (nx, nz) => collide(s, ph, nx, nz));
+  const hanging = updateClimb(s, intent, orClicks([clickL, clickR], autoScramble(s, intent, g.deg)), g.deg, sv0, dt, events, (nx, nz) => collide(s, ph, nx, nz));
 
   // Resbalar: sin agarre en lo muy empinado, la gravedad gana al roce.
   const wet = weather().wet;
@@ -114,29 +114,58 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const len = Math.hypot(wx, wz);
   const wantsRun = intent.run && len > 1e-3 && intent.fwd >= 0 && !s.exhausted && s.fatigue < 0.95 && s.leash < 0.3 && !steep;
   s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
-  if (len < 1e-3 || climbHolding(s)) return;
+  if (len < 1e-3 || climbHolding(s)) {
+    s.balk *= Math.exp(-dt * 3);
+    return;
+  }
   wx /= len;
   wz /= len;
 
   let speed = (P.walkSpeed + (P.runSpeed - P.walkSpeed) * s.running) * (1 - 0.3 * s.fatigue) * (1 - 0.8 * s.leash);
   // Contra la ráfaga, cuesta avanzar.
   speed *= 1 - 0.45 * w.gust * Math.max(0, -(wx * w.windX + wz * w.windZ));
-  const probe = 0.4;
+  // La pendiente hacia donde va, promediada en un tramo (medida a medio
+  // metro saltaba de celda en celda: avanzaba y frenaba a los tirones).
   const h0 = heightAt(s.pos.x, s.pos.z);
-  const grade = (heightAt(s.pos.x + wx * probe, s.pos.z + wz * probe) - h0) / probe;
+  let grade = 0;
+  for (const d of [0.5, 1, 1.5]) grade += (heightAt(s.pos.x + wx * d, s.pos.z + wz * d) - h0) / d;
+  grade /= 3;
   const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
-  if (grade > maxGrade) {
-    // Demasiado empinado hacia donde va: no se traba, sigue la ladera de
-    // costado (se le saca lo que sube).
+  // Cerca del límite el paso se va solo hacia la línea más fácil, de a poco
+  // (no hay pared invisible): se le saca lo que sube, más cuanto más empinado.
+  const k = smoothstep(maxGrade * 0.8, maxGrade * 1.1, grade);
+  let balk = 0;
+  if (k > 0) {
     const up = -(wx * g.downX + wz * g.downZ); // cuánto apunta cuesta arriba
-    wx += g.downX * up;
-    wz += g.downZ * up;
+    if (up > 0) {
+      wx += g.downX * up * k;
+      wz += g.downZ * up * k;
+      // De frente a la subida: elige un costado y lo sostiene (zigzag), en
+      // vez de quedarse clavado.
+      const sideX = -g.downZ, sideZ = g.downX;
+      const along = wx * sideX + wz * sideZ;
+      if (Math.abs(along) > 0.15) s.walkSide = Math.sign(along);
+      const l = Math.hypot(wx, wz);
+      if (l < 0.5) {
+        wx += sideX * s.walkSide * (0.5 - l);
+        wz += sideZ * s.walkSide * (0.5 - l);
+      }
+      balk = k * smoothstep(0.5, 0.9, up);
+    }
     const l2 = Math.hypot(wx, wz);
-    if (l2 < 0.2) return;
     wx /= l2;
     wz /= l2;
-    speed *= 0.5 * l2;
-  } else if (grade > 0) speed *= 1 - clamp(grade / maxGrade, 0, 1) * 0.7;
+    speed *= 1 - 0.45 * k;
+  }
+  if (grade > 0) speed *= 1 - clamp(grade / maxGrade, 0, 1) * 0.55;
+  // Contra lo que no se sube caminando: el cuerpo se inclina, hace fuerza y
+  // se le va un pie (se entiende que es la ladera, no un tope).
+  if (balk > 0.6 && s.balk < 0.3) {
+    events.push({ type: 'footSlip', surface: s.surface });
+    s.pos.x += g.downX * 0.06;
+    s.pos.z += g.downZ * 0.06;
+  }
+  s.balk += (balk - s.balk) * (1 - Math.exp(-dt * (balk > s.balk ? 6 : 3)));
 
   let nx = s.pos.x + wx * speed * dt;
   let nz = s.pos.z + wz * speed * dt;
@@ -334,4 +363,8 @@ function pushOut(x: number, z: number, cx: number, cz: number, r: number): [numb
   const d = Math.hypot(dx, dz);
   if (d >= r || d < 1e-6) return [x, z];
   return [cx + (dx / d) * r, cz + (dz / d) * r];
+}
+
+function orClicks(a: [boolean, boolean], b: [boolean, boolean]): [boolean, boolean] {
+  return [a[0] || b[0], a[1] || b[1]];
 }

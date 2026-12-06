@@ -13,7 +13,7 @@
 //   Agotado no puede tirar, pero se sostiene.
 
 import { P } from '../config.ts';
-import { heightAt } from '../world/terrain.ts';
+import { groundSlope, heightAt } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { advanceSteps } from './body.ts';
 import { type ClimbHand, type Intent, type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
@@ -58,6 +58,53 @@ export function slopeFrame(n: V3, yaw: number): SlopeFrame {
     r: { x: dz, y: 0, z: -dx },
     deg: (Math.atan2(h, n.y) * 180) / Math.PI,
   };
+}
+
+/**
+ * El marco tiene la derecha de quien mira ladera arriba. Mirando de costado
+ * o hacia abajo esa derecha queda a la izquierda de la vista: -1 entonces,
+ * para que cada mano vaya igual de su lado (si no, los brazos se cruzan).
+ */
+export function viewSide(s: PlayerState, f: SlopeFrame): number {
+  return Math.cos(s.lookYaw) * f.r.x - Math.sin(s.lookYaw) * f.r.z < 0 ? -1 : 1;
+}
+
+/**
+ * Un escalón corto en el camino (caminando contra él, se traba): una mano
+ * se agarra sola y, con W, el cuerpo sube; si hace falta, la otra va más
+ * arriba. Arriba, en lo caminable, se sueltan solas. Clics de más para
+ * updateClimb.
+ */
+export function autoScramble(s: PlayerState, intent: Intent, deg: number): [boolean, boolean] {
+  if (intent.fwd <= 0 || s.tumble > 0 || s.lying > 0.3) {
+    s.scramble = false;
+    return [false, false];
+  }
+  if (!holding(s)) {
+    if (s.balk < 0.6 || deg <= P.walkMaxDeg - 3 || !shortStep(s)) {
+      s.scramble = false;
+      return [false, false];
+    }
+    s.scramble = true;
+    return s.walkSide > 0 ? [false, true] : [true, false];
+  }
+  if (!s.scramble) return [false, false];
+  // Ya llegó a la mano agarrada: la otra, más arriba.
+  const f = slopeFrame(s.climbN, s.lookYaw);
+  for (let i = 0; i < 2; i++) {
+    const h = s.climb[i], o = s.climb[1 - i];
+    if (h.planted && !o.planted && o.move >= 1 && relOf(s, f, h.at).along < P.climbEye + 0.1) return i === 0 ? [false, true] : [true, false];
+  }
+  return [false, false];
+}
+
+/** Adelante, a pocos metros, se vuelve a caminar. */
+function shortStep(s: PlayerState): boolean {
+  const fx = -Math.sin(s.lookYaw), fz = -Math.cos(s.lookYaw);
+  for (let d = 1.5; d <= 4.5; d += 1) {
+    if (groundSlope(s.pos.x + fx * d, s.pos.z + fz * d, 0.6).deg < P.walkMaxDeg - 4) return true;
+  }
+  return false;
 }
 
 /** Dónde están los ojos escalando (pegados a la ladera, inclinado contra ella). */
@@ -172,7 +219,7 @@ export function updateClimb(
       continue;
     }
     h.queued = false;
-    const side = i === 0 ? -1 : 1;
+    const side = (i === 0 ? -1 : 1) * viewSide(s, f);
     const eye = climbEye(s, { x: 0, y: 0, z: 0 });
     const hit = hitGround(eye, lookDir(s), 2.6);
     let along: number, lat: number;
@@ -190,8 +237,9 @@ export function updateClimb(
     const down = d.x * f.t.x + d.y * f.t.y + d.z * f.t.z; // < 0: mira ladera abajo
     if (down < 0.1) along = Math.min(along, P.climbEye + (down - 0.1) * 2);
     along = clamp(along, P.climbReachLow, P.climbReachHigh);
-    // Cada mano de su lado (cruzar un poco, sí).
-    lat = side < 0 ? clamp(lat, -0.45, 0.05) : clamp(lat, -0.05, 0.45);
+    // Cada mano de su lado y abierta, a los costados de la vista (al medio,
+    // el brazo entero queda delante de la cara).
+    lat = side < 0 ? clamp(lat, -0.5, -0.24) : clamp(lat, 0.24, 0.5);
     // Que el brazo llegue: desde el hombro (debajo y detrás de los ojos), a
     // lo más ARM_REACH. Si no, la mano se acerca al hombro sobre la ladera.
     {

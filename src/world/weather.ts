@@ -1,5 +1,6 @@
 // El clima, según la zona de la montaña (la altura) y una variación lenta en
-// el tiempo. Abajo despejado; en la ladera se nubla; en los escalones llueve,
+// el tiempo. Abajo despejado; en la ladera pasan nubes sueltas (sus sombras
+// corren por la montaña) y el viento levanta polvo; en los escalones llueve,
 // cada vez más hasta la capa de nubes; adentro, llovizna; arriba despejado,
 // frío y con viento, y nieva cerca de la cima.
 //
@@ -27,6 +28,10 @@ export interface WeatherState {
   gust: number;
   /** 0..1: sol que pega (abajo, en el desierto, con el cielo despejado). */
   heat: number;
+  /** 0..1: nubes sueltas que tapan el sol a ratos (la ladera; sombras que corren). */
+  shade: number;
+  /** 0..1: viento seco que levanta polvo (la ladera; viene en ráfagas). */
+  dust: number;
   wet: number; // 0..1: suelo mojado (acumulado)
   time: number; // s
   flash: number; // 0..1: luz del relámpago en este momento
@@ -34,7 +39,7 @@ export interface WeatherState {
   thunders: { at: number; distance: number }[];
 }
 
-const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, wet: 0, time: 0, flash: 0, thunders: [] };
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] };
 
 // Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
 let nextStrike = 40;
@@ -58,7 +63,7 @@ export function weather(): WeatherState {
 
 /** Vuelve al clima de la base (al reiniciar). */
 export function resetWeather(): void {
-  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, wet: 0, time: 0, flash: 0, thunders: [] });
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, wet: 0, time: 0, flash: 0, thunders: [] });
   nextStrike = 40;
   strikeAt = -1;
 }
@@ -71,15 +76,19 @@ export function updateWeather(h: number, dt: number): void {
   W.time += dt;
   const t = W.time;
   const c = terrain().clouds;
-  let cloud = 0, rain = 0, snow = 0, wind = 0.15, heat = 0;
+  let cloud = 0, rain = 0, snow = 0, wind = 0.15, heat = 0, shade = 0, dust = 0;
   if (c) {
     const cb = c.bottom, ct = c.top;
     // Variación lenta: la lluvia no es igual cada vez (0,6..1).
     const vary = 0.8 + 0.2 * Math.sin(t / 53) * Math.sin(t / 31 + 1.3);
-    cloud = smoothstep(cb * 0.2, cb * 0.55, h) * (1 - smoothstep(ct - 5, ct + 15, h));
+    // Cubierto recién al llegar a los escalones; antes, en la ladera, nubes sueltas.
+    cloud = smoothstep(cb * 0.45, cb * 0.62, h) * (1 - smoothstep(ct - 5, ct + 15, h));
+    shade = smoothstep(cb * 0.17, cb * 0.26, h) * (1 - smoothstep(cb * 0.5, cb * 0.62, h));
+    // El polvo, en el medio de la ladera; más viento ahí (se oye), sin que empuje.
+    dust = smoothstep(cb * 0.2, cb * 0.28, h) * (1 - smoothstep(cb * 0.48, cb * 0.58, h));
     rain = smoothstep(cb * 0.55, cb * 0.85, h) * (1 - 0.6 * smoothstep(cb + 5, cb + 25, h)) * (1 - smoothstep(ct - 25, ct, h)) * vary;
     snow = smoothstep(ct + 30, ct + 75, h) * (0.7 + 0.3 * Math.sin(t / 41));
-    wind = 0.15 + 0.3 * smoothstep(0, cb, h) + 0.5 * smoothstep(ct - 10, ct + 40, h);
+    wind = 0.15 + 0.3 * smoothstep(0, cb, h) + 0.2 * dust + 0.5 * smoothstep(ct - 10, ct + 40, h);
     // El desierto de la base (hasta ~1/5 de la altura de las nubes).
     heat = 1 - smoothstep(cb * 0.14, cb * 0.26, h);
   }
@@ -95,6 +104,9 @@ export function updateWeather(h: number, dt: number): void {
   W.snow += (snow - W.snow) * k;
   W.wind += (wind - W.wind) * k;
   W.heat += (heat * (1 - W.cloud) - W.heat) * k;
+  W.shade += (shade - W.shade) * k;
+  // Mojado, el polvo no se levanta.
+  W.dust += (dust * (1 - W.wet) * (1 - W.rain) - W.dust) * k;
   // De dónde viene: gira despacio. Las ráfagas: la suma de dos ondas lentas
   // (de 2 a 1 cada 15-50 s); empujan solo los picos, y solo con viento fuerte.
   const ang = t * 0.02;

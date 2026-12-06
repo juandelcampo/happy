@@ -1,9 +1,11 @@
 // Lo que se ve del clima (world/weather.ts): la lluvia y la nieve
 // (world/precip.ts), el cielo que se apaga con las nubes, la niebla que se
 // cierra con la lluvia, los relámpagos, y el suelo y la piedra más oscuros y
-// brillosos cuando están mojados.
+// brillosos cuando están mojados. En la ladera, las sombras de las nubes que
+// pasan (cloudShadow.ts) y el polvo que levanta el viento.
 
 import * as THREE from 'three';
+import { CloudLayer, cloudLight, cloudShadowUniforms } from './cloudShadow.ts';
 import { Precipitation } from './precip.ts';
 import type { World3D } from './scene.ts';
 import type { WeatherState } from './weather.ts';
@@ -17,12 +19,17 @@ interface Wettable {
 
 export class WeatherFx {
   private precip = new Precipitation();
+  private clouds = new CloudLayer();
   private wind = new THREE.Vector2();
   private wettable = new Map<THREE.MeshStandardMaterial, Wettable>();
   private scanT = 0;
   private hemi: THREE.HemisphereLight | null = null;
   private grey = new THREE.Color(0x8b9196);
   private flashColor = new THREE.Color(0xdfe6ff);
+  private sandColor = new THREE.Color(0xc4a07a);
+  private sunDir = new THREE.Vector3();
+  /** 0..1: el polvo que hay ahora donde está la cámara (para el aire que tiembla, etc.). */
+  dustNow = 0;
   private armPts = Array.from({ length: 6 }, () => new THREE.Vector3());
   /** Dónde están los brazos (para que la lluvia los salpique); false si no se ven. */
   armPoints: ((out: THREE.Vector3[]) => boolean) | null = null;
@@ -32,7 +39,8 @@ export class WeatherFx {
   /** `dry`: objetos que no se mojan (los brazos, el cuerpo de la sombra). */
   constructor(private scene: THREE.Scene, private dry: THREE.Object3D[]) {
     scene.add(this.precip.group);
-    this.dry.push(this.precip.group);
+    scene.add(this.clouds.mesh);
+    this.dry.push(this.precip.group, this.clouds.mesh);
   }
 
   /** Por cuadro, después de world.update (retoca las luces y la niebla que pone el cielo). */
@@ -42,6 +50,10 @@ export class WeatherFx {
     const k = w.wind * 6 * (0.8 + 0.5 * w.gust);
     this.wind.set(w.windX * k, w.windZ * k);
     const arms = this.armPoints?.(this.armPts) ? this.armPts : null;
+    // El polvo llega con las ráfagas (la forma del viento, aunque no empuje).
+    const blow = THREE.MathUtils.smoothstep(w.gustShape, 0.45, 0.9);
+    this.dustNow = w.dust * (0.25 + 0.75 * blow);
+    this.precip.setDust(w.dust, blow);
     this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock, arms);
     this.wetArms?.(w.wet);
 
@@ -49,6 +61,14 @@ export class WeatherFx {
     // gris. Con lluvia, la niebla se cierra.
     if (!this.hemi) this.scene.traverse((o) => { if ((o as THREE.HemisphereLight).isHemisphereLight) this.hemi = o as THREE.HemisphereLight; });
     sun.intensity *= 1 - 0.7 * w.cloud;
+    // Nubes sueltas: sus sombras corren con el viento (unos 7 m/s, allá arriba).
+    const cs = cloudShadowUniforms;
+    cs.csAmount.value = w.shade;
+    cs.csDrift.value.x += w.windX * 7 * dt;
+    cs.csDrift.value.y += w.windZ * 7 * dt;
+    cs.csSun.value.copy(this.sunDir.subVectors(sun.position, sun.target.position).normalize());
+    cs.csHere.value = cloudLight(cam.position.x, cam.position.y, cam.position.z);
+    sun.intensity *= cs.csHere.value;
     sun.shadow.intensity *= 1 - 0.85 * w.cloud;
     if (this.hemi) {
       this.hemi.intensity *= 1 - 0.2 * w.cloud;
@@ -58,6 +78,14 @@ export class WeatherFx {
     if (fog) {
       fog.color.lerp(this.grey, 0.5 * w.cloud);
       fog.far *= 1 - 0.55 * w.rain;
+      // Polvo: el aire se pone del color de la arena y se ve menos lejos.
+      if (this.dustNow > 0.001) {
+        const lum = fog.color.r * 0.3 + fog.color.g * 0.59 + fog.color.b * 0.11;
+        this.sandColor.setHex(0xc4a07a).multiplyScalar(lum / 0.62);
+        fog.color.lerp(this.sandColor, 0.3 * this.dustNow);
+        fog.far *= 1 - 0.22 * this.dustNow;
+        fog.near *= 1 - 0.35 * this.dustNow;
+      }
       fog.near *= 1 - 0.6 * w.rain;
       if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.grey, 0.4 * w.cloud);
       // Relámpago: el cielo y la niebla se encienden de golpe.
@@ -65,6 +93,7 @@ export class WeatherFx {
         fog.color.lerp(this.flashColor, Math.min(1, w.flash * 0.75));
         if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.flashColor, Math.min(1, w.flash * 0.75));
       }
+      this.clouds.update(cam.position, fog.color);
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
       world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, Math.min(1, w.flash)));

@@ -5,11 +5,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Physics } from '../physics.ts';
 import type { PropKey } from './propCredits.gen.ts';
 import { type Resolved, computeBlockers, groundUnder, resolvePlaces } from './propPlaces.ts';
+import { POOL, poolSite, poolWobble } from './pool.ts';
 import { heightAt } from './terrain.ts';
+import { slabModel } from './scene.ts';
 
 /** m: más lejos que esto no se dibujan (la niebla ya los tapó). */
 const FAR = 220;
@@ -82,8 +85,9 @@ function prepare(key: PropKey, scene: THREE.Group): THREE.Group {
       box.union(sk.boundingBox!.clone().applyMatrix4(m.matrixWorld));
       return;
     }
-    m.geometry.computeBoundingBox();
-    box.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+    // Con los vértices de verdad: la caja de la geometría, girada, es más
+    // grande que el modelo (y lo dejaba flotando o más chico).
+    box.union(new THREE.Box3().setFromObject(m, true));
   });
   const c = box.getCenter(new THREE.Vector3());
   const holder = new THREE.Group();
@@ -141,31 +145,279 @@ function dirty(mat: THREE.MeshStandardMaterial, amount: number, h: number, base:
   };
 }
 
-/** El agua: oscura, lisa, y con el color del cielo encima (no hay reflejos de verdad: Props.update). */
-const WATER = new THREE.MeshStandardMaterial({ color: 0x0b1416, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.94, side: THREE.DoubleSide });
+/**
+ * El agua del laguito: refleja de verdad lo que tiene alrededor (la pared,
+ * el árbol, el cielo), movido por ondas chicas; de costado refleja casi
+ * todo, mirando de arriba se ve lo hondo, y en la orilla se aclara hasta
+ * desaparecer. El reflejo es chico (256²) y solo se calcula de cerca.
+ */
+const WATER_SHADER = {
+  name: 'LakeWater',
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+    uTime: { value: 0 },
+    uDeep: { value: new THREE.Color(0x0b1512) },
+    uShallow: { value: new THREE.Color(0, 0, 0) },
+    uPool: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    uniform float uPool;
+    varying vec4 vUv;
+    varying vec2 vLake;
+    varying vec3 vW;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    void main() {
+      vUv = textureMatrix * vec4(position, 1.0);
+      // La poza trae su distancia al borde en el uv; el laguito, en la forma.
+      vLake = uPool > 0.5 ? (uv - 0.5) * 2.0 : position.xy / vec2(0.5, 0.33);
+      vW = (modelMatrix * vec4(position, 1.0)).xyz;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform vec3 uDeep;
+    uniform vec3 uShallow;
+    uniform float uPool;
+    varying vec4 vUv;
+    varying vec2 vLake;
+    varying vec3 vW;
+    #include <logdepthbuf_pars_fragment>
+    void main() {
+      #include <logdepthbuf_fragment>
+      // Ondas: unas olas chiquitas que no se repiten.
+      vec2 wp = vW.xz * 3.0;
+      float t = uTime;
+      vec2 gr = vec2(cos(wp.x * 1.3 + t * 1.1) + 0.6 * cos(wp.x * 2.7 - wp.y * 1.1 + t * 1.7),
+                     cos(wp.y * 1.7 - t * 0.9) + 0.6 * cos(wp.y * 2.3 + wp.x * 0.9 - t * 1.4));
+      vec4 uv = vUv;
+      uv.xy += gr * 0.012 * uv.w;
+      vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+      vec3 n = normalize(vec3(-gr.x * 0.05, 1.0, -gr.y * 0.05));
+      vec3 v = normalize(cameraPosition - vW);
+      float fres = mix(0.35, 1.0, pow(1.0 - max(dot(n, v), 0.0), 3.0));
+      vec3 col = mix(uDeep, refl * 0.92, fres);
+      // La orilla: baja, se ve el fondo, y el agua se termina sin borde duro.
+      float lr = length(vLake);
+      float alpha = mix(1.0 - smoothstep(0.78, 1.0, lr), 1.0 - smoothstep(0.95, 1.0, lr), uPool);
+      // La poza: transparente; se ve el fondo, más en lo bajo y mirando de arriba.
+      // Lo hondo (el medio) tiñe más; de costado, refleja.
+      float thick = mix(0.22, 0.72, 1.0 - lr * lr);
+      float poolA = clamp(thick + (fres - 0.35) * 0.9, 0.0, 0.95);
+      col = mix(col, col * 0.75 + uDeep * 0.6, smoothstep(0.6, 0.95, lr) * (1.0 - uPool));
+      // La poza: turquesa lechoso; en la orilla, poco fondo: se ve la arena.
+      col = mix(col, uShallow, smoothstep(0.6, 0.97, lr) * 0.25 * uPool);
+      gl_FragColor = vec4(col, alpha * mix(0.96, poolA, uPool));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+/** Los laguitos que hay (para las ondas y el color de lo hondo por cuadro). */
+const LAKES: Reflector[] = [];
+
+/**
+ * La sombra de contacto: la oscuridad suave justo donde algo toca el piso
+ * (la que el sol no da, porque la tapa el mismo objeto). Sin ella, lo que
+ * apoya parece suspendido.
+ */
+const CONTACT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false });
+CONTACT.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vC;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = position.xz * 2.0;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vC;')
+    .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\nfloat cr = length(vC);\ndiffuseColor.a *= (1.0 - smoothstep(0.25, 1.0, cr)) * (1.0 - smoothstep(0.25, 1.0, cr));');
+};
+const CONTACT_GEO = new THREE.CircleGeometry(0.5, 28).rotateX(-Math.PI / 2);
+
+/** La arena mojada de la orilla: se oscurece hacia el agua. */
+const WET = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false });
+WET.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vLake;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLake = position.xz / vec2(0.5, 0.33);');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vLake;')
+    .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= 1.0 - smoothstep(0.9, 1.35, length(vLake));');
+};
 
 function lake(): THREE.Group {
-  const outline = (grow: number) => {
+  const outline = (grow: number, flat = true) => {
     const s = new THREE.Shape();
-    const n = 28;
+    const n = 48;
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2;
-      const r = (1 + 0.09 * Math.sin(a * 3 + 0.7) + 0.05 * Math.sin(a * 5 + 2.1)) * 0.5 + grow;
+      // Una orilla despareja: bahías y una punta, no un óvalo.
+      const r = (1 + 0.11 * Math.sin(a * 3 + 0.7) + 0.06 * Math.sin(a * 5 + 2.1) + 0.03 * Math.sin(a * 9 + 1.3)) * (0.5 + grow);
       const x = Math.cos(a) * r, z = Math.sin(a) * r * 0.66;
       if (i === 0) s.moveTo(x, z);
       else s.lineTo(x, z);
     }
-    return new THREE.ShapeGeometry(s, 4).rotateX(Math.PI / 2);
+    // Acostada mirando arriba (la forma (x, y) queda en (x, −z)).
+    const geo = new THREE.ShapeGeometry(s, 6);
+    return flat ? geo.rotateX(-Math.PI / 2) : geo;
   };
   const g = new THREE.Group();
-  const wet = new THREE.Mesh(outline(0.09), new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
-  wet.position.y = 0.01;
-  wet.receiveShadow = true;
-  const water = new THREE.Mesh(outline(0), WATER);
-  water.position.y = 0.02;
-  water.receiveShadow = true;
+  const wet = new THREE.Mesh(outline(0.2), WET);
+  wet.position.y = 0.012;
+  wet.renderOrder = 1;
+  // El espejo va en su plano (x, y) mirando +Z: acostado, mira arriba.
+  const water = new Reflector(outline(0, false), { textureWidth: 256, textureHeight: 256, clipBias: 0.003, shader: WATER_SHADER });
+  const wm = water.material as THREE.ShaderMaterial;
+  wm.transparent = true;
+  wm.depthWrite = false;
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 0.025;
+  water.renderOrder = 2;
+  water.userData.deep = [0.035, 0.06, 0.05];
+  LAKES.push(water);
   g.add(wet, water);
+  // Piedras en la orilla (roca partida, la de las lajas), algunas medio en el agua.
+  void slabModel().then(({ geometry, material }) => {
+    // Agrupadas en unos lugares de la orilla, con huecos (no un anillo).
+    const spots: [number, number][] = [[0.35, 4], [2.3, 3], [4.4, 2]];
+    const n = spots.reduce((k, [, c]) => k + c, 0);
+    const stones = new THREE.InstancedMesh(geometry, material, n);
+    let i = 0;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const [at, count] of spots)
+    for (let j = 0; j < count; j++, i++) {
+      const h = (k: number) => {
+        const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+        return x - Math.floor(x);
+      };
+      const a = at + (j - (count - 1) / 2) * 0.22 + (h(1) - 0.5) * 0.12;
+      const rr = (1 + 0.11 * Math.sin(a * 3 + 0.7) + 0.06 * Math.sin(a * 5 + 2.1)) * (0.5 + (h(2) - 0.3) * 0.08);
+      const big = h(3) < 0.25 ? 0.07 : 0.03;
+      const sx = big + h(4) * 0.03;
+      sc.set(sx, sx * (0.45 + 0.2 * h(5)), sx * (0.7 + 0.3 * h(6)));
+      v.set(Math.cos(a) * rr, sc.y * 0.6, -Math.sin(a) * rr * 0.66);
+      q.setFromEuler(e.set(0, h(7) * Math.PI * 2, 0));
+      stones.setMatrixAt(i, m.compose(v, q, sc));
+    }
+    stones.castShadow = stones.receiveShadow = true;
+    g.add(stones);
+  });
   g.userData.size = new THREE.Vector3(1, 0.02, 0.66);
+  return g;
+}
+
+/**
+ * La poza del oasis (pool.ts): el agua, turquesa lechoso y más clara donde
+ * hay poco fondo, con su borde liso y despareja como la orilla; piedras de
+ * caliza clara en la orilla y en lo bajo, y dos rocas grandes medio adentro
+ * contra la pared.
+ */
+function poolWater(): THREE.Object3D {
+  const g = new THREE.Group();
+  const P = poolSite();
+  if (!P) return g;
+  // En el marco de la poza: x a lo largo de la pared, z hacia afuera (como poolLocal).
+  const at = (u: number, v: number) => [P.x + P.nx * u - P.nz * v, P.z + P.nz * u + P.nx * v] as const;
+  const edgeAt = (t: number) => {
+    const u = Math.cos(t) * POOL.along, v = Math.sin(t) * POOL.across;
+    const w = poolWobble(Math.atan2(v, u));
+    return [u * w, v * w] as const;
+  };
+
+  // El agua: anillos desde el centro hasta el borde; el uv lleva la distancia al borde.
+  const RINGS = [0, 0.35, 0.6, 0.78, 0.9, 0.96, 1];
+  const SEG = 96;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (const r of RINGS)
+    for (let k = 0; k < SEG; k++) {
+      const t = (k / SEG) * Math.PI * 2;
+      const [u, v] = edgeAt(t);
+      // Plano (x, y) mirando +Z; acostado, y → −z: v va en −y.
+      pos.push(u * r, -v * r, 0);
+      uv.push(0.5 + Math.cos(t) * r * 0.5, 0.5 + Math.sin(t) * r * 0.5);
+    }
+  for (let ri = 0; ri < RINGS.length - 1; ri++)
+    for (let k = 0; k < SEG; k++) {
+      const a = ri * SEG + k, b = ri * SEG + ((k + 1) % SEG), c = a + SEG, d = b + SEG;
+      // Mirando +Z (la forma va con v invertido: los anillos giran al revés).
+      idx.push(a, b, c, b, d, c);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const water = new Reflector(geo, { textureWidth: 256, textureHeight: 256, clipBias: 0.003, shader: WATER_SHADER });
+  const wm = water.material as THREE.ShaderMaterial;
+  wm.transparent = true;
+  wm.depthWrite = false;
+  wm.uniforms.uPool.value = 1;
+  wm.side = THREE.DoubleSide;
+  water.userData.deep = [0.08, 0.3, 0.27];
+  water.rotation.x = -Math.PI / 2;
+  water.renderOrder = 2;
+  LAKES.push(water);
+  const wg = new THREE.Group();
+  wg.add(water);
+  wg.rotation.y = Math.atan2(-P.nz, P.nx);
+  wg.position.set(P.x, P.y + POOL.water, P.z);
+  g.add(wg);
+
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  // Del lado de la pared la orilla se mete en la roca: desde `r0` (en bordes)
+  // hacia el agua, el primer lugar que está a la altura del piso; null si no hay.
+  const settle = (t: number, r0: number, rMin: number, du = 0, dv = 0) => {
+    const [eu, ev] = edgeAt(t);
+    for (let r = r0; r >= rMin; r -= 0.02) {
+      const u = eu * r + du, v = ev * r + dv;
+      const [x, z] = at(u, v);
+      if (heightAt(x, z) < P.y + 0.12) return { u, v, x, z };
+    }
+    return null;
+  };
+
+  // Piedras: caliza clara, redondeada por el agua; en la orilla y en lo bajo, de a grupos.
+  void slabModel().then(({ geometry, material }) => {
+    const pale = (material as THREE.MeshStandardMaterial).clone();
+    pale.color.setRGB(1.35, 1.28, 1.12);
+    type S = { x: number; z: number; sx: number; sy: number; sz: number; yaw: number; sink: number };
+    const list: S[] = [];
+    for (let grp = 0; grp < 9; grp++) {
+      const t = rnd() * Math.PI * 2;
+      const n = 3 + Math.floor(rnd() * 5);
+      for (let j = 0; j < n; j++) {
+        const spot = settle(t + (rnd() - 0.5) * 0.15, 0.9 + rnd() * 0.3, 0.8, (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6);
+        if (!spot) continue;
+        const { x, z } = spot;
+        const big = rnd() < 0.2;
+        const s0 = (big ? 0.22 : 0.08) + rnd() * (big ? 0.18 : 0.1);
+        list.push({ x, z, sx: s0, sy: s0 * (0.4 + rnd() * 0.25), sz: s0 * (0.7 + rnd() * 0.3), yaw: rnd() * 6.28, sink: s0 * 0.25 });
+      }
+    }
+    // Dos rocas grandes, medio en el agua, contra la pared, a los costados del medio.
+    const wu = P.wx * P.nx + P.wz * P.nz, wv = -P.wx * P.nz + P.wz * P.nx;
+    const tWall = Math.atan2(wv / POOL.across, wu / POOL.along);
+    for (const dt of [-0.65, 0.85]) {
+      const spot = settle(tWall + dt, 1.0, 0.75);
+      if (!spot) continue;
+      const { x, z } = spot;
+      const s0 = 0.7 + rnd() * 0.3;
+      list.push({ x, z, sx: s0, sy: s0 * 0.6, sz: s0 * 0.8, yaw: rnd() * 6.28, sink: s0 * 0.3 });
+    }
+    const stones = new THREE.InstancedMesh(geometry, pale, list.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    list.forEach((st, i) => {
+      // Apoyadas en el piso (o en el fondo), un poco hundidas.
+      p.set(st.x, heightAt(st.x, st.z) + st.sy * 0.75 - st.sink, st.z);
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.25, st.yaw, (rnd() - 0.5) * 0.25));
+      stones.setMatrixAt(i, m.compose(p, q, sc.set(st.sx, st.sy, st.sz)));
+    });
+    stones.castShadow = stones.receiveShadow = true;
+    g.add(stones);
+  });
+
   return g;
 }
 
@@ -188,7 +440,7 @@ export class Props {
       this.items.push(item);
       const key = r.place.key;
       if (key === 'lake') {
-        item.obj = this.place(r, lake());
+        item.obj = r.place.pool ? poolWater() : this.place(r, lake());
         this.group.add(item.obj);
         continue;
       }
@@ -256,12 +508,25 @@ export class Props {
     const tilt = new THREE.Group();
     tilt.rotation.set(p.tilt?.[0] ?? 0, 0, p.tilt?.[1] ?? 0);
     tilt.add(inner);
+    // Volcado, que apoye lo más bajo (si no, gira sobre la base y queda medio enterrado).
+    if (p.tilt) {
+      tilt.updateMatrixWorld(true);
+      tilt.position.y = -new THREE.Box3().setFromObject(tilt, true).min.y;
+    }
     obj.add(tilt);
-    const radius = Math.max(size.x, size.z) * k * 0.4;
+    const radius = p.foot ?? Math.max(size.x, size.z) * k * 0.4;
     // Sobre piso aplanado: la altura media (lo que queda es el relieve fino); si no, lo más bajo de la huella.
     const on = this.perched.get(p.key);
     const ground = on ? on.y : p.pad ? (groundUnder(r.x, r.z, radius) + heightAt(r.x, r.z)) / 2 : groundUnder(r.x, r.z, radius);
     obj.position.set(r.x, ground - (p.sink ?? 0), r.z);
+    // La sombra de contacto, en el piso (no en lo hundido) y un poco más ancha que la huella.
+    if (p.key !== 'lake' && !on) {
+      const shade = new THREE.Mesh(CONTACT_GEO, CONTACT);
+      shade.scale.set(size.x * k * 1.25, 1, size.z * k * 1.25);
+      shade.position.y = (p.sink ?? 0) + 0.02;
+      shade.renderOrder = 1;
+      obj.add(shade);
+    }
     dirtBase.value = obj.position.y;
     // El modelo mira hacia +Z: girarlo para que mire hacia `yaw` (0 = −Z).
     obj.rotation.y = r.yaw + Math.PI;
@@ -308,7 +573,21 @@ export class Props {
 
   /** Por cuadro: lejos, no se dibujan. `sky`: el color de la niebla, que el agua refleja. */
   update(cam: THREE.Vector3, sky?: THREE.Color): void {
-    if (sky) WATER.emissive.copy(sky).multiplyScalar(0.55);
+    // El agua: lo hondo, oscuro y del color del cielo (de noche, negro); las ondas.
+    const t = performance.now() / 1000;
+    for (const w of LAKES) {
+      // Lejos no se ve el reflejo: no se calcula (es dibujar todo otra vez).
+      const e = w.matrixWorld.elements;
+      w.visible = Math.hypot(e[12] - cam.x, e[14] - cam.z) < 60;
+      const u = (w.material as THREE.ShaderMaterial).uniforms;
+      u.uTime.value = t;
+      if (sky) {
+        const lum = Math.min(1, Math.max(0.08, (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b) * 1.6));
+        const dc = w.userData.deep as number[];
+        (u.uDeep.value as THREE.Color).setRGB(dc[0] * lum, dc[1] * lum, dc[2] * lum);
+        if (u.uPool.value) (u.uShallow.value as THREE.Color).setRGB(0.26 * lum, 0.3 * lum, 0.24 * lum);
+      }
+    }
     for (const it of this.items) {
       if (!it.obj) continue;
       const d = Math.hypot(it.r.x - cam.x, it.r.z - cam.z);

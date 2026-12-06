@@ -31,6 +31,8 @@ uniform float black;
 uniform float useMask;
 uniform float faint;
 uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
+uniform float heat;   // 0..1: el aire tiembla sobre la piedra caliente (lejos)
+uniform vec2 nearFar; // de la cámara, para pasar la profundidad a metros
 uniform float spots;  // 0..1: puntitos negros (antes de desmayarse)
 uniform float time;
 uniform float aspect;
@@ -48,6 +50,19 @@ uniform vec2 cDrift;
 uniform vec3 cTint;
 uniform vec3 cHaze;
 uniform float pixAng; // radianes por píxel (para elegir el nivel de la textura)
+// Grabado (como las láminas de Doré): tinta en líneas sobre papel.
+uniform float engrave; // 0..1
+uniform float ePitch;  // px entre líneas
+uniform float eDark;   // curva de tono: más alto, más oscuro y dramático
+uniform float eLines;  // 0..1: cuánto se ven las líneas sobre la imagen
+uniform vec2 eD0;      // rumbo (x, z) de los planos que cortan las líneas
+uniform vec2 eD1;      // ... el rumbo vecino, al girar
+uniform float eMix;    // 0..1: cuánto del rumbo vecino
+uniform vec2 eTexel;   // 1 / tamaño del render
+// Luz de Doré, a color (ver doreTone).
+uniform float dore;     // 0..1
+uniform vec4 doreK;     // contraste abajo, contraste arriba, sombra fría, medios sin color
+uniform float expo;     // exposición del tone mapping (para saber qué es "medio")
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -99,6 +114,136 @@ vec3 drops(vec2 uv, float cells, float seed, float density) {
   float glint = smoothstep(0.2, 0.9, d.y / r * -1.0) * k * (1.0 - edge);
   float fade = 1.0 - smoothstep(0.75, 1.0, life);
   return vec3(-d * k * (1.8 / cells) * fade, (k * 0.06 + glint * 0.22 - edge * 0.22) * fade);
+}
+
+// Profundidad en metros; el cielo, bien lejos.
+float linZ(vec2 p) {
+  float z = texture2D(tSceneDepth, p).x;
+  if (z >= 0.999999) return nearFar.y * 3.0;
+  float zn = z * 2.0 - 1.0;
+  return 2.0 * nearFar.x * nearFar.y / (nearFar.y + nearFar.x - zn * (nearFar.y - nearFar.x));
+}
+
+// Ruido de valor 3D. Las celdas se envuelven cada 289: con coordenadas de
+// miles, el hash (un seno) pierde precisión y se ven patrones.
+float h3(vec3 c) {
+  c = mod(c, 289.0);
+  return hash(c.xy + c.z * vec2(17.13, 31.71));
+}
+float vnoise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 e = vec2(1.0, 0.0);
+  float a = mix(mix(h3(i), h3(i + e.xyy), f.x), mix(h3(i + e.yxy), h3(i + e.xxy), f.x), f.y);
+  float b = mix(mix(h3(i + e.yyx), h3(i + e.xyx), f.x), mix(h3(i + e.yxx), h3(i + e.xxx), f.x), f.y);
+  return mix(a, b, f.z);
+}
+
+// Las líneas de un paso fijo del mundo: x es la coordenada que las corta
+// (ya dividida por el paso), q el lugar en el mundo (también dividido), aa
+// cuánto cambia x por píxel. Como el buril: la línea engorda y adelgaza, y
+// en las luces se corta en trazos largos y puntos.
+float engLines(float x, vec3 q, float th, float aa, float brk) {
+  float swell = vnoise3(q * 0.35);
+  float br = vnoise3(q * 0.9 + 7.3);
+  float light = (1.0 - smoothstep(0.08, 0.4, th)) * brk;
+  float w = th * (0.75 + 0.5 * swell) * mix(1.0, br * 1.9 - 0.3, light);
+  float v = abs(fract(x) * 2.0 - 1.0); // 1 en el centro de la línea
+  aa = clamp(aa * 2.0, 0.02, 0.6);
+  return smoothstep(1.0 - w - aa, 1.0 - w + aa, v) * smoothstep(0.02, 0.07, w);
+}
+
+// Una familia de líneas pegadas al mundo (las superficies donde F es entero,
+// cortadas con lo que se ve). El paso se elige para que en pantalla queden a
+// ePitch px: de a dobles, y al cambiar de paso las líneas intermedias
+// aparecen o se van de a poco (las del paso doble son la mitad de éstas).
+float engFamily(float F, float fw, vec3 P, float th, float brk, float pitch) {
+  float level = log2(max(fw * pitch, 1e-5));
+  float s0 = exp2(floor(level));
+  float t = smoothstep(0.15, 0.85, fract(level));
+  float a = engLines(F / s0, P / s0, th, fw / s0, brk);
+  float b = engLines(F / (2.0 * s0), P / (2.0 * s0), th, fw / (2.0 * s0), brk);
+  return mix(a, b, t);
+}
+
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// El grabado: la imagen en blanco y negro dramático sobre papel, y encima
+// líneas finas, más presentes en los medios tonos. Las líneas se pegan al
+// mundo: son cortes con planos verticales que miran a la cámara (8 rumbos
+// fijos del mundo; al girar se pasa de uno al otro). Así se ven casi
+// horizontales, se doblan con el relieve y no quiebran en cada triángulo.
+vec3 engraveFx(vec3 col, vec2 uv) {
+  // Claroscuro: lo que es más claro que su alrededor se aclara, lo más
+  // oscuro se hunde.
+  float L = lum(col);
+  vec2 r = eTexel * 7.0;
+  float lc = lum(texture2D(tColor, uv).rgb);
+  float la = 0.25 * (lum(texture2D(tColor, uv + vec2(r.x, 0.0)).rgb) + lum(texture2D(tColor, uv - vec2(r.x, 0.0)).rgb)
+                   + lum(texture2D(tColor, uv + vec2(0.0, r.y)).rgb) + lum(texture2D(tColor, uv - vec2(0.0, r.y)).rgb));
+  L = clamp(L + 0.1 * log2((lc + 0.01) / (la + 0.01)), 0.0, 1.0);
+  L = pow(L, eDark);
+  // Más contraste: sombras hondas, luces abiertas.
+  float Ld = smoothstep(0.02, 0.9, L);
+  Ld = mix(Ld, Ld * Ld * (3.0 - 2.0 * Ld), 0.5);
+
+  float depth = texture2D(tSceneDepth, uv).x;
+  vec4 vp = invProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vp.xyz /= vp.w;
+  vec3 P = (camWorld * vec4(vp.xyz, 1.0)).xyz;
+  vec3 dir = normalize((camWorld * vec4(vp.xyz, 0.0)).xyz);
+  float isSky = step(0.999999, depth);
+  float zc = linZ(uv);
+  P = mix(P, dir * 300.0, isSky);
+  // El cielo: rectas, por la altura de la mirada sobre el horizonte. Un poco
+  // de altura en el terreno, para que las paredes de frente tengan líneas.
+  float Fs = asin(clamp(dir.y, -1.0, 1.0)) * 300.0;
+  float F0 = mix(dot(P.xz, eD0) + 0.25 * P.y, Fs, isSky);
+  float F1 = mix(dot(P.xz, eD1) + 0.25 * P.y, Fs, isSky);
+  float fw0 = fwidth(F0), fw1 = fwidth(F1);
+  // Cerca, líneas finas y juntas; lejos, más abiertas.
+  float pitch = ePitch * mix(0.85, 1.4, smoothstep(4.0, 250.0, zc) * (1.0 - isSky));
+  float th = clamp((1.0 - Ld) * 0.95, 0.0, 0.9);
+  float ink = engFamily(F0, fw0, P, th, 1.0 - isSky, pitch);
+  if (eMix > 0.001) ink = mix(ink, engFamily(F1, fw1, P, th, 1.0 - isSky, pitch), eMix);
+
+  // Contornos, apenas: saltos grandes de profundidad, cerca.
+  vec2 e = eTexel * 1.5;
+  float jump = max(max(abs(linZ(uv + vec2(e.x, 0.0)) - zc), abs(linZ(uv - vec2(e.x, 0.0)) - zc)),
+                   max(abs(linZ(uv + vec2(0.0, e.y)) - zc), abs(linZ(uv - vec2(0.0, e.y)) - zc))) / max(zc, 1e-3);
+  float edge = smoothstep(0.15, 0.5, jump) * (1.0 - isSky) * (1.0 - smoothstep(30.0, 150.0, zc));
+
+  // Papel algo cálido con fibra; tinta que no es negro puro.
+  float grain = hash(floor(gl_FragCoord.xy * 0.5)) * 0.035;
+  vec3 paper = vec3(0.93, 0.905, 0.85) - grain;
+  vec3 inkC = vec3(0.045, 0.04, 0.035);
+  vec3 base = mix(inkC, paper, Ld);
+  vec3 lined = mix(paper, inkC, ink);
+  // Las líneas pesan más en los medios tonos; en lo muy claro y lo muy
+  // oscuro manda la imagen.
+  float k = eLines * (0.3 + 0.7 * 4.0 * Ld * (1.0 - Ld));
+  vec3 res = mix(base, lined, k);
+  return res * (1.0 - 0.5 * edge);
+}
+
+// La luz de Doré, a color: un tono medio que no se mueve, y todo lo que está
+// debajo se hunde (las paredes en sombra casi negras) mientras lo que está
+// arriba se abre (el charco de luz). Las sombras van hacia una tinta fría y
+// los medios pierden color: el color queda para la luz. Sobre la imagen en
+// lineal, antes del tone mapping. far: 0 a un par de metros (la piedra, las
+// manos), 1 más allá: lo de adelante no se hunde, como las figuras en la luz.
+vec3 doreTone(vec3 c, float far) {
+  float L = max(lum(c) * expo, 1e-5);
+  const float MID = 0.18;
+  float k = mix(1.0, L < MID ? doreK.x : doreK.y, far);
+  float Ln = MID * pow(L / MID, k);
+  c *= Ln / L;
+  float sh = 1.0 - smoothstep(0.0, MID, Ln);
+  vec3 ink = vec3(0.78, 0.86, 1.18);
+  c = mix(c, vec3(lum(c)) * ink, sh * doreK.z * far);
+  float mid = smoothstep(0.01, 0.12, Ln) * (1.0 - smoothstep(0.35, 1.2, Ln));
+  c = mix(vec3(lum(c)), c, 1.0 - doreK.w * mid);
+  return c;
 }
 
 float cloudNoise(vec2 xz, float h, float lod) {
@@ -172,11 +317,24 @@ void main() {
     uv += a.xy + b.xy * 0.7;
     rim = a.z + b.z * 0.7;
   }
+  if (heat > 0.001) {
+    // Aire caliente: lo lejano tiembla, más cerca del horizonte de lo que se
+    // ve (abajo en la pantalla, lo cercano, casi nada). El cielo no.
+    float dz = texture2D(tSceneDepth, uv).x;
+    float zn = dz * 2.0 - 1.0;
+    float m = 2.0 * nearFar.x * nearFar.y / (nearFar.y + nearFar.x - zn * (nearFar.y - nearFar.x));
+    float amp = heat * 0.0022 * smoothstep(25.0, 180.0, m) * step(dz, 0.99999);
+    float t = time;
+    uv += amp * vec2(
+      sin(uv.y * 260.0 + t * 7.0 + 3.0 * sin(uv.x * 31.0 + t * 1.3)),
+      0.6 * sin(uv.y * 190.0 - t * 9.0 + 2.0 * sin(uv.x * 23.0 - t)));
+  }
   vec3 c = texture2D(tColor, uv).rgb;
   if (cloudOn > 0.5) {
     vec4 cl = cloudSea(uv, texture2D(tSceneDepth, uv).x);
     c = c * cl.a + cl.rgb;
   }
+  if (dore > 0.001) c = mix(c, doreTone(c, smoothstep(3.0, 9.0, linZ(uv))), dore);
   c *= 1.0 + rim; // brillo abajo de la gota, borde un poco más oscuro
   float d = distance(vUv, vec2(0.5)) * 1.41;
   // Desmayo: desenfoque, más hacia los bordes.
@@ -207,6 +365,7 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
   gl_FragColor.rgb *= 1.0 - black;
   // El iris (como al final de las películas mudas): negro fuera del círculo.
@@ -225,8 +384,24 @@ export class Post {
   faint = 0;
   /** 0..1: gotas de lluvia sobre la vista. */
   lens = 0;
+  /** 0..1: el aire tiembla a lo lejos (calor). */
+  heat = 0;
   /** 0..1: puntitos negros en la vista (muy cansado). */
   spots = 0;
+  /** 0..1: grabado (tinta y papel). */
+  engrave = 0;
+  /** px entre líneas del grabado. */
+  engravePitch = 2.5;
+  /** 0..1: cuánto se ven las líneas del grabado sobre la imagen. */
+  engraveLines = 0.6;
+  /** Curva de tono del grabado (más alto, más oscuro). */
+  engraveDark = 1.15;
+  /** 0..1: la luz de Doré a color (doreTone). */
+  dore = 0;
+  doreContrast = 1.35;
+  doreLift = 1.1;
+  doreCool = 0.35;
+  doreMid = 0.3;
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
@@ -258,6 +433,8 @@ export class Post {
         useMask: { value: 0 },
         faint: { value: 0 },
         lens: { value: 0 },
+        heat: { value: 0 },
+        nearFar: { value: new THREE.Vector2(0.1, 1000) },
         spots: { value: 0 },
         time: { value: 0 },
         aspect: { value: 1 },
@@ -273,6 +450,17 @@ export class Post {
         cTint: { value: new THREE.Color() },
         cHaze: { value: new THREE.Color() },
         pixAng: { value: 0.001 },
+        engrave: { value: 0 },
+        ePitch: { value: 3 },
+        eDark: { value: 1 },
+        eTexel: { value: new THREE.Vector2(1, 1) },
+        eLines: { value: 0.6 },
+        eD0: { value: new THREE.Vector2(0, 1) },
+        eD1: { value: new THREE.Vector2(0, 1) },
+        eMix: { value: 0 },
+        dore: { value: 0 },
+        doreK: { value: new THREE.Vector4(1, 1, 0, 0) },
+        expo: { value: 1 },
       },
       depthTest: false,
       depthWrite: false,
@@ -333,7 +521,34 @@ export class Post {
     u.useMask.value = useMask ? 1 : 0;
     u.faint.value = this.faint;
     u.lens.value = this.lens;
+    u.heat.value = this.heat;
+    (u.nearFar.value as THREE.Vector2).set(camera.near, camera.far);
     u.spots.value = this.spots;
+    u.engrave.value = this.engrave;
+    u.dore.value = this.dore;
+    (u.doreK.value as THREE.Vector4).set(this.doreContrast, this.doreLift, this.doreCool, this.doreMid);
+    u.expo.value = r.toneMappingExposure;
+    if (this.engrave > 0.001) {
+      u.ePitch.value = this.engravePitch;
+      u.eDark.value = this.engraveDark;
+      (u.eTexel.value as THREE.Vector2).set(1 / Math.max(1, this.main.width), 1 / Math.max(1, this.main.height));
+      u.eLines.value = this.engraveLines;
+      // Los planos de las líneas miran a la cámara: de 8 rumbos fijos del
+      // mundo (cada 22.5°), el más cercano a donde se mira; cerca de la mitad
+      // entre dos, un fundido corto.
+      const m = camera.matrixWorld.elements;
+      const yaw = Math.atan2(-m[8], -m[10]);
+      const STEP = Math.PI / 8;
+      const q = ((yaw % Math.PI) + Math.PI) % Math.PI / STEP;
+      const i0 = Math.floor(q);
+      (u.eD0.value as THREE.Vector2).set(Math.sin(i0 * STEP), Math.cos(i0 * STEP));
+      (u.eD1.value as THREE.Vector2).set(Math.sin((i0 + 1) * STEP), Math.cos((i0 + 1) * STEP));
+      const f = q - i0;
+      u.eMix.value = f < 0.4 ? 0 : f > 0.6 ? 1 : (f - 0.4) / 0.2;
+      // Para pegar las líneas al mundo (sin el mar de nubes no se cargan).
+      (u.invProj.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      (u.camWorld.value as THREE.Matrix4).copy(camera.matrixWorld);
+    }
     u.time.value = performance.now() / 1000;
     u.aspect.value = r.domElement.width / Math.max(1, r.domElement.height);
     const cloudOn = !!clouds && camera.position.y > clouds.bottom - 1;

@@ -4,9 +4,12 @@
 // La referencia es el Sísifo de Franz von Stuck: un cielo rojo en franjas
 // horizontales, con vetas oscuras, sobre una tierra casi negra. El rojo
 // llega al amanecer y al atardecer; al mediodía el cielo es una luz blanca
-// y polvorienta que no da sombra a nada; la noche es negra verdosa.
+// y polvorienta; la noche es negra verdosa. La luz, en cambio, es la de los
+// grabados de Doré del Infierno: rasante, con poco relleno, para que las
+// paredes se hundan en sombra y se ilumine el suelo (ver doreTone en post.ts).
 
 import * as THREE from 'three';
+import { P } from '../config.ts';
 
 interface Key {
   t: number;
@@ -44,8 +47,9 @@ const KEYS: Key[] = [
   { t: 0.05, sunElev: 12, sunAz: 20, sun: 0xff6a34, sunI: 2.0, zenith: 0x3a3448, horizon: 0xd0583a, fog: 0xa05238, fogNear: 30, fogFar: 270, hemiSky: 0xc07a60, hemiGround: 0x584030, hemiI: 1.08, stars: 0, exposure: 1.0, cloudDark: 0x4a2228, cloudLit: 0xff8a4a, clouds: 0.8, band: 0.6 },
   // Mañana: cielo de tormenta gris azulado, luz dorada sobre el ocre.
   { t: 0.18, sunElev: 30, sunAz: 40, sun: 0xffdcaa, sunI: 2.6, zenith: 0x4a5a70, horizon: 0xcdb89a, fog: 0xb8a68c, fogNear: 40, fogFar: 300, hemiSky: 0xb4b0a6, hemiGround: 0x7a6040, hemiI: 1.0, stars: 0, exposure: 0.9, cloudDark: 0x5a5e6c, cloudLit: 0xf0d2a8, clouds: 0.7 },
-  // Mediodía: blanco, polvoriento, sin piedad.
-  { t: 0.42, sunElev: 72, sunAz: 90, sun: 0xfff2dc, sunI: 3.0, zenith: 0x6a7a8a, horizon: 0xe4d8c0, fog: 0xd6cab0, fogNear: 20, fogFar: 230, hemiSky: 0xd4cebe, hemiGround: 0x8a7050, hemiI: 1.05, stars: 0, exposure: 0.75, cloudDark: 0x8e9098, cloudLit: 0xf6f0e2, clouds: 0.4 },
+  // Mediodía: blanco, polvoriento, sin piedad. El sol no sube del todo: la
+  // luz llega rasante y las paredes tienen relieve (como en Doré).
+  { t: 0.42, sunElev: 45, sunAz: 90, sun: 0xfff2dc, sunI: 3.0, zenith: 0x6a7a8a, horizon: 0xe4d8c0, fog: 0xd6cab0, fogNear: 20, fogFar: 230, hemiSky: 0xd4cebe, hemiGround: 0x8a7050, hemiI: 1.05, stars: 0, exposure: 0.75, cloudDark: 0x8e9098, cloudLit: 0xf6f0e2, clouds: 0.4 },
   // Tarde: ámbar sucio, vuelven las vetas.
   { t: 0.62, sunElev: 16, sunAz: 150, sun: 0xffa060, sunI: 2.5, zenith: 0x4a3c48, horizon: 0xd88048, fog: 0xb07450, fogNear: 30, fogFar: 280, hemiSky: 0xb8947c, hemiGround: 0x6a4a30, hemiI: 1.0, stars: 0, exposure: 0.9, cloudDark: 0x4a2620, cloudLit: 0xffa868, clouds: 0.8 },
   // Atardecer (dentro del banco de nubes: la niebla se vuelve roja).
@@ -367,7 +371,8 @@ export class Sky {
     sun.intensity = L(a.sunI, b.sunI) * Math.min(1, Math.max(0.15, (elev + 6) / 8));
     lerpHex(a.hemiSky, b.hemiSky, k, hemi.color);
     lerpHex(a.hemiGround, b.hemiGround, k, hemi.groundColor);
-    hemi.intensity = L(a.hemiI, b.hemiI);
+    // Menos relleno: lo que no ve el sol cae a oscuro (Doré).
+    hemi.intensity = L(a.hemiI, b.hemiI) * P.doreFill;
     lerpHex(a.fog, b.fog, k, fog.color);
     this.state.fogNear = L(a.fogNear, b.fogNear);
     this.state.fogFar = L(a.fogFar, b.fogFar);

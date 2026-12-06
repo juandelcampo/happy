@@ -80,7 +80,7 @@ type Pose = 'upright' | 'leaning' | 'inverted' | 'fallen' | 'buried' | 'sunk';
  */
 const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: number; wear: number; seed: number }[] = [
   {
-    at: 84,
+    at: 17,
     greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'],
     sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'),
     pose: 'upright',
@@ -89,7 +89,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 11,
   },
   {
-    at: 176,
+    at: 159,
     greek: ['ΜΑΚΡΑ Η ΟΔΟΣ ΠΡΟΣ ΤΗΝ ΚΟΡΥΦΗΝ', 'ΕΙ ΒΟΥΛΕΙ ΚΥΛΙΕΙΝ ΤΟΝ ΛΙΘΟΝ'],
     sub: L('Es un largo camino a la cima si querés rock and roll.', "It's a long way to the top if you wanna rock and roll."),
     pose: 'buried',
@@ -98,7 +98,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 13,
   },
   {
-    at: 223,
+    at: 206,
     greek: ['ΟΥΤΟΣ Ο ΛΙΘΟΣ', 'ΟΥ ΣΟΣ ΕΣΤΙΝ'],
     sub: L('Esta no es tu piedra.', 'This is not your stone.'),
     pose: 'upright',
@@ -107,7 +107,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 37,
   },
   {
-    at: 266,
+    at: 249,
     greek: ['ΒΟΥΛΟΙΜΗΝ ΑΝ', 'ΜΗ ΩΘΕΙΝ'],
     sub: L('Preferiría no empujar.', 'I would prefer not to push.'),
     pose: 'inverted',
@@ -116,7 +116,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 17,
   },
   {
-    at: 345,
+    at: 328,
     greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'],
     sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'),
     pose: 'fallen',
@@ -126,7 +126,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
   },
   {
     // Odisea XI, 599-600: Sísifo, en el original.
-    at: 418,
+    at: 401,
     greek: ['ΚΑΤΑ Δ’ ΙΔΡΩΣ ΕΡΡΕΕΝ ΕΚ ΜΕΛΕΩΝ', 'ΚΟΝΙΗ Δ’ ΕΚ ΚΡΑΤΟΣ ΟΡΩΡΕΙ'],
     sub: L(
       'El sudor le corría de los miembros y el polvo se levantaba sobre su cabeza.',
@@ -138,7 +138,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 23,
   },
   {
-    at: 487,
+    at: 470,
     greek: ['ΟΙ ΛΙΘΟΙ ΧΩΡΑ ΕΙΣΙΝ', 'Η ΔΕ ΧΩΡΑ ΑΠΑΤΗ'],
     sub: L('Las piedras son espacio, y el espacio es ilusión.', 'Rocks are space, and space is illusion.'),
     pose: 'sunk',
@@ -147,7 +147,7 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
     seed: 29,
   },
   {
-    at: 550,
+    at: 533,
     greek: ['ΟΥ ΠΟΙ ΒΑΔΙΖΕΙΣ', 'ΑΛΛΑ ΤΙ ΠΡΑΤΤΕΙΣ'],
     sub: L('No vas a ningún lado. Estás haciendo algo.', 'You are not going somewhere. You are doing something.'),
     pose: 'buried',

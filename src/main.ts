@@ -22,6 +22,7 @@ import {
   takeSnapshot,
 } from './debug/devStart.ts';
 import { FreeCam } from './debug/freeCam.ts';
+import { Tour } from './debug/tour.ts';
 import { DebugPanel } from './debug/panel.ts';
 import { Profiler } from './debug/profiler.ts';
 import { PERF_FLAGS } from './debug/perfFlags.ts';
@@ -116,6 +117,8 @@ async function main(): Promise<void> {
   screens.bootProgress(0.03);
   await nextFrame();
   const useRamp = new URLSearchParams(location.search).has('rampa');
+  // ?grabado: arranca con el filtro de grabado (prueba).
+  if (new URLSearchParams(location.search).has('grabado')) P.engrave = 1;
   if (useRamp) setTerrain(rampTerrain());
   else setTerrain((await import('./world/mountain.ts')).mountainTerrain());
   const T = terrain();
@@ -168,6 +171,8 @@ async function main(): Promise<void> {
     post.profiler = profiler;
     profiler.wrapShadows();
   }
+  let engraveFull = false;
+  let sceneH = 1; // alto de la escena en px (el lienzo puede ser más grande)
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -175,8 +180,13 @@ async function main(): Promise<void> {
     const k = titleShown || spaceShown ? Math.min(devicePixelRatio || 1, 2) : P.renderScale;
     const rw = Math.max(1, Math.floor(w * k));
     const rh = Math.max(1, Math.floor(h * k));
-    renderer.setSize(rw, rh, false);
+    // Con el grabado, la escena sigue a su escala pero el posprocesado va a
+    // resolución completa: las líneas finas, si no, se ven borrosas.
+    engraveFull = P.engrave > 0.001 && !titleShown && !spaceShown;
+    const kc = engraveFull ? Math.min(devicePixelRatio || 1, 2) : k;
+    renderer.setSize(Math.max(1, Math.floor(w * kc)), Math.max(1, Math.floor(h * kc)), false);
     post.setSize(rw, rh);
+    sceneH = rh;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -340,8 +350,23 @@ async function main(): Promise<void> {
     if (dev.noLeash) leash.enabled = false;
     updateDerived(s, ph);
   };
+  // Desarrollo: el recorrido sin la piedra (debug/tour.ts).
+  const tour = new Tour();
+  const startTour = () => {
+    placeAt(T.start.x, T.start.z, true);
+    if (!tour.begin()) return;
+    // Sin piedra: apagada y lejos (que no choque ni suene), y sin correa.
+    ph.rock.setEnabled(false);
+    ph.rock.setTranslation({ x: T.bounds.xMax + 500, y: -500, z: T.bounds.zMax + 500 }, true);
+    world.rock.visible = false;
+    leash.enabled = false;
+    // Donde estaba la piedra, mirando hacia donde sale la subida.
+    s.phase = 'walking';
+    s.lookYaw = s.bodyYaw = s.pushYaw = T.start.yaw;
+  };
   const goTo = (c: DevChoice) => {
-    if (c.kind === 'start') {
+    if (c.kind === 'tour') startTour();
+    else if (c.kind === 'start') {
       forgetSnapshot(T.name);
       placeAt(T.start.x, T.start.z, true);
     } else if (c.kind === 'landing' && T.landings.length) teleport(Math.min(c.i, T.landings.length - 1));
@@ -356,7 +381,9 @@ async function main(): Promise<void> {
   else if (dev.resume) goTo({ kind: 'resume' });
   if (!dev.menu) applyTweaks(dev, s, ascent);
   if (import.meta.env.DEV) {
-    const snap = () => saveSnapshot(T.name, takeSnapshot(s, leash, ascent, ph));
+    const snap = () => {
+      if (!tour.on) saveSnapshot(T.name, takeSnapshot(s, leash, ascent, ph));
+    };
     setInterval(snap, 2000);
     addEventListener('pagehide', snap);
   }
@@ -374,6 +401,7 @@ async function main(): Promise<void> {
     const parts: string[] = [];
     if (timeScale !== 1) parts.push(timeScale === 0 ? 'tiempo congelado' : `tiempo ×${String(timeScale).replace('.', ',')}`);
     if (freeCam.on) parts.push('cámara libre (F3)');
+    if (tour.on) parts.push(tour.label());
     badge.textContent = parts.join(' · ');
     badge.style.display = parts.length ? '' : 'none';
   };
@@ -622,6 +650,8 @@ async function main(): Promise<void> {
       goTo(choice);
       if (dev.noLeash) leash.enabled = false;
       applyTweaks(dev, s, ascent);
+      // El recorrido es para ver pasar la hora: sin la forzada del selector.
+      if (tour.on) ascent.forcedTime = -1;
       startAudio();
       input.requestLock();
       started = true;
@@ -720,6 +750,21 @@ async function main(): Promise<void> {
 
     const events: SimEvent[] = [];
     const before = { ...s.pos };
+    if (tour.on && first) {
+      // Recorrido: más rápido o más lento, y saltar de rellano en rellano.
+      if (input.wasPressed('Equal') || input.wasPressed('NumpadAdd')) tour.faster(1);
+      if (input.wasPressed('Minus') || input.wasPressed('NumpadSubtract')) tour.faster(-1);
+      const jump = input.wasPressed('PageUp') ? 1 : input.wasPressed('PageDown') ? -1 : 0;
+      if (jump) {
+        const i = tour.target(jump);
+        const l = T.landings[i];
+        s.pos = { x: l.x, y: heightAt(l.x, l.z), z: l.z };
+        s.lookYaw = s.bodyYaw = s.pushYaw = l.yaw;
+        s.pitch = 0;
+        tour.landing = i;
+      }
+    }
+    if (tour.on) tour.update(s.pos.x, s.pos.z);
     switch (s.phase) {
       case 'contact':
       case 'engaging':
@@ -785,9 +830,16 @@ async function main(): Promise<void> {
         }
     }
 
-    ascent.update(dt, s, ph, leash, world.sign);
+    if (tour.on) {
+      // Sin piedra, la hora la marca la altura del jugador.
+      ascent.maxHeight = s.pos.y - heightAt(T.start.x, T.start.z);
+      ascent.lastLanding = tour.landing;
+      // Recorriendo para mirar: no se cansa (corre lo que quiera).
+      s.fatigue = s.spent = s.weak = 0;
+      s.exhausted = false;
+    } else ascent.update(dt, s, ph, leash, world.sign);
     // Punto de control: la piedra llegó a otro rellano.
-    if (saveProgress && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
+    if (saveProgress && !tour.on && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
       savedLanding = ascent.lastLanding;
       saveCheckpoint({
         terrain: T.name,
@@ -920,6 +972,7 @@ async function main(): Promise<void> {
 
     // Solo en desarrollo por tecla (el público no tiene que encontrarlas).
     if (import.meta.env.DEV && started && input.wasPressed('F3')) toggleFreeCam();
+    if (tour.on) updateBadge();
     if (import.meta.env.DEV && started && input.wasPressed('F8')) coords.style.display = coords.style.display === 'none' ? '' : 'none';
     if (import.meta.env.DEV && started && coords.style.display !== 'none') {
       coords.textContent = coordsText();
@@ -994,7 +1047,7 @@ async function main(): Promise<void> {
         arrival = null;
       }
     }
-    if (!paused) skyFire.update(sdt, camera, renderer.domElement.height);
+    if (!paused) skyFire.update(sdt, camera, sceneH);
     if (!paused) credits.update(sdt);
     if (started && !paused)
       zoneMusic.update(sdt, s.pos.y, terrain().clouds?.top ?? null, world.inCloud, !!finale);
@@ -1006,7 +1059,7 @@ async function main(): Promise<void> {
     profiler.cpu('s:weatherFx', true);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
     props.update(camera.position, world.scene.fog?.color);
-    rockfallView.sync(rockfall, paused ? 0 : sdt, camera, renderer.domElement.height, world.scene.fog!.color);
+    rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
     weatherAudio?.update(weather());
@@ -1034,6 +1087,18 @@ async function main(): Promise<void> {
     const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
     lens += (lensWant - lens) * (1 - Math.exp(-fdt * (lensWant > lens ? 0.8 : 0.12)));
     post.lens = settings.visionFx ? lens : 0;
+    // El aire que tiembla con el calor: apagado (a Juan no le gustó, 2026-12-05).
+    post.heat = 0;
+    post.engrave = P.engrave;
+    post.engravePitch = P.engravePitch;
+    post.engraveDark = P.engraveDark;
+    post.engraveLines = P.engraveLines;
+    post.dore = P.dore;
+    post.doreContrast = P.doreContrast;
+    post.doreLift = P.doreLift;
+    post.doreCool = P.doreCool;
+    post.doreMid = P.doreMid;
+    if ((P.engrave > 0.001) !== engraveFull && !titleShown && !spaceShown) resize();
     post.white = Math.max(leash.white, skyFire.white);
     post.black = ascent.black;
     post.iris = finale ? finale.irisAt(renderer.domElement.width / Math.max(1, renderer.domElement.height)) : 9;
@@ -1098,6 +1163,8 @@ async function main(): Promise<void> {
       lookInfo: () => hands.lookInfo(),
       weather: () => weather(),
       rockfall: () => rockfall,
+      /** La escena (para inspeccionar desde la consola). */
+      scene: () => world.scene,
       props: () => props.list(),
       cave: () => terrain().cave,
       params: P,
