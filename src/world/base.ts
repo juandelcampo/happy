@@ -530,11 +530,30 @@ function segDist(x: number, z: number, x0: number, z0: number, x1: number, z1: n
  * perderse). Como si alguien hubiera pasado antes.
  */
 export function trailAt(x: number, z: number): number {
-  if (!inBase(x, z)) return 0;
+  if (!inBase(x, z) || z < TRAIL_END - 4) return 0;
   const n = nearPath(x, z);
-  if (!n || n.slot > 0.5 || n.d > 3) return 0;
-  const d = n.d + (valueNoise(x / 6 + 11, z / 6 - 3) - 0.5) * 1.6;
-  return (1 - smoothstep(0.35, 1.0, Math.abs(d))) * smoothstep(0, 6, n.toEnd);
+  if (!n || n.d > 4.5) return 0;
+  // Con signo: el ruido la corre de lado a lado, no la angosta.
+  const d = n.d * n.side + (valueNoise(x / 6 + 11, z / 6 - 3) - 0.5) * 1.6;
+  const k = (1 - smoothstep(0.8, 2.1, Math.abs(d))) * smoothstep(TRAIL_END - 4, TRAIL_END + 3, z);
+  if (k <= 0) return 0;
+  // Surcos a lo largo, de la piedra arrastrada una y otra vez.
+  const streak = valueNoise(d * 2.6 + 5, n.toEnd / 9);
+  return k * (0.7 + 0.45 * smoothstep(0.35, 0.8, streak));
+}
+
+/** Hasta dónde llega la huella clara: adentro de la boca, por la curva del rellano 1. */
+const TRAIL_END = 421;
+
+/**
+ * La huella hundida (m, ≤ 0 en el medio): del ancho de la piedra, apenas
+ * honda, con la arena corrida amontonada a los costados. Ya pasó por acá.
+ */
+function trailGroove(z: number, d: number): number {
+  if (z < TRAIL_END - 4) return 0;
+  const k = smoothstep(TRAIL_END - 4, TRAIL_END + 3, z);
+  const u = d / 1.5;
+  return k * (-0.08 * Math.exp(-u * u * 1.6) + 0.035 * Math.exp(-((d - 2.3) ** 2) * 1.5));
 }
 
 function placeBlocks(): void {
@@ -717,6 +736,7 @@ export function baseHeight(x: number, z: number, g: number): number {
       // El piso, apenas cóncavo (la arena se junta en el medio... y sube al borde).
       const u = Math.min(1, near.d / Math.max(0.5, near.hw));
       let floor = near.h + 0.12 * u * u * near.slot;
+      if (near.d < 4.5) floor += trailGroove(z, Math.abs(near.d * near.side + (valueNoise(x / 6 + 11, z / 6 - 3) - 0.5) * 1.6));
       const wall = h - floor;
       h += (floor - h) * w;
       // Contra el pie de una pared, la arena que bajó se amontona en una
