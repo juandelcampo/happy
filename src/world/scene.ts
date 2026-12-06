@@ -549,11 +549,72 @@ export function slabModel() {
  * lugar (vienen grises, de otro juego).
  */
 let variantsPromise: Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material }[]> | null = null;
+/**
+ * Copia con los atributos en float: los comprimidos (enteros normalizados)
+ * se recortan a ±1 si se les aplica una escala mayor.
+ */
+function floatGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(g.attributes)) {
+    const a = attr as THREE.BufferAttribute;
+    const arr = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(i, c);
+    out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+  }
+  if (g.index) out.setIndex(Array.from(g.index.array));
+  return out;
+}
+
+/**
+ * Las piezas sueltas de una malla (las que no comparten vértices, soldando
+ * los que están en el mismo lugar). Las muy chicas (astillas) no van.
+ */
+function splitParts(g: THREE.BufferGeometry, minTris = 80): THREE.BufferGeometry[] {
+  const pos = g.attributes.position;
+  const n = pos.count;
+  const idx = g.index ? Array.from(g.index.array) : Array.from({ length: n }, (_, i) => i);
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const join = (a: number, b: number) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  const at = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const k = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    const j = at.get(k);
+    if (j === undefined) at.set(k, i);
+    else join(i, j);
+  }
+  for (let t = 0; t < idx.length; t += 3) { join(idx[t], idx[t + 1]); join(idx[t], idx[t + 2]); }
+  const groups = new Map<number, number[]>();
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = find(idx[t]);
+    let a = groups.get(r);
+    if (!a) groups.set(r, (a = []));
+    a.push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  const out: THREE.BufferGeometry[] = [];
+  for (const tris of groups.values()) {
+    if (tris.length / 3 < minTris) continue;
+    // Solo los vértices que usa, renumerados.
+    const remap = new Map<number, number>();
+    for (const v of tris) if (!remap.has(v)) remap.set(v, remap.size);
+    const part = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(g.attributes)) {
+      const a = attr as THREE.BufferAttribute;
+      const arr = new Float32Array(remap.size * a.itemSize);
+      for (const [o, nw] of remap) for (let c = 0; c < a.itemSize; c++) arr[nw * a.itemSize + c] = a.getComponent(o, c);
+      part.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+    }
+    part.setIndex(tris.map((v) => remap.get(v)!));
+    out.push(part);
+  }
+  return out;
+}
+
 function rockVariants() {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const tint = new THREE.Color(0xd9c2a0);
-  variantsPromise ??= Promise.all(['rocksPack', 'rockBig'].map((k) => loader.loadAsync(`${import.meta.env.BASE_URL}models/props/${k}.glb`))).then((gs) => {
+  variantsPromise ??= Promise.all(['rocksPack'].map((k) => loader.loadAsync(`${import.meta.env.BASE_URL}models/props/${k}.glb`))).then((gs) => {
     const out: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
     const mats = new Map<THREE.Material, THREE.Material>();
     for (const gltf of gs) {
@@ -561,16 +622,17 @@ function rockVariants() {
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        const src = mesh.material as THREE.MeshStandardMaterial;
+        // El pack trae varias rocas en una sola malla: cada una por separado.
+        for (const g of splitParts(floatGeometry(mesh.geometry).applyMatrix4(mesh.matrixWorld))) {
         g.computeBoundingBox();
         const b = g.boundingBox!;
         const c = b.getCenter(new THREE.Vector3());
         const half = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-        if (Math.min(half.x, half.y, half.z) <= 0) return;
+        if (Math.min(half.x, half.y, half.z) <= 0) continue;
         g.translate(-c.x, -c.y, -c.z);
         g.applyMatrix4(new THREE.Matrix4().makeScale(1 / half.x, 1 / half.y, 1 / half.z));
         g.computeBoundingSphere();
-        const src = mesh.material as THREE.MeshStandardMaterial;
         let mat = mats.get(src);
         if (!mat) {
           const m = src.clone();
@@ -581,6 +643,7 @@ function rockVariants() {
           mats.set(src, (mat = m));
         }
         out.push({ geometry: g, material: mat });
+        }
       });
     }
     return out;
