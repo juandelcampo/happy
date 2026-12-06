@@ -29,7 +29,7 @@ import {
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 import { poolBed, poolHeight, poolWet, setPoolSite } from './pool.ts';
 import { PLACES, groundPads } from './propPlaces.ts';
-import { type Massif, SECTORS, buildRoute, massifNoise, pillarAt, pillarNear, placePillars, solveMassif } from './massif.ts';
+import { type Massif, SECTORS, buildRoute, massifNoise, pillarAt, pillarNear, placePillars, PUEBLO_HOUSES, STREET_EDGE, solveMassif } from './massif.ts';
 import { BASE_BOX, STRATA_AVG, STRATA_PAL, baseHeight, baseRouteDistance, blockAt, buildBase, inBase, keepBaseClear, llanoWeight, setBasePads, slotAt, strataWeight, talusAt, trailAt } from './base.ts';
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1081,7 @@ function gridHeight(x: number, z: number): number {
 
 /** La montaña como se ve (sin la cueva: el hueco lo recorta el dibujo). */
 function mountainRenderHeight(x: number, z: number): number {
-  const h = gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z);
+  const h = nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z));
   return h + poolHeight(x, z, h);
 }
 
@@ -1342,6 +1342,43 @@ const OBST: Obstacle[] = [];
     }
   }
 }
+// Los nichos de las casas del pueblo (massif.ts: PUEBLO_HOUSES): el mismo
+// lugar que les da propPlaces.ts (m de la ruta, hacia la montaña o afuera).
+const NICHES = (() => {
+  const route = routePolyline().filter((p) => p.kind !== 'summit');
+  const cum = [0];
+  for (let i = 1; i < route.length; i++) cum.push(cum[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
+  return PUEBLO_HOUSES.map((hs) => {
+    const i = Math.max(1, Math.min(route.length - 2, cum.findIndex((c) => c >= hs.s)));
+    const a = route[i - 1], b = route[i + 1], p = route[i];
+    const tl = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const tx = (b.x - a.x) / tl, tz = (b.z - a.z) / tl;
+    let nx = -p.x, nz = -p.z;
+    const al = nx * tx + nz * tz;
+    nx -= tx * al;
+    nz -= tz * al;
+    const nl = Math.hypot(nx, nz) || 1;
+    // El piso del nicho sube con la calle (si no, en la calle que sube queda un escalón).
+    const grade = (b.h - a.h) / tl;
+    return { x: p.x, z: p.z, tx, tz, nx: (nx / nl) * hs.side, nz: (nz / nl) * hs.side, half: (hs.size * hs.w) / 2, deep: STREET_EDGE + hs.size * hs.d, floor: p.h, grade };
+  });
+})();
+
+/** El terreno, con los nichos de las casas del pueblo cortados hasta la calle. */
+function nicheCut(x: number, z: number, h: number): number {
+  for (const n of NICHES) {
+    const dx = x - n.x, dz = z - n.z;
+    const su = dx * n.tx + dz * n.tz, u = Math.abs(su), v = dx * n.nx + dz * n.nz;
+    // Solo del borde de la calle hacia adentro de la pared: la calle no se toca.
+    if (u > n.half + 1.5 || v < STREET_EDGE - 1 || v > n.deep + 1.5) continue;
+    const floor = n.floor + n.grade * su;
+    if (h <= floor) continue;
+    const k = smoothstep(STREET_EDGE - 1, STREET_EDGE, v) * (1 - smoothstep(n.half + 0.3, n.half + 1.4, u)) * (1 - smoothstep(n.deep + 0.2, n.deep + 1.4, v));
+    h -= (h - floor) * k;
+  }
+  return h;
+}
+
 // Por dónde entra el camino a la explanada de la cima (el cartel la mira de frente).
 const SUMMIT_ENTRY = (() => {
   const route = routePolyline().filter((p) => p.kind !== 'summit');

@@ -732,3 +732,30 @@ function monolithAt(x: number, z: number): number {
   }
   return best;
 }
+
+// ---------------------------------------------------------------------------
+// El pueblo: casas talladas en la pared de la calle que sube desde el oasis
+// (los modelos de propPlaces.ts). Cada una en su nicho: el terreno se corta
+// a la altura de la calle, a la medida de la casa (mountain.ts), así la
+// fachada queda al ras de la roca y lo de atrás, adentro.
+
+/** Desde dónde (m del centro de la calle) empieza el nicho: el borde de la calle. */
+export const STREET_EDGE = 4.2;
+
+export const PUEBLO_HOUSES: {
+  key: 'massing11' | 'massing16' | 'massing22' | 'massing26';
+  /** Dónde: m de la ruta, y de qué lado (+1 hacia la montaña, −1 hacia afuera). */
+  s: number;
+  side: 1 | -1;
+  /** Alto (m); ancho y fondo, como fracción del alto (las medidas del modelo). */
+  size: number;
+  w: number;
+  d: number;
+}[] = [
+  { key: 'massing11', s: 404, side: 1, size: 22, w: 0.82, d: 0.53 },
+  { key: 'massing26', s: 421, side: -1, size: 17, w: 0.66, d: 0.45 },
+  { key: 'massing16', s: 440, side: 1, size: 22, w: 0.7, d: 0.62 },
+  { key: 'massing11', s: 458, side: -1, size: 17, w: 0.82, d: 0.53 },
+  { key: 'massing26', s: 474, side: 1, size: 20, w: 0.66, d: 0.45 },
+  { key: 'massing22', s: 507, side: 1, size: 13, w: 0.82, d: 0.58 },
+];

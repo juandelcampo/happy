@@ -8,6 +8,7 @@
 // Sin dependencias de dibujo: la física y el cuerpo los esquivan igual.
 
 import type { PropKey } from './propCredits.gen.ts';
+import { PUEBLO_HOUSES, STREET_EDGE } from './massif.ts';
 import { heightAt, terrain } from './terrain.ts';
 
 /** Dónde: a lo largo de la ruta (s en m, off: + hacia la pared, − hacia afuera), en un rellano (a: hacia donde sigue la subida, c: + hacia la pared), en la cima, en la cueva (cave: m desde la boca hacia adentro, u: de costado), o en x/z del mundo (F8/F9 en desarrollo; adelante = hacia donde arranca el camino). */
@@ -100,6 +101,26 @@ export const PLACES: Place[] = [
   // de un verde más claro.
   { key: 'tree', at: { landing: 4, a: -6.5, c: -9.5 }, size: 5, byHeight: true, yaw: 1.3, tilt: [0.1, 0], foot: 0.3, block: 0.4 },
   { key: 'tree', at: { landing: 4, a: -5.5, c: -10.2 }, size: 3.8, byHeight: true, yaw: 0.9, tilt: [0.24, 0.04], foot: 0.3, color: 0xe4edc0, block: 0.35 },
+
+  // El pueblo: la calle que sube desde el oasis entre dos paredes. Las casas
+  // son la misma piedra, talladas en la pared (frente a la calle, el resto
+  // metido en la roca: massif.ts PUEBLO_HOUSES, el nicho lo corta mountain.ts),
+  // de un lado y del otro; en el rellano, las torres. Nadie.
+  ...PUEBLO_HOUSES.map((hs): Place => {
+    const deep = hs.size * hs.d;
+    return {
+      key: hs.key,
+      at: { s: hs.s, off: hs.side * (STREET_EDGE + deep / 2 + 0.2) },
+      size: hs.size,
+      byHeight: true,
+      yaw: hs.side > 0 ? OUT : -OUT,
+      foot: deep / 2,
+      // La losa de abajo del modelo, bajo la calle (asomaba como un cajón).
+      sink: hs.key === 'massing22' ? 0.3 : hs.size * 0.12,
+      block: deep / 2 - 0.5,
+      dirt: 0.15,
+    };
+  }),
 
   // En los planos, sobre las nubes, mirando al horizonte (hacia el llano):
   // la silla de plástico, el vino al lado y, del otro lado, el equipo de donde
