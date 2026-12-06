@@ -63,6 +63,17 @@ const LIST = {
   throneFrozen: ['frozen_throne.glb', 1024, 0.003],
   skeleton: ['skeletons.glb', 512, 0.003],
   coins: ['roman_coins.glb', 512, 0.003],
+  // El pueblo y el camino (2026-12-06): masas de adobe para el pueblo (algunas
+  // metidas en la pared), la casita, el puente, la escalera redonda, la roca.
+  massing11: [C + 'organic_massing_11-compressed.glb', 1024, 0.002],
+  massing16: [C + 'organic_massing_16-compressed.glb', 1024, 0.002],
+  massing22: [C + 'organic_massing_22-compressed.glb', 1024, 0.002],
+  massing26: [C + 'organic_massing_26-compressed.glb', 1024, 0.002],
+  adobeHouse: [C + 'adobe_small_house-compressed.glb', 1024, 0.002],
+  bridge: [C + 'stone_bridge-compressed.glb', 1024, 0.002],
+  stairsRound: [C + 'stone_circular_stairs-compressed.glb', 1024, 0],
+  stoneBaby: [C + 'reachy-stone_baby_series-compressed.glb', 1024, 0.003],
+  rockBig: [C + 'rock-compressed.glb', 1024, 0],
   // Vivos.
   bird: ['hummingbird__rigged_6_animations_open_bill.glb', 512, 0],
   tree: ['tree (3)-compressed.glb', 512, 0.003],

@@ -109,6 +109,9 @@ export const PLACES: Place[] = [
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },
+  // En el mismo llano, lejos (unos 50 m, del otro lado del camino), la casita
+  // de adobe, con las ventanas hacia la silla. (Su frente es +X: +π/2.)
+  { key: 'adobeHouse', at: { x: -66, z: 27 }, size: 4.2, byHeight: true, yaw: -0.36 + Math.PI / 2, pad: 5.5, block: 3 },
   // La cueva (mountain.ts: CAVE; caveView.ts): al fondo el trono helado, a un
   // costado el esqueleto, y cerca de él las monedas.
   { key: 'throneFrozen', at: { cave: 13.5, u: 0 }, size: 2.2, byHeight: true, yaw: OUT, block: 0.8 },
