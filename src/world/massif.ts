@@ -589,6 +589,7 @@ export function placePillars(pieces: RoutePiece[]): void {
       k++;
     }
   }
+  placeMonoliths(segs, rnd);
   PILLARS.forEach((p, i) => {
     for (let bx = Math.floor((p.x - p.r * 1.3) / 16); bx <= Math.floor((p.x + p.r * 1.3) / 16); bx++)
       for (let bz = Math.floor((p.z - p.r * 1.3) / 16); bz <= Math.floor((p.z + p.r * 1.3) / 16); bz++) {
@@ -622,7 +623,7 @@ export function pillarAt(x: number, z: number): number {
     h -= Math.max(0, Math.sin(band * Math.PI * 2 + p.seed) - 0.6) * 0.8 * smoothstep(0.55, 0.95, t);
     if (h > best) best = h;
   }
-  return best;
+  return Math.max(best, monolithAt(x, z));
 }
 
 /** ¿Hay una aguja o un pilar acá (con margen)? */
@@ -631,5 +632,79 @@ export function pillarNear(x: number, z: number, pad: number): boolean {
     const p = PILLARS[i];
     if (Math.hypot(x - p.x, z - p.z) < p.r * 1.2 + pad) return true;
   }
+  for (const m of MONOLITHS) if (Math.hypot(x - m.x, z - m.z) < Math.hypot(m.w, m.d) + pad) return true;
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// Los planos: monolitos. Pocos bloques grandes de caras planas, parados
+// sueltos en el llano de arriba, como las lajas y los bloques de las fotos de
+// los planos: uno alto y fino, otros anchos, dos lajas juntas, alguno
+// inclinado. Caras casi a pique, aristas apenas gastadas.
+
+interface Monolith {
+  x: number;
+  z: number;
+  /** Semiancho, semiespesor, alto (m), giro y cuánto se inclina el techo. */
+  w: number;
+  d: number;
+  h: number;
+  rot: number;
+  tilt: number;
+}
+const MONOLITHS: Monolith[] = [];
+/** Las formas: [semiancho, semiespesor, alto] (m). */
+const MONO_SHAPES: [number, number, number][] = [
+  [2.2, 1.6, 26],
+  [6, 2.4, 14],
+  [3.2, 1.1, 17],
+  [3.0, 1.0, 15],
+  [4.5, 4.5, 11],
+  [2.6, 1.8, 21],
+];
+
+function placeMonoliths(segs: { ax: number; az: number; bx: number; bz: number; hw: number }[], rnd: () => number): void {
+  MONOLITHS.length = 0;
+  const poly = FLATS.find((f) => f.sector === 15)!.poly;
+  const near = segs.filter((s) => inPoly(s.ax, s.az, poly) || Math.hypot(s.ax + 45, s.az - 42) < 70);
+  const clear = (x: number, z: number, r: number) => {
+    for (const s of near) {
+      const vx = s.bx - s.ax, vz = s.bz - s.az, l2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * vx + (z - s.az) * vz) / l2));
+      if (Math.hypot(x - s.ax - vx * t, z - s.az - vz * t) < s.hw + r + 4) return false;
+    }
+    return !MONOLITHS.some((m) => Math.hypot(m.x - x, m.z - z) < Math.hypot(m.w, m.d) + r + 5);
+  };
+  for (const [w, d, h] of MONO_SHAPES)
+    for (let tries = 0; tries < 200; tries++) {
+      const x = -88 + 84 * rnd(), z = 8 + 72 * rnd();
+      const r = Math.hypot(w, d);
+      if (!inPoly(x, z, poly) || !clear(x, z, r)) continue;
+      MONOLITHS.push({ x, z, w, d, h: h * (0.9 + 0.2 * rnd()), rot: rnd() * Math.PI, tilt: (rnd() - 0.5) * 0.12 });
+      // Las dos lajas juntas: la segunda, al lado de la primera.
+      if (w === 3.2) {
+        const m = MONOLITHS[MONOLITHS.length - 1];
+        const ox = Math.cos(m.rot) * (w * 2 + 1.6), oz = Math.sin(m.rot) * (w * 2 + 1.6);
+        MONOLITHS.push({ x: x + ox, z: z + oz, w: 3.0, d: 1.0, h: 15, rot: m.rot + 0.12, tilt: -m.tilt });
+      }
+      break;
+    }
+}
+
+function monolithAt(x: number, z: number): number {
+  let best = 0;
+  for (const m of MONOLITHS) {
+    const dx = x - m.x, dz = z - m.z;
+    if (Math.abs(dx) > m.w + m.d + 2 || Math.abs(dz) > m.w + m.d + 2) continue;
+    const c = Math.cos(m.rot), sn = Math.sin(m.rot);
+    const u = (dx * c + dz * sn) / m.w, v = (-dx * sn + dz * c) / m.d;
+    // Un rectángulo de aristas apenas redondeadas.
+    const q = Math.pow(Math.pow(Math.abs(u), 10) + Math.pow(Math.abs(v), 10), 0.1);
+    if (q > 1.25) continue;
+    const top = m.h * (1 + m.tilt * u);
+    // Las caras, casi a pique; al pie, un poco de arena y cascotes.
+    const h = q <= 1 ? top * (1 - 0.06 * Math.pow(q, 12)) : 1.2 * (1 - smoothstep(1, 1.25, q));
+    if (h > best) best = h;
+  }
+  return best;
 }
