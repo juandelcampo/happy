@@ -695,8 +695,10 @@ const ROUND_LIFT = 2; // m que puede sobresalir antes de recortarse
 const TERRACE_AMT = 0.9;
 const CREST_ROUND = 1.5; // cuánto baja lo convexo hacia el promedio de alrededor, por pasada
 const CREST_DROP = 1.2; // m: lo más que baja una cresta
-const ROUND_PASSES = 5; // el redondeo general: pasadas (más: aristas más anchas, ~2 m cada una)
-const ROUND_DROP = 2.5; // m: lo más que baja una punta
+const ROUND_PASSES = 24; // el pulido: pasadas (hasta que los cantos quedan con su radio)
+const ROUND_R = 7; // m: radio de los cantos con P.terrainRound = 2 (el dibujo toma la mitad con 1)
+const ROUND_DROP = 2; // m: lo más que baja un canto (en una pared alta, solo el borde)
+const ROUND_FILL = 1.5; // m: lo más que se llena un rincón
 
 export let GEN_MS = 0;
 export const MASSIF_MS = () => MASSIF.ms;
@@ -896,35 +898,55 @@ function sculptRock(): void {
       }
   }
   for (let i = 0; i < n; i++) CREST[i] = round[i] - HMAP[i];
-  // 4. Toda la montaña, gastada: puntas, crestas y aristas (lo convexo) bajan
-  // hacia el promedio de alrededor; los rincones y el pie de las paredes,
-  // no. Ni la ruta ni el borde de afuera de la cornisa (lo que queda a la
-  // altura de la ruta, cerca). Solo en el dibujo, y cuánto lo dice
-  // P.terrainRound (se puede cambiar en vivo). Los cortes tallados se aplican
-  // después: sus aristas quedan.
+  // 4. Toda la montaña, pulida: los cantos. Las caras (planas o apenas
+  // curvas) quedan como están; solo se recorta lo más filoso que un canto
+  // de radio ROUND_R: las aristas y las puntas bajan lo justo para quedar
+  // redondeadas, y los rincones hacia adentro (lejos de la ruta) se llenan
+  // con la misma curva. Con la grilla de 2 m y el promedio de 3×3, lo que
+  // sobresale del promedio en una curva de radio R es ~1/R (en una punta,
+  // el doble). Ni la ruta ni el borde de afuera de la cornisa. Solo en el
+  // dibujo: ROUND guarda el canto más redondo (P.terrainRound = 2) y el
+  // dibujo toma una parte. Los cortes tallados se aplican después: sus
+  // aristas quedan.
   const wear = Float32Array.from(round);
-  const wearW = new Float32Array(n);
+  const wearW = new Float32Array(n), fillW = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const di = dist[i];
     if (di < 0.5) continue;
     const iz = Math.floor(i / STRIDE), ix = i - iz * STRIDE;
     const x = -EXT + ix * CELL, z = -EXT + iz * CELL;
-    const near = Math.max(smoothstep(1.5, 4, HMAP[i] - routeH[i]), smoothstep(12, 25, di));
-    wearW[i] = (1 - MASK[i] / 255) ** 2 * smoothstep(0.5, 3, di) * near * baseClear(x, z);
+    const w = (1 - MASK[i] / 255) ** 2 * smoothstep(0.5, 3, di) * baseClear(x, z);
+    wearW[i] = w * Math.max(smoothstep(1.5, 4, HMAP[i] - routeH[i]), smoothstep(12, 25, di));
+    // Llenar un rincón levanta lo que se ve: lejos de donde se pisa.
+    fillW[i] = w * smoothstep(8, 16, di);
   }
-  for (let it = 0; it < ROUND_PASSES; it++) {
+  const eMax = 1 / ROUND_R;
+  // Solo donde todavía cambia algo (y sus vecinos): la primera pasada, todo.
+  let active: number[] = [];
+  for (let iz = 1; iz < N; iz++) for (let ix = 1; ix < N; ix++) active.push(iz * STRIDE + ix);
+  const mark = new Uint32Array(n);
+  for (let it = 0; it < ROUND_PASSES && active.length; it++) {
     tmp.set(wear);
-    for (let iz = 1; iz < N; iz++)
-      for (let ix = 1; ix < N; ix++) {
-        const i = iz * STRIDE + ix;
-        const w = wearW[i];
-        if (w <= 0) continue;
-        const avg =
-          (4 * tmp[i] + 2 * (tmp[i - 1] + tmp[i + 1] + tmp[i - STRIDE] + tmp[i + STRIDE]) +
-            tmp[i - STRIDE - 1] + tmp[i - STRIDE + 1] + tmp[i + STRIDE - 1] + tmp[i + STRIDE + 1]) / 16;
-        const e = tmp[i] - avg;
-        if (e > 0) wear[i] = Math.max(round[i] - ROUND_DROP, tmp[i] - e * CREST_ROUND * w);
+    const next: number[] = [];
+    for (const i of active) {
+      if (wearW[i] <= 0 && fillW[i] <= 0) continue;
+      const avg =
+        (4 * tmp[i] + 2 * (tmp[i - 1] + tmp[i + 1] + tmp[i - STRIDE] + tmp[i + STRIDE]) +
+          tmp[i - STRIDE - 1] + tmp[i - STRIDE + 1] + tmp[i + STRIDE - 1] + tmp[i + STRIDE + 1]) / 16;
+      const e = tmp[i] - avg;
+      let h = tmp[i];
+      if (e > eMax && wearW[i] > 0) h = Math.max(round[i] - ROUND_DROP, tmp[i] - 0.5 * (e - eMax) * wearW[i]);
+      else if (e < -eMax && fillW[i] > 0) h = Math.min(round[i] + ROUND_FILL, tmp[i] - 0.5 * (e + eMax) * fillW[i]);
+      if (Math.abs(h - tmp[i]) < 0.005) continue;
+      wear[i] = h;
+      for (const o of [0, -1, 1, -STRIDE, STRIDE, -STRIDE - 1, -STRIDE + 1, STRIDE - 1, STRIDE + 1]) {
+        const j = i + o, jz = Math.floor(j / STRIDE), jx = j - jz * STRIDE;
+        if (jz < 1 || jz >= N || jx < 1 || jx >= N || mark[j] === it + 1) continue;
+        mark[j] = it + 1;
+        next.push(j);
       }
+    }
+    active = next;
   }
   for (let i = 0; i < n; i++) ROUND[i] = wear[i] - round[i];
 }
@@ -1149,7 +1171,7 @@ function gridHeight(x: number, z: number): number {
 /** La montaña como se ve: la forma, con las crestas redondeadas (sculptRock, 3). */
 function mountainRenderHeight(x: number, z: number): number {
   const h = mountainShape(x, z);
-  return inBase(x, z) ? h : h + sample(CREST, x, z) + (P.terrainRound > 0 ? sample(ROUND, x, z) * P.terrainRound : 0);
+  return inBase(x, z) ? h : h + sample(CREST, x, z) + (P.terrainRound > 0 ? sample(ROUND, x, z) * Math.min(1, P.terrainRound / 2) : 0);
 }
 
 /** La forma de la montaña (sin la cueva: el hueco lo recorta el dibujo). */
