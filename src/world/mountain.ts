@@ -977,6 +977,25 @@ function sample(arr: ArrayLike<number>, x: number, z: number): number {
   const a = arr[i], b = arr[i + 1], c = arr[i + STRIDE], d = arr[i + STRIDE + 1];
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
+/**
+ * La grilla leída con una curva (B-spline cúbica: 4×4 puntos) en vez de
+ * rectas entre punto y punto: sin aristas entre celdas. Un frente a pique
+ * que corre en diagonal a la grilla ya no queda en dientes, ni una pared en
+ * facetas; las puntas se redondean apenas. Solo para el dibujo.
+ */
+function sampleSmooth(arr: ArrayLike<number>, x: number, z: number): number {
+  const fx = (x + EXT) / CELL, fz = (z + EXT) / CELL;
+  const ix = Math.floor(fx), iz = Math.floor(fz);
+  if (ix < 1 || iz < 1 || ix > N - 2 || iz > N - 2) return sample(arr, x, z);
+  const tx = fx - ix, tz = fz - iz;
+  const ux = 1 - tx, uz = 1 - tz;
+  const x0 = (ux * ux * ux) / 6, x1 = (3 * tx * tx * tx - 6 * tx * tx + 4) / 6, x3 = (tx * tx * tx) / 6, x2 = 1 - x0 - x1 - x3;
+  const z0 = (uz * uz * uz) / 6, z1 = (3 * tz * tz * tz - 6 * tz * tz + 4) / 6, z3 = (tz * tz * tz) / 6, z2 = 1 - z0 - z1 - z3;
+  const row = (r: number) => x0 * arr[r] + x1 * arr[r + 1] + x2 * arr[r + 2] + x3 * arr[r + 3];
+  const r0 = (iz - 1) * STRIDE + ix - 1;
+  return z0 * row(r0) + z1 * row(r0 + STRIDE) + z2 * row(r0 + 2 * STRIDE) + z3 * row(r0 + 3 * STRIDE);
+}
+
 function nearestIndex(x: number, z: number): number {
   const ix = Math.min(N, Math.max(0, Math.round((x + EXT) / CELL)));
   const iz = Math.min(N, Math.max(0, Math.round((z + EXT) / CELL)));
@@ -1129,14 +1148,20 @@ function mountainPolish(x: number, z: number, out: [number, number]): void {
 }
 
 /** La montaña como se ve: la forma, con las crestas redondeadas (sculptRock, 3). */
+const POL: [number, number] = [0, 0];
 function mountainRenderHeight(x: number, z: number): number {
-  const h = mountainShape(x, z);
-  return inBase(x, z) ? h : h + sample(CREST, x, z);
+  if (inBase(x, z)) return mountainShape(x, z);
+  // La grilla con la curva, donde se puede: lo que baja (puntas, crestas),
+  // lejos de donde se pisa; lo que sube (el pie de las paredes), más lejos.
+  let dg = sampleSmooth(HMAP, x, z) - sample(HMAP, x, z);
+  mountainPolish(x, z, POL);
+  dg *= dg < 0 ? POL[0] : POL[1];
+  return mountainShape(x, z, dg) + sample(CREST, x, z);
 }
 
 /** La forma de la montaña (sin la cueva: el hueco lo recorta el dibujo). */
-function mountainShape(x: number, z: number): number {
-  const h = gmCut(x, z, geoCut(x, z, stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z))))));
+function mountainShape(x: number, z: number, dg = 0): number {
+  const h = gmCut(x, z, geoCut(x, z, stairCut(x, z, bridgeCut(x, z, nicheCut(x, z, gridHeight(x, z) + dg + detail(x, z) + ledgeBump(x, z) + craterHeight(x, z) + pillarAt(x, z))))));
   return h + poolHeight(x, z, h);
 }
 
@@ -1981,3 +2006,4 @@ export const MOUNTAIN_INFO = {
   zoneTops: ZONE_TOPS,
   coneSlopeAt: coneSlope,
 };
+
