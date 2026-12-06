@@ -52,7 +52,59 @@ export const STRATA_AVG = [0, 1, 2].map((j) => STRATA_PAL.reduce((a, c) => a + c
  */
 function llanoRaw(x: number, z: number): number {
   const rise = 3.2 * (1 - smoothstep(0, 120, z - frontRaw(x)));
-  return 0.3 + rise + (fbm(x / 85 + 11, z / 85 - 4, 3) - 0.5) * 1.6 + (valueNoise(x / 19 + 3, z / 19 - 8) - 0.5) * 0.35 + dunes(x, z) + fanAt(x, z);
+  const g = 0.3 + rise + (fbm(x / 85 + 11, z / 85 - 4, 3) - 0.5) * 1.6 + (valueNoise(x / 19 + 3, z / 19 - 8) - 0.5) * 0.35 + dunes(x, z) + fanAt(x, z);
+  const m = massifAt(x, z);
+  return m > g ? smax(g, m, 4) : g;
+}
+
+/**
+ * Los macizos del fondo: lo que queda de la misma meseta, que el desierto
+ * fue comiendo. Pocos y grandes, detrás y a los costados de la partida (a
+ * 100-200 m: la bruma los aclara). Paredes casi a pique con canaletas, la
+ * cima redondeada (nunca en punta), un escalón de derrumbe al pie y la arena
+ * subida contra ellos. Sin nada raro: es geografía, no una colección.
+ * x, z, radio, alto, giro, estiramiento.
+ */
+const MASSIFS: [number, number, number, number, number, number][] = [
+  [-12, 562, 26, 44, 0.4, 1.5],
+  [104, 568, 20, 34, -0.3, 1.3],
+  [-138, 530, 30, 58, 1.1, 1.25],
+  [172, 515, 22, 40, 0.2, 1.6],
+];
+
+function massifAt(x: number, z: number): number {
+  let best = -Infinity;
+  for (const [mx, mz, R, H, yaw, st] of MASSIFS) {
+    const reach = R * st * 2.3;
+    if (Math.abs(x - mx) > reach || Math.abs(z - mz) > reach) continue;
+    const dx = x - mx, dz = z - mz;
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    const u = (dx * c + dz * sn) / st, v = -dx * sn + dz * c;
+    const d = Math.hypot(u, v);
+    const ang = Math.atan2(v, u);
+    // La planta: bahías y espolones, y canaletas verticales en la pared.
+    const rr = R * (0.88 + 0.24 * fbm(Math.cos(ang) * 1.6 + mx * 0.01, Math.sin(ang) * 1.6 + mz * 0.01, 3) + 0.025 * Math.sin(ang * Math.round(R * 0.9) + 3 * valueNoise(ang * 3, mx)));
+    const s = d / rr;
+    if (s > 2.3) continue;
+    // Arriba: casi plana, redondeada hacia el borde.
+    const top = H * (1 - 0.1 * s * s) + (fbm(x / 14 + mx, z / 14 - mz, 2) - 0.5) * H * 0.1;
+    const cliff = 1 - smoothstep(0.9, 1.0, s);
+    // El escalón de derrumbe y la arena contra el pie.
+    const bench = H * 0.26 * (1 - smoothstep(1.0, 1.35, s)) * (0.7 + 0.6 * valueNoise(ang * 4 + mx, 2));
+    const apron = H * 0.12 * (1 - smoothstep(1.2, 2.2, s));
+    best = Math.max(best, Math.max(top * cliff, bench, apron));
+  }
+  return best;
+}
+
+/** Cuánto es pared de macizo (0..1): para los estratos. */
+function massifRock(x: number, z: number): number {
+  let w = 0;
+  for (const [mx, mz, R, , , st] of MASSIFS) {
+    const d = Math.hypot(x - mx, z - mz);
+    if (d < R * st * 1.6) w = Math.max(w, 1 - smoothstep(R * 0.9, R * st * 1.5, d));
+  }
+  return w;
 }
 
 /**
@@ -748,7 +800,7 @@ export function slotAt(x: number, z: number): number {
 /** Cuánto es arenisca en capas acá (0..1): el macizo, los bloques y el talud. */
 export function strataWeight(x: number, z: number): number {
   if (!inBase(x, z)) return 0;
-  let w = smoothstep(-45, -8, mesaInside(x, z));
+  let w = Math.max(smoothstep(-45, -8, mesaInside(x, z)), massifRock(x, z));
   if (w >= 1) return 1;
   // Las torres (en pie) también; los bloques caídos no: rodaron, sus capas
   // quedaron para cualquier lado (ver blockAt).
