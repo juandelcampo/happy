@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
 import type { Physics } from '../physics.ts';
-import { heightAt, terrain } from './terrain.ts';
+import { boulderCenterY, heightAt, terrain } from './terrain.ts';
 import { slabModel } from './scene.ts';
 import { L, t, type Text } from '../i18n.ts';
 import { carvedText } from './carvedTexture.ts';
@@ -320,7 +320,7 @@ export class Inscriptions {
       .sort((a, b) => a.d - b.d)[0];
     if (near && near.d < 15) {
       const o = near.o;
-      const center = new THREE.Vector3(o.x, heightAt(o.x, o.z) + o.size * 0.45, o.z);
+      const center = new THREE.Vector3(o.x, boulderCenterY(o), o.z);
       let rockMesh: THREE.Mesh | null = null;
       scene.traverse((m) => {
         if (!rockMesh && (m as THREE.Mesh).isMesh && m.position.distanceTo(center) < 0.3) rockMesh = m as THREE.Mesh;

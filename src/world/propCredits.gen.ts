@@ -49,6 +49,7 @@ export const PROP_CREDITS = {
   stairsRound: { title: "Stone circular stairs", author: "jagoda", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/stone-circular-stairs-07c8ef933c23470eb35ef21c02af1284" },
   stoneBaby: { title: "Reachy-Stone Baby Series", author: "Carriage Way Cemetery", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/reachy-stone-baby-series-4496e5c80ea64df2a3bb75fa020e9d42" },
   rockBig: { title: "Rock", author: "IDALGAME", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/rock-3f40a31b238540d394a31f317d00df3d" },
+  rocksPack: { title: "Free Pack - Rocks Stylized", author: "PolyOne Studio", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/free-pack-rocks-stylized-7c60b4d1b8ab4187965f30c5e0212fc0" },
   bird: { title: "Hummingbird – Rigged, 6 Animations (Open Bill)", author: "Animal Animator", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/hummingbird-rigged-6-animations-open-bill-d9b448ac1025485e843d54bebf35390a" },
   tree: { title: "Tree", author: "farhad.Guli", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/tree-7016d1d32fe748f0a8b3f5eb39374bc4" },
 } as const;

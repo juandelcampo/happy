@@ -6,7 +6,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from './config.ts';
 import { ROCK_AXES, ROCK_COM, buildRockHullPoints } from './world/rockShape.ts';
-import { heightAt, terrain } from './world/terrain.ts';
+import { boulderCenterY, heightAt, terrain } from './world/terrain.ts';
 
 export const PHYSICS_DT = 1 / 60;
 
@@ -107,7 +107,7 @@ export function createPhysics(): Physics {
     const y = heightAt(o.x, o.z);
     let desc: RAPIER.ColliderDesc;
     if (o.kind === 'boulder') {
-      desc = R.ColliderDesc.ball(o.size).setTranslation(o.x, y + o.size * 0.45, o.z);
+      desc = R.ColliderDesc.ball(o.size).setTranslation(o.x, boulderCenterY(o), o.z);
     } else if (o.kind === 'relic') {
       // Como la piedra del jugador, apenas hundida: una bola alcanza.
       desc = R.ColliderDesc.ball(o.size * 0.92).setTranslation(o.x, y + o.size * 0.72, o.z);

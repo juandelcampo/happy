@@ -1379,6 +1379,41 @@ function nicheCut(x: number, z: number, h: number): number {
   return h;
 }
 
+// Rocas sueltas a lo largo de todo el camino nuevo (variedad: las dibuja
+// scene.ts con las formas de los packs): al pie de las paredes, de un lado o
+// del otro, nunca dentro del ancho del camino; más grandes donde hay lugar.
+{
+  const rr = mulberry32(31);
+  for (const p of PIECES) {
+    if (p.kind !== 'leg' || !p.sector || p.alt) continue;
+    for (let i = 4; i < p.xs.length - 4; i += 4 + Math.floor(rr() * 4)) {
+      const x = p.xs[i], z = p.zs[i];
+      const tx = p.xs[i + 1] - p.xs[i - 1], tz = p.zs[i + 1] - p.zs[i - 1], tl = Math.hypot(tx, tz) || 1;
+      const side = rr() < 0.5 ? 1 : -1;
+      const nx = (-tz / tl) * side, nz = (tx / tl) * side;
+      const h0 = p.hs[i];
+      // El pie de la pared (o el borde, si del lado de afuera baja).
+      let foot = -1;
+      for (let d = p.halfWidth; d <= p.halfWidth + 10; d += 0.5)
+        if (Math.abs(sample(HMAP, x + nx * d, z + nz * d) - h0) > 1.2) { foot = d; break; }
+      const room = (foot < 0 ? p.halfWidth + 10 : foot) - p.halfWidth;
+      const big = room > 5 && rr() < 0.35;
+      const size = big ? 1.4 + rr() * 1.2 : 0.45 + rr() * 0.8;
+      // Que apoye en el piso, no en la cara de la pared: se acerca al camino
+      // hasta que el suelo fino (no la grilla) esté a la altura del camino.
+      const min = p.halfWidth + 0.3 + size * 0.6;
+      let off = Math.max(min, foot < 0 ? p.halfWidth + 2 + rr() * 4 : foot - size * 0.3);
+      while (off > min && Math.abs(mountainRenderHeight(x + nx * off, z + nz * off) - h0) > 0.6) off -= 0.25;
+      if (Math.abs(mountainRenderHeight(x + nx * off, z + nz * off) - h0) > 0.9) continue;
+      const ox = x + nx * off, oz = z + nz * off;
+      if (LANDINGS.some((l) => Math.hypot(l.x - ox, l.z - oz) < 12)) continue;
+      if (pillarNear(ox, oz, 1.5)) continue;
+      if (OBST.some((o) => Math.hypot(o.x - ox, o.z - oz) < o.size + size + 1)) continue;
+      OBST.push({ kind: 'boulder', x: ox, z: oz, size });
+    }
+  }
+}
+
 // Por dónde entra el camino a la explanada de la cima (el cartel la mira de frente).
 const SUMMIT_ENTRY = (() => {
   const route = routePolyline().filter((p) => p.kind !== 'summit');

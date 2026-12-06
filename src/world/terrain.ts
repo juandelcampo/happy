@@ -248,3 +248,14 @@ export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
+
+/**
+ * El centro de una roca suelta (la bola de su choque y el dibujo): en lo más
+ * bajo de su huella. Al pie de una pared el suelo del centro ya sube, y
+ * apoyada ahí quedaba colgada.
+ */
+export function boulderCenterY(o: { x: number; z: number; size: number }): number {
+  const e = o.size * 0.7;
+  const low = Math.min(heightAt(o.x, o.z), heightAt(o.x + e, o.z), heightAt(o.x - e, o.z), heightAt(o.x, o.z + e), heightAt(o.x, o.z - e));
+  return low + o.size * 0.45;
+}

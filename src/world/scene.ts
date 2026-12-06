@@ -7,13 +7,14 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { ROCK_MODEL } from './rockModel.ts';
 import { buildRockGeometry } from './rockShape.ts';
 import { buildRuins } from './ruins.ts';
 import { CloudSea } from './cloudSea.ts';
 import { Sign } from './sign.ts';
 import { Sky } from './sky.ts';
-import { heightAt, smoothstep, terrain } from './terrain.ts';
+import { boulderCenterY, heightAt, smoothstep, terrain } from './terrain.ts';
 import { meshHeightAt, TerrainMesh } from './terrainMesh.ts';
 
 export interface World3D {
@@ -266,7 +267,7 @@ function buildObstacles(): THREE.Group {
     if (o.kind === 'boulder') {
       const m = new THREE.Mesh(boulderGeo, stoneMat);
       m.scale.setScalar(o.size);
-      m.position.set(o.x, y + o.size * 0.45, o.z);
+      m.position.set(o.x, boulderCenterY(o), o.z);
       m.rotation.set(o.x, o.z, 0);
       m.castShadow = m.receiveShadow = true;
       group.add(m);
@@ -290,15 +291,18 @@ function buildObstacles(): THREE.Group {
     }
   }
   if (treeSlots.length) loadTrees(treeSlots);
-  // Las rocas de la ruta pasan a ser bloques de laja, del tamaño de su
-  // colisión (una bola): una caja de lado ~1,6 r se mete casi entera en ella.
+  // Las rocas de la ruta pasan a ser bloques de laja o una de las rocas de
+  // los packs (variedad), del tamaño de su colisión (una bola): una caja de
+  // lado ~1,6 r se mete casi entera en ella.
   if (boulders.length)
-    slabModel()
-      .then(({ geometry, material }) => {
+    Promise.all([slabModel(), rockVariants().catch(() => [])])
+      .then(([slab, variants]) => {
+        const shapes = [slab, slab, ...variants];
         boulders.forEach((m, i) => {
+          const h = (k: number) => (((Math.sin((i + 1) * k) * 43758.5453) % 1) + 1) % 1;
+          const { geometry, material } = shapes[Math.floor(h(41.3) * shapes.length)];
           m.geometry = geometry;
           m.material = material;
-          const h = (k: number) => (((Math.sin((i + 1) * k) * 43758.5453) % 1) + 1) % 1;
           // Dentro de la bola de la colisión: ningún eje pasa de 0,85 r.
           m.scale.set(m.scale.x * (0.6 + h(12.9) * 0.25), m.scale.y * (0.5 + h(78.2) * 0.35), m.scale.z * (0.6 + h(37.7) * 0.25));
           m.rotation.set(h(5.1) < 0.5 ? Math.PI : 0, h(9.7) * Math.PI * 2, (h(3.3) - 0.5) * 0.3, 'YXZ');
@@ -537,6 +541,51 @@ export function slabModel() {
     return { geometry: g, material };
   });
   return slabPromise;
+}
+
+/**
+ * Las rocas de los packs (propPlaces: rocksPack, rockBig), cada una suelta,
+ * con radio ~1 por eje como la laja. Su color, llevado al de la roca del
+ * lugar (vienen grises, de otro juego).
+ */
+let variantsPromise: Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material }[]> | null = null;
+function rockVariants() {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const tint = new THREE.Color(0xd9c2a0);
+  variantsPromise ??= Promise.all(['rocksPack', 'rockBig'].map((k) => loader.loadAsync(`${import.meta.env.BASE_URL}models/props/${k}.glb`))).then((gs) => {
+    const out: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
+    const mats = new Map<THREE.Material, THREE.Material>();
+    for (const gltf of gs) {
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+        g.computeBoundingBox();
+        const b = g.boundingBox!;
+        const c = b.getCenter(new THREE.Vector3());
+        const half = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+        if (Math.min(half.x, half.y, half.z) <= 0) return;
+        g.translate(-c.x, -c.y, -c.z);
+        g.applyMatrix4(new THREE.Matrix4().makeScale(1 / half.x, 1 / half.y, 1 / half.z));
+        g.computeBoundingSphere();
+        const src = mesh.material as THREE.MeshStandardMaterial;
+        let mat = mats.get(src);
+        if (!mat) {
+          const m = src.clone();
+          m.color.multiply(tint);
+          m.roughness = 1;
+          m.metalness = 0;
+          m.envMapIntensity = 0;
+          mats.set(src, (mat = m));
+        }
+        out.push({ geometry: g, material: mat });
+      });
+    }
+    return out;
+  });
+  return variantsPromise;
 }
 
 /** Cambia la forma provisoria de las lajas por el modelo. */

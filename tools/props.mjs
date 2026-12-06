@@ -74,6 +74,7 @@ const LIST = {
   stairsRound: [C + 'stone_circular_stairs-compressed.glb', 1024, 0],
   stoneBaby: [C + 'reachy-stone_baby_series-compressed.glb', 1024, 0.003],
   rockBig: [C + 'rock-compressed.glb', 1024, 0],
+  rocksPack: [C + 'free_pack_-_rocks_stylized-compressed.glb', 1024, 0],
   // Vivos.
   bird: ['hummingbird__rigged_6_animations_open_bill.glb', 512, 0],
   tree: ['tree (3)-compressed.glb', 512, 0.003],
