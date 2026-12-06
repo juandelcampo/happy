@@ -93,6 +93,52 @@ const COLUMNS: Place[] = (() => {
   }));
 })();
 
+/**
+ * El anillo del cráter: columnas altas en ronda, alrededor de donde cae la
+ * piedra. Por los dos huecos (hacia la montaña y hacia el llano) pasa el
+ * camino. Unas en pie, otras partidas o caídas hace mucho, medio enterradas.
+ * Una la rompe la piedra al caer (STRUCK): de ella queda el muñón y, tirada
+ * hacia el cráter, la parte de arriba.
+ */
+export const STRUCK = {
+  x: 35.0,
+  z: 474.0,
+  /** Lo que queda en pie (m) y lo que se partió (m). */
+  stump: 4.4,
+  top: 5.2,
+  /** Hacia dónde cae lo de arriba (horizontal, unitario): con la piedra, que lo empuja de refilón. */
+  dx: 0.35,
+  dz: 0.937,
+  part: 0,
+};
+
+const RING: Place[] = (() => {
+  const col = { key: 'columns' as const, byHeight: true, scale3: [0.8, 1, 0.8] as [number, number, number], color: 0xe2d4bc, bright: 5.5, dirt: 0.35 };
+  // Acostada a lo largo de (dx, dz) (lo de arriba de la columna hacia ese lado).
+  const lying = (dx: number, dz: number) => Math.atan2(dx, dz) - Math.PI;
+  const tan = (deg: number) => {
+    const t = (deg * Math.PI) / 180;
+    return lying(-Math.sin(t), Math.cos(t));
+  };
+  const S = STRUCK;
+  return [
+    // La que rompe la piedra: el muñón, y lo de arriba tirado hacia el cráter.
+    { ...col, at: { x: S.x, z: S.z }, size: S.stump, part: 3, sink: 0.3, worldYaw: 0.4, block: 1.0 },
+    { ...col, at: { x: S.x + S.dx * (S.top / 2 + 1.2), z: S.z + S.dz * (S.top / 2 + 1.2) }, size: S.top, part: 2, sink: 0.35, tilt: [Math.PI / 2, 0.06], worldYaw: lying(S.dx, S.dz), block: 1.1 },
+    // Del otro lado del hueco de la montaña, en pie.
+    { ...col, at: { x: 48.2, z: 474.5 }, size: 11.2, part: 0, sink: 0.4, worldYaw: 1.3, block: 1.0 },
+    { ...col, at: { x: 53.6, z: 479.3 }, size: 9.6, part: 2, sink: 0.5, worldYaw: 2.9, tilt: [0.04, -0.03], block: 1.0 },
+    // Un muñón bajo, casi tapado.
+    { ...col, at: { x: 53.1, z: 487.3 }, size: 3.1, part: 1, sink: 0.7, worldYaw: 5.1, block: 0.9 },
+    // Caída hace mucho: acostada en la ronda, medio enterrada.
+    { ...col, at: { x: 50.2, z: 493.7 }, size: 9.1, part: 0, sink: 0.55, tilt: [Math.PI / 2, 0], worldYaw: tan(50), block: 1.2 },
+    // Del otro lado del hueco del llano.
+    { ...col, at: { x: 36.1, z: 493.7 }, size: 10.4, part: 1, sink: 0.4, worldYaw: 0.8, block: 1.0 },
+    { ...col, at: { x: 30.8, z: 488.7 }, size: 9.0, part: 3, sink: 0.5, worldYaw: 3.7, tilt: [0, 0.06], block: 1.0 },
+    { ...col, at: { x: 31.3, z: 481.5 }, size: 7.8, part: 2, sink: 0.6, tilt: [Math.PI / 2, 0], worldYaw: tan(195), block: 1.2 },
+  ];
+})();
+
 // Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
 // los del macizo (massif.ts): el pueblo, las agujas, la escalera (tres), la
 // cornisa, la hondonada, los túneles, el agua quieta, el gran muro (tres),
@@ -185,6 +231,7 @@ export const PLACES: Place[] = [
   // en la arena que otros, alguno apenas torcido; el camino pasa entre ellos.
   // De qué templo eran, no se sabe.
   ...COLUMNS,
+  ...RING,
   { key: 'chair', at: { x: -37.4, z: 69.4 }, size: 1.02, byHeight: true, block: 0.5, color: 0xe8e4da, dirt: 0.5, pad: 2.4 },
   { key: 'flask', at: { x: -37.92, z: 69.58 }, size: 0.32, byHeight: true, bright: 2.5 },
   { key: 'radio', at: { x: -36.5, z: 69.0 }, size: 0.5, yaw: 0.4 },
