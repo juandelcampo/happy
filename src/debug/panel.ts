@@ -164,6 +164,7 @@ export class DebugPanel {
     wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
+    wx.add(P, 'skyWhite', 0, 1, 0.01).name('aire: cielo blanco grisáceo');
     wx.add(P, 'sandDiffuse', 0, 1, 0.01).name('aire: luz difusa abajo');
     wx.add(P, 'airNight', 0, 1, 0.01).name('aire: bruma de noche (abajo)');
     wx.add(P, 'airDawn', 0, 1, 0.01).name('aire: limpio al amanecer (abajo)');

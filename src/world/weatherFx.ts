@@ -34,6 +34,7 @@ export class WeatherFx {
   private ochre = new THREE.Color(0xaf8d52);
   private ochreLum = 0;
   private tint = new THREE.Color();
+  private skyAir = new THREE.Color();
   /** Altura del pie de la montaña: ahí la capa baja de polvo es más densa. */
   private baseY = 0;
   private snowAir = new THREE.Color();
@@ -148,9 +149,16 @@ export class WeatherFx {
       this.precip.setTint(fog.color);
       // En la arena el cielo también es aire: sin horizonte, del mismo color.
       // El cielo, velado por el aire en toda la subida; limpio solo en la cima.
-      const veil = P.skyVeil * (1 - w.clear) * air;
-      world.sky.setFog(fog.color, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
-      haze.farCol.copy(fog.color);
+      // Todo el día tapado (blanco grisáceo, el aire cargado); de noche, en
+      // la llegada, un poco menos (bruma, alguna estrella).
+      const preDawn = 1 - ss(tod, 0.012, 0.04);
+      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn);
+      // El color del cielo velado: el del aire, pero más blanco y gris.
+      const L = lum(fog.color);
+      this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
+      world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
+      // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
+      haze.farCol.copy(this.skyAir);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
       // el cielo, deja las masas como siluetas contra él. Adentro de la nube
       // y en la tormenta, no (ahí el aire es blanco); en la arena, poco (el
