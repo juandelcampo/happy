@@ -189,7 +189,7 @@ export class ProtoAudio {
     this.rockAir.frequency.value = 20000;
     this.rockAir.Q.value = 0.5;
     this.rockPan = this.ctx.createPanner();
-    this.rockPan.panningModel = 'HRTF';
+    this.rockPan.panningModel = 'equalpower';
     this.rockPan.distanceModel = 'linear';
     this.rockPan.rolloffFactor = 0; // el volumen por distancia lo llevamos a mano
     // Todo lo de la piedra más opaco: estante de agudos −12 dB desde 1,2 kHz
@@ -209,7 +209,7 @@ export class ProtoAudio {
     this.farEcho = this.ctx.createConvolver();
     this.farEcho.buffer = echo.buffer;
     this.fallPan = this.ctx.createPanner();
-    this.fallPan.panningModel = 'HRTF';
+    this.fallPan.panningModel = 'equalpower';
     this.fallPan.distanceModel = 'linear';
     this.fallPan.rolloffFactor = 0; // la distancia la lleva cada sonido
     const fallDull = this.ctx.createBiquadFilter();
@@ -221,9 +221,9 @@ export class ProtoAudio {
     // Contra la pared, todo retumba un poco.
     const fallWet = this.ctx.createGain();
     fallWet.gain.value = 0.35;
-    const fallEcho = this.ctx.createConvolver();
-    fallEcho.buffer = echo.buffer;
-    this.fallIn.connect(fallWet).connect(fallEcho).connect(this.master);
+    // El mismo eco que la piedra (una reverb es lo que más pesa en el hilo de
+    // audio: con una por cosa, el sonido se cortaba).
+    this.fallIn.connect(fallWet).connect(echo);
 
     // Partículas: banco de chasquidos de milisegundos (ver particle()).
     this.clicks = this.makeClickBank();
@@ -1032,7 +1032,7 @@ export class ProtoAudio {
       lp.type = 'lowpass';
       lp.frequency.value = 6500;
       pan = this.ctx.createPanner();
-      pan.panningModel = 'HRTF';
+      pan.panningModel = 'equalpower';
       pan.distanceModel = 'inverse';
       pan.refDistance = 10;
       pan.rolloffFactor = 0.45;
@@ -1041,8 +1041,21 @@ export class ProtoAudio {
       const wet = this.ctx.createGain();
       wet.gain.value = 0.42;
       const rev = this.ctx.createConvolver();
-      rev.buffer = this.makeHall(3.4);
-      lp.connect(wet).connect(rev).connect(this.ctx.destination);
+      rev.buffer = this.makeHall(2.0);
+      wet.connect(rev).connect(this.ctx.destination);
+      // La reverb, enchufada solo mientras suena: un <audio> en pausa le sigue
+      // mandando ceros y la reverb los procesa igual (era lo que más pesaba en
+      // el hilo de audio y lo hacía cortarse, toda la subida).
+      let on = false;
+      const plug = (v: boolean) => {
+        if (v === on) return;
+        on = v;
+        if (v) lp.connect(wet);
+        else lp.disconnect(wet);
+      };
+      el.addEventListener('playing', () => plug(true));
+      for (const ev of ['pause', 'ended', 'emptied']) el.addEventListener(ev, () => plug(false));
+      plug(!el.paused);
       this.placed.set(el, pan);
     }
     pan.positionX.value = at.x;
