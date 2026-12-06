@@ -47,6 +47,8 @@ export interface Place {
   y?: number;
   worldYaw?: number;
   scale3?: [number, number, number];
+  /** Tallado en la montaña: la roca de las paredes (la misma textura, proyectada en el mundo, del color de la pared de al lado). */
+  carved?: boolean;
 }
 
 const OUT = -Math.PI / 2;
@@ -122,7 +124,7 @@ export const PLACES: Place[] = [
       // La losa de abajo del modelo, bajo la calle (asomaba como un cajón).
       sink: hs.key === 'massing22' ? 0.3 : hs.size * 0.12,
       block: deep / 2 - 0.5,
-      dirt: 0.15,
+      carved: true,
     };
   }),
 

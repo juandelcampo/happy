@@ -11,7 +11,8 @@ import type { Physics } from '../physics.ts';
 import type { PropKey } from './propCredits.gen.ts';
 import { type Resolved, computeBlockers, groundUnder, resolvePlaces } from './propPlaces.ts';
 import { POOL, poolSite, poolWobble } from './pool.ts';
-import { heightAt } from './terrain.ts';
+import { heightAt, terrain } from './terrain.ts';
+import { P as CFG } from '../config.ts';
 import { slabModel } from './scene.ts';
 
 /** m: más lejos que esto no se dibujan (la niebla ya los tapó). */
@@ -98,6 +99,55 @@ function prepare(key: PropKey, scene: THREE.Group): THREE.Group {
   scene.traverse((o) => (skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true));
   holder.userData.skinned = skinned;
   return holder;
+}
+
+/**
+ * La roca de las paredes (terrainMesh.ts: marble_cliff_03) sobre un modelo:
+ * proyectada desde los tres ejes en coordenadas del mundo, a la misma
+ * escala que en la pared, así la casa parece tallada en la misma piedra.
+ * `color`: el de la pared de al lado (como los vértices del terreno).
+ */
+let cliffTex: { map: THREE.Texture; arm: THREE.Texture } | null = null;
+function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
+  if (!cliffTex) {
+    const loader = new THREE.TextureLoader();
+    const tex = (name: string, srgb: boolean) => {
+      const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    cliffTex = { map: tex('marble_cliff_03_diff_1k.jpg', true), arm: tex('marble_cliff_03_arm_1k.jpg', false) };
+  }
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 });
+  const { map, arm } = cliffTex;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.cliffMap = { value: map };
+    sh.uniforms.cliffArm = { value: arm };
+    // El color medio de la textura (lineal): aporta el detalle, el color lo pone `color`.
+    sh.uniforms.cliffGain = { value: new THREE.Vector3(1 / 0.34, 1 / 0.216, 1 / 0.113) };
+    sh.uniforms.cliffScale = { value: CFG.doreCliffScale };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCW;\nvarying vec3 vCN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCW;\nvarying vec3 vCN;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;')
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        vec3 cw = pow(abs(normalize(vCN)) + 1e-3, vec3(4.0));
+        cw /= cw.x + cw.y + cw.z;
+        vec2 ux = vCW.zy / cliffScale, uy = vCW.xz / cliffScale, uz = vCW.xy / cliffScale;
+        vec3 side = texture2D(cliffMap, ux).rgb * cw.x + texture2D(cliffMap, uy).rgb * cw.y + texture2D(cliffMap, uz).rgb * cw.z;
+        float ao = texture2D(cliffArm, ux).r * cw.x + texture2D(cliffArm, uy).r * cw.y + texture2D(cliffArm, uz).r * cw.z;
+        vec3 tRock = side * cliffGain * mix(1.0, ao, 0.8);
+        vec3 over = max(tRock - 1.0, 0.0);
+        tRock = min(tRock, vec3(1.0)) + over / (1.0 + over * 1.4);
+        diffuseColor.rgb *= tRock;`,
+      );
+  };
+  return mat;
 }
 
 /**
@@ -503,6 +553,21 @@ export class Props {
           return c;
         };
         m.material = Array.isArray(m.material) ? m.material.map(lift) : lift(m.material);
+      });
+    }
+    if (p.carved) {
+      // El color de la pared alrededor (a media altura, empinada).
+      const T = terrain(), rgb: [number, number, number] = [0, 0, 0], sum = [0, 0, 0];
+      const R = p.size * 0.7, y = heightAt(r.x, r.z) + p.size * 0.5;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        T.colorAt(r.x + Math.cos(a) * R, r.z + Math.sin(a) * R, 70, rgb, y);
+        for (let j = 0; j < 3; j++) sum[j] += rgb[j] / 8;
+      }
+      const mat = carvedMaterial(new THREE.Color().setRGB(sum[0], sum[1], sum[2]));
+      inner.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.material = mat;
       });
     }
     // Volcado alrededor de su base.
