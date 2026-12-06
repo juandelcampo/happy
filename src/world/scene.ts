@@ -4,6 +4,7 @@
 
 import { accelerateRaycast } from './fastRaycast.ts';
 import * as THREE from 'three';
+import { buildOverhang } from './overhang.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -96,6 +97,8 @@ export function buildWorld(): World3D {
   scene.add(Object.assign(buildObstacles(), { name: 'obstaculos' }));
   scene.add(buildOutcrops());
   scene.add(buildRuins(T.ruins ?? []));
+  const overhang = buildOverhang();
+  if (overhang) scene.add(overhang);
 
   // Piedritas visibles cerca del jugador. Cerca, tres formas de canto rodado
   // con detalle y sombreado liso; más lejos, una simple (no se distingue).

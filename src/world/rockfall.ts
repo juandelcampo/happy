@@ -26,7 +26,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
 import { heightAt, terrain } from './terrain.ts';
-import { nearBridge, nearStair } from './massif.ts';
+import { nearBridge, nearOverhang, nearStair } from './massif.ts';
 
 type Role = 'big' | 'move' | 'pass' | 'grit';
 type Trigger = 'landing' | 'approach' | 'behind';
@@ -282,7 +282,7 @@ export class Rockfall {
     if (i < 1 || i >= this.route.length - 1) return null;
     const p = this.route[i];
     // Sobre el puente, no (la pared queda lejos, del otro lado del tajo).
-    if (nearBridge(p.x, p.z, 12) || nearStair(p.x, p.z, 10)) return null;
+    if (nearBridge(p.x, p.z, 12) || nearStair(p.x, p.z, 10) || nearOverhang(p.x, p.z, 12)) return null;
     const a = this.route[i - 1], b = this.route[i + 1];
     let tx = b.x - a.x, tz = b.z - a.z;
     const tl = Math.hypot(tx, tz) || 1;

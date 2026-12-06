@@ -38,6 +38,13 @@ const BOX = new THREE.Vector3(36, 24, 36); // caja alrededor de la cámara (m)
 const HMAP = 64; // celdas de la imagen de alturas
 const HSIZE = 44; // m que cubre
 
+/**
+ * Techos: lo que tapa la lluvia y la nieve aunque no sea el suelo (la roca
+ * que cuelga sobre la cornisa). Cada uno da la altura de su techo en (x, z),
+ * o null fuera: ahí no cae nada por debajo.
+ */
+export const PRECIP_ROOFS: ((x: number, z: number) => number | null)[] = [];
+
 /** Funciones comunes de los shaders: azar y altura del suelo. */
 const common = /* glsl */ `
 uniform sampler2D hmap;
@@ -655,7 +662,12 @@ export class Precipitation {
     const cell = HSIZE / HMAP;
     for (let r = 0; r < rows && b.row < HMAP; r++, b.row++) {
       const z = b.z - HSIZE / 2 + (b.row + 0.5) * cell;
-      for (let c = 0; c < HMAP; c++) this.hback[b.row * HMAP + c] = heightAt(b.x - HSIZE / 2 + (c + 0.5) * cell, z);
+      for (let c = 0; c < HMAP; c++) {
+        const x = b.x - HSIZE / 2 + (c + 0.5) * cell;
+        let h = heightAt(x, z);
+        for (const roof of PRECIP_ROOFS) h = Math.max(h, roof(x, z) ?? -Infinity);
+        this.hback[b.row * HMAP + c] = h;
+      }
     }
     if (b.row >= HMAP) {
       this.hdata.set(this.hback);

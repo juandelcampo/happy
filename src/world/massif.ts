@@ -154,6 +154,25 @@ export function bridgeCut(x: number, z: number, h: number): number {
   return Math.min(h, t, slot);
 }
 
+/**
+ * La roca que cuelga sobre la cornisa, pasando el puente: un bloque que sale
+ * de la pared por encima del camino (overhang.ts lo arma; el terreno no
+ * puede hacer voladizos). Va por el tramo recto que sigue al puente.
+ */
+export const OVERHANG = (() => {
+  const ex = 205 - BRIDGE.bx, ez = -110 - BRIDGE.bz, el = Math.hypot(ex, ez);
+  const tx = ex / el, tz = ez / el;
+  const a = 14, b = 50;
+  return { x0: BRIDGE.bx + tx * a, z0: BRIDGE.bz + tz * a, x1: BRIDGE.bx + tx * b, z1: BRIDGE.bz + tz * b, tx, tz };
+})();
+
+/** Debajo de la roca que cuelga (ahí no caen derrumbes: los taparía). */
+export function nearOverhang(x: number, z: number, margin = 6): boolean {
+  const O = OVERHANG, L = Math.hypot(O.x1 - O.x0, O.z1 - O.z0);
+  const u = (x - O.x0) * O.tx + (z - O.z0) * O.tz, v = -(x - O.x0) * O.tz + (z - O.z0) * O.tx;
+  return u > -margin && u < L + margin && Math.abs(v) < 20 + margin;
+}
+
 /** ¿Está en el fondo del tajo (donde no se llega)? */
 export function inGorge(x: number, z: number, h: number): boolean {
   return nearBridge(x, z, 0) && bridgeDeck(x, z) === null && h < BRIDGE.baseY + 8;

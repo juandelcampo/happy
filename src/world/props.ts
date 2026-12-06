@@ -139,7 +139,7 @@ function flattenParapet(model: THREE.Group): void {
  * `color`: el de la pared de al lado (como los vértices del terreno).
  */
 let cliffTex: { map: THREE.Texture; arm: THREE.Texture } | null = null;
-function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
+export function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
   if (!cliffTex) {
     const loader = new THREE.TextureLoader();
     const tex = (name: string, srgb: boolean) => {
