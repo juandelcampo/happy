@@ -7,6 +7,7 @@ import type { Ascent } from '../ascent.ts';
 import type { PlayerState } from '../player/state.ts';
 import { strike, weather } from '../world/weather.ts';
 import { aerobicNow } from '../player/body.ts';
+import { devSession } from './devStart.ts';
 
 export interface DebugHooks {
   state: () => PlayerState;
@@ -324,7 +325,11 @@ export class DebugPanel {
 
   private save(): void {
     try {
-      localStorage.setItem(this.key, JSON.stringify(P));
+      // «sin cansancio» (?sincansancio) es de esta partida: no se guarda (si
+      // no, quedaba apagado para siempre al tocar cualquier otro valor).
+      const out: Partial<typeof P> = { ...P };
+      if (devSession.noFatigue) delete out.fatigueEnabled;
+      localStorage.setItem(this.key, JSON.stringify(out));
     } catch {
       /* sin almacenamiento: no pasa nada */
     }

@@ -22,6 +22,9 @@ import { type Physics, updatePatch } from '../physics.ts';
 import { type LeashState, createLeash } from '../player/leash.ts';
 import { type PlayerState, createPlayerState } from '../player/state.ts';
 
+/** Lo que es solo de esta partida (el panel no lo guarda). */
+export const devSession = { noFatigue: false };
+
 export type HandsPreset = 'limpias' | 'media' | 'destrozadas';
 
 /** Ajustes que se aplican encima de cualquier punto de partida. */
@@ -106,7 +109,10 @@ export function applyTweaks(o: DevTweaks, s: PlayerState, ascent: Ascent): void 
     s.turns = o.hands === 'limpias' ? 0 : o.hands === 'media' ? P.turnsToRuin * 0.45 : P.turnsToRuin;
   }
   if (o.hour !== null) ascent.forcedTime = Math.min(1, Math.max(0, o.hour));
-  if (o.noFatigue) P.fatigueEnabled = false;
+  if (o.noFatigue) {
+    P.fatigueEnabled = false;
+    devSession.noFatigue = true;
+  }
 }
 
 // --- La foto: dónde estaba todo ---
