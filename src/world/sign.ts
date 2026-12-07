@@ -108,6 +108,15 @@ export class Sign {
       poles.push(m);
     };
 
+    // Las letras, en fila: sobre una recta por el suelo de cada una (en una
+    // cima redondeada, cada una sola quedaba a otra altura, escalonadas),
+    // subida lo justo para que ninguna quede enterrada.
+    const cxs = [...word].map((_, li) => -total / 2 + li * (w + GAP) + w / 2);
+    const gs = cxs.map((cx) => Math.max(groundLocal(cx - w / 2, 0), groundLocal(cx + w / 2, 0), groundLocal(cx, 0)));
+    const mx = cxs.reduce((a, b) => a + b, 0) / cxs.length, mg = gs.reduce((a, b) => a + b, 0) / gs.length;
+    const slope = cxs.reduce((a, cx, i) => a + (cx - mx) * (gs[i] - mg), 0) / Math.max(1e-6, cxs.reduce((a, cx) => a + (cx - mx) ** 2, 0));
+    const line = (cx: number) => mg + slope * (cx - mx);
+    const lift = Math.max(...gs.map((g, i) => g - line(cxs[i])));
     for (let li = 0; li < word.length; li++) {
       const geo = new THREE.ExtrudeGeometry(letterShape(word[li]), { depth: 0.5, bevelEnabled: false });
       geo.scale(SCALE, SCALE, 1);
@@ -117,20 +126,24 @@ export class Sign {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // Cada letra se asentó distinto: un poco torcida, inclinada hacia atrás.
-      const cx = -total / 2 + li * (w + GAP) + w / 2;
-      const base = Math.max(groundLocal(cx - w / 2, 0), groundLocal(cx + w / 2, 0), groundLocal(cx, 0)) + 1.2;
+      const cx = cxs[li];
+      const base = line(cx) + lift + 1.2;
       const jitter = Math.sin(li * 12.9898) * 0.5;
       mesh.position.set(cx, base + jitter * 0.4, 0);
       mesh.rotation.set(-0.07 + jitter * 0.03, jitter * 0.05, jitter * 0.035);
       this.group.add(mesh);
       this.letters.push({ mat, level: 0, target: 0, presence: 1, presenceTarget: 1 });
-      // Caños detrás de la letra, hasta el suelo, con riostras.
+      // Caños detrás de la letra, hasta el suelo, con riostras. En la A
+      // siguen las patas (arriba es angosta: derechos, se asomaban).
+      const narrow = word[li] === 'A';
       for (const fx of [-0.35, 0.35]) {
         const px = cx + fx * w;
+        const topX = cx + (narrow ? Math.sign(fx) * 0.12 : fx) * w;
+        const midX = cx + (narrow ? Math.sign(fx) * 0.24 : fx) * w;
         const top = base + 7 * 0.92;
         const gb = groundLocal(px, -1.2);
-        pole(px, gb - 0.3, -1.2, px, top, -0.6, 0.07);
-        pole(px, gb - 0.3, -2.6, px, base + 3.5, -0.9, 0.05); // riostra
+        pole(px, gb - 0.3, -1.2, topX, top, -0.6, 0.07);
+        pole(px, gb - 0.3, -2.6, midX, base + 3.5, -0.9, 0.05); // riostra
       }
     }
     for (const p of poles) this.group.add(p);
