@@ -25,9 +25,9 @@ const lin = (c: number[]) => c.map((v) => v ** 2.2) as [number, number, number];
 const SAND = lin([0.8, 0.63, 0.44]);
 const SAND_DARK = lin([0.66, 0.49, 0.33]);
 const ROCK = lin([0.6, 0.44, 0.32]);
-/** El cráter: los rayos de polvo claro y la tierra quemada (los de la montaña). */
-const CRATER_DUST = [0.86, 0.77, 0.6];
-const CRATER_BURN = [0.2, 0.16, 0.13];
+/** El cráter: los rayos de polvo claro y la tierra quemada (los de la montaña, a lineal como el resto). */
+const CRATER_DUST = lin([0.86, 0.77, 0.6]);
+const CRATER_BURN = lin([0.2, 0.16, 0.13]);
 
 /** La onda de la prueba (Juan, 2026-12-07): el aire, el sol y la luz. */
 export const PRUEBA_LOOK = {

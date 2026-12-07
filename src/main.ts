@@ -143,10 +143,8 @@ async function main(): Promise<void> {
   const props = new Props();
   props.addColliders(ph);
   const world = buildWorld();
-  // La piedra que respira (si el terreno lo pide): un brillo cálido y una luz
-  // chica que alumbra apenas el suelo de al lado.
-  const rockGlowLight = T.rockGlow ? new THREE.PointLight(0xff9a52, 0, 9, 2) : null;
-  if (rockGlowLight) world.scene.add(rockGlowLight);
+  // La piedra que respira (si el terreno lo pide): brilla ella, cálida.
+  const rockGlow = T.rockGlow ?? 0;
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
   const inscriptions = new Inscriptions(world.scene, useRamp || useAsset ? null : (await import('./world/mountain.ts')).routePolyline());
   // El camello va parado arriba de la piedra grabada más cercana.
@@ -1155,22 +1153,14 @@ async function main(): Promise<void> {
       const w = weather();
       post.gradeSat = 1 - (terrain().rainGrey ?? 0) * Math.max(w.cloud, w.rain, w.storm);
     }
-    if (rockGlowLight) {
+    if (rockGlow > 0) {
       // Respira: sube y baja cada ~5 s, más rato abajo que arriba.
       const b = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 5));
-      const k = (T.rockGlow ?? 0) * (0.25 + 0.75 * b * b);
       const m = world.rock.material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) {
-        if (m.map && m.emissiveMap !== m.map) {
-          m.emissiveMap = m.map;
-          m.emissive.setHex(0xff8a3d);
-          m.needsUpdate = true;
-        }
-        m.emissiveIntensity = 0.07 * k;
+        m.emissive.setHex(0xff8a3d);
+        m.emissiveIntensity = rockGlow * (0.04 + 0.18 * b * b);
       }
-      rockGlowLight.position.copy(world.rock.position);
-      rockGlowLight.visible = world.rock.visible;
-      rockGlowLight.intensity = 5 * k;
     }
     post.doreContrast = P.doreContrast;
     post.doreLift = P.doreLift;
