@@ -46,7 +46,7 @@ import { Hands } from './player/hands.ts';
 import { ShadowBody } from './player/shadowBody.ts';
 import { BreathVapor } from './render/breathVapor.ts';
 import { WeatherAudio } from './audio/weatherAudio.ts';
-import { resetWeather, updateWeather, weather } from './world/weather.ts';
+import { resetWeather, settleWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
 import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
@@ -373,6 +373,10 @@ async function main(): Promise<void> {
     world.sign.onSpark = () => audio?.spark();
   }
 
+  // El clima no se guarda: sale de dónde se está. Al aparecer en otro lado
+  // (retomar, saltar a un rellano), se pone de una el de ahí; si no, durante
+  // unos segundos quedaba el del desierto (arena, calor, suelo seco).
+  const settleHere = () => settleWeather(s.pos.y, s.pos.x, s.pos.z);
   const teleport = (i: number) => {
     const l = T.landings[i];
     placeAt(l.x, l.z);
@@ -384,6 +388,7 @@ async function main(): Promise<void> {
     // Las manos, como si hubiera subido hasta acá.
     s.turns = turnsAtLanding(i, T.landings.length);
     settleWear(s);
+    settleHere();
   };
   const toSummit = T.summit
     ? () => {
@@ -394,6 +399,7 @@ async function main(): Promise<void> {
         ascent.maxHeight = sm.y - heightAt(T.start.x, T.start.z);
         s.turns = P.turnsToRuin;
         settleWear(s);
+        settleHere();
       }
     : null;
 
@@ -412,6 +418,7 @@ async function main(): Promise<void> {
     leash = back.leash;
     if (dev.noLeash) leash.enabled = false;
     updateDerived(s, ph);
+    settleHere();
   };
   // Desarrollo: el recorrido sin la piedra (debug/tour.ts).
   const tour = new Tour();

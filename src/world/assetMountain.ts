@@ -266,6 +266,12 @@ export async function assetTerrain(): Promise<TerrainDef> {
       w.dust = Math.max(w.dust, 0.9 * low) + 0.6 * storm;
       w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
       w.sandstorm = storm;
+      // La lluvia se vuelve nieve: sigue hasta cerca del rellano 4 y ahí,
+      // de a poco, pasa a nieve, que ya no para hasta la cima (antes, entre
+      // el 3 y el 4 no caía nada, y pasada la tormenta casi no nevaba).
+      const toSnow = smoothstep(snowFrom - 25, snowFrom, h);
+      w.rain = Math.max(w.rain * (1 - toSnow), 0.6 * smoothstep(rainFrom, rainFrom + 30, h) * (1 - toSnow));
+      w.snow = Math.max(w.snow, 0.5 * toSnow);
     },
     // Las pendientes son suaves (casi todo por debajo de 10°): cansa desde
     // algo menos de fuerza que en el juego (×0,6; con el de Juan, 0,29), y

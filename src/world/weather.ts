@@ -77,6 +77,20 @@ export function resetWeather(): void {
 }
 
 /**
+ * El clima de un lugar, de una (al retomar o saltar): sin la transición de
+ * segundos desde el anterior, el suelo mojado si llueve y sin un rayo de
+ * entrada.
+ */
+export function settleWeather(h: number, x = NaN, z = NaN): void {
+  resetWeather();
+  updateWeather(h, 120, x, z);
+  nextStrike = 30 + Math.random() * 40;
+  strikeAt = -1;
+  W.flash = 0;
+  W.thunders.length = 0;
+}
+
+/**
  * Por cuadro. `h`: altura del jugador. Las alturas de referencia son las de
  * la capa de nubes del terreno; en la rampa (sin nubes), siempre despejado.
  */
