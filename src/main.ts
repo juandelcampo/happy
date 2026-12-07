@@ -1150,12 +1150,6 @@ async function main(): Promise<void> {
     {
       const w = weather();
       post.gradeSat = 1 - (terrain().rainGrey ?? 0) * Math.max(w.cloud, w.rain, w.storm);
-      // Lo que la niebla tapa es cielo: el mismo gris (desde la mitad de su alcance).
-      const fog = world.scene.fog as THREE.Fog | null;
-      if (fog) {
-        post.greyFogNear = fog.near + (fog.far - fog.near) * 0.35;
-        post.greyFogFar = fog.far;
-      }
     }
     post.doreContrast = P.doreContrast;
     post.doreLift = P.doreLift;
