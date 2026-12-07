@@ -498,7 +498,11 @@ export class ShadowBody {
     map: { bone: THREE.Bone; from: THREE.Bone; restN: THREE.Quaternion; restM: THREE.Quaternion }[];
     pelvis: { bone: THREE.Bone; from: THREE.Bone; restN: THREE.Vector3; restM: THREE.Vector3 } | null;
     k: number; // cuánto mide un metro del maniquí en este (alto)
+    bones: Record<string, THREE.Bone>; // por nombre (el del maniquí)
+    rest: { bone: THREE.Bone; p: THREE.Vector3 }[]; // largos de los brazos (reach los estira)
   } | null = null;
+  /** A dónde va cada muñeca este cuadro (las de primera persona o el apoyo en la piedra); null: suelta. */
+  private armGoal: ({ at: THREE.Vector3; stretch: number; follow: boolean } | null)[] = [null, null];
 
   /** Arma el cuerpo real sobre el esqueleto del maniquí. */
   useBody(scene: THREE.Object3D): void {
@@ -563,7 +567,51 @@ export class ShadowBody {
     mRoot.position.copy(saved.p);
     mRoot.quaternion.copy(saved.q);
     // Padres antes que hijos (el orden del recorrido ya lo es).
-    this.body = { root: holder, map, pelvis, k: 1 };
+    const byName: Record<string, THREE.Bone> = {};
+    for (const b of bones) byName[name(b.name)] ??= b;
+    // Los ojos del modelo son huecos (cuencas sin ojo): a contraluz la luz
+    // pasaba por la cabeza. Un relleno dentro del cráneo, del tamaño de la
+    // cabeza (sus vértices en reposo), que solo hace sombra.
+    const head = byName.Head;
+    if (head) {
+      const hb = new THREE.Box3();
+      const v = new THREE.Vector3();
+      root.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isSkinnedMesh) return;
+        m.skeleton.update();
+        const hi = m.skeleton.bones.indexOf(head);
+        const pos = m.geometry.attributes.position, j = m.geometry.attributes.skinIndex, w = m.geometry.attributes.skinWeight;
+        for (let k = 0; k < pos.count; k++) {
+          for (let c = 0; c < 4; c++) {
+            if (j.getComponent(k, c) === hi && w.getComponent(k, c) > 0.5) {
+              hb.expandByPoint(m.getVertexPosition(k, v).applyMatrix4(m.matrixWorld));
+              break;
+            }
+          }
+        }
+      });
+      if (!hb.isEmpty()) {
+        const size = hb.getSize(new THREE.Vector3()), mid = hb.getCenter(new THREE.Vector3());
+        const fill = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), ghost);
+        fill.name = 'relleno-cabeza';
+        fill.castShadow = true;
+        fill.frustumCulled = false;
+        fill.layers.set(BODY_LAYER);
+        // En el espacio del hueso: ubicarlo en el mundo y pasarlo a su sistema.
+        head.add(fill);
+        const inv = new THREE.Matrix4().copy(head.matrixWorld).invert();
+        const hq = head.getWorldQuaternion(new THREE.Quaternion());
+        const hs = head.getWorldScale(new THREE.Vector3());
+        fill.position.copy(mid).applyMatrix4(inv);
+        fill.quaternion.copy(hq).invert();
+        fill.scale.set(size.x * 0.86, size.y * 0.8, size.z * 0.86).divide(hs);
+      }
+    }
+    const rest = ['lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r']
+      .filter((n) => byName[n])
+      .map((n) => ({ bone: byName[n], p: byName[n].position.clone() }));
+    this.body = { root: holder, map, pelvis, k: 1, bones: byName, rest };
     this.group.add(holder);
     // El maniquí ya no hace sombra (ni sus volúmenes, ni la barba).
     mRoot.traverse((o) => {
@@ -579,6 +627,7 @@ export class ShadowBody {
     b.root.position.copy(mRoot.position);
     b.root.quaternion.copy(mRoot.quaternion);
     b.root.visible = mRoot.visible;
+    for (const r of b.rest) r.bone.position.copy(r.p);
     b.root.updateMatrixWorld(true);
     mRoot.updateMatrixWorld(true);
     const rootQ = _q1.copy(mRoot.quaternion);
@@ -602,6 +651,36 @@ export class ShadowBody {
       const target = _v.add(p.restN).applyQuaternion(rootQ).add(mRoot.position);
       p.bone.position.copy(p.bone.parent!.worldToLocal(target));
       p.bone.updateMatrixWorld(true);
+    }
+    // Los brazos: copiar los giros no alcanza (este tiene otros largos y el
+    // maniquí se estiraba para llegar): cada muñeca se lleva a donde está la
+    // que se ve, con los brazos de este.
+    const B = b.bones;
+    for (let i = 0; i < 2; i++) {
+      const goal = this.armGoal[i];
+      const side = i === 0 ? 'l' : 'r';
+      const up = B[`upperarm_${side}`], low = B[`lowerarm_${side}`], hand = B[`hand_${side}`];
+      if (hand) hand.scale.setScalar(1);
+      B[`thumb_01_${side}`]?.scale.setScalar(1);
+      if (!goal || !up || !low || !hand) continue;
+      reach(up, low, hand, goal.at, this.grip, goal.stretch);
+      const mid = B[`middle_01_${side}`], fp = this.fpArms?.bones;
+      if (goal.follow && fp && mid) {
+        fp[`middle_01_${side}`].getWorldPosition(_m1).sub(fp[`hand_${side}`].getWorldPosition(_m2));
+        mid.getWorldPosition(_m3).sub(hand.getWorldPosition(_m4));
+        if (_m1.lengthSq() > 1e-8 && _m3.lengthSq() > 1e-8) {
+          _q.setFromUnitVectors(_m3.normalize(), _m1.normalize());
+          rotateWorld(hand, _qp.identity().slerp(_q, this.grip).clone());
+        }
+        // La mano y los dedos los pone la que se ve. Se aplasta solo a lo
+        // largo (hacia los dedos): achicada entera arrastraba los últimos
+        // vértices del antebrazo y la muñeca quedaba como un cuello fino.
+        const k = Math.max(1e-3, 1 - this.grip);
+        const ax = mid.position, x = Math.abs(ax.x), y = Math.abs(ax.y), z = Math.abs(ax.z);
+        hand.scale.set(x >= y && x >= z ? k : 1, y > x && y >= z ? k : 1, z > x && z > y ? k : 1);
+        B[`thumb_01_${side}`]?.scale.setScalar(k); // el pulgar sale de costado
+        hand.updateMatrixWorld(true);
+      }
     }
   }
 
@@ -858,6 +937,7 @@ export class ShadowBody {
     for (let i = 0; i < 2; i++) {
       const g = s.grips[i];
       const side = i === 0 ? 'l' : 'r';
+      this.armGoal[i] = null;
       let have = false;
       const target = new THREE.Vector3();
       if (fp) {
@@ -884,6 +964,7 @@ export class ShadowBody {
         // firstPersonArms): la del maniquí, con otros dedos, se esconde.
         B[`hand_${side}`].scale.setScalar(Math.max(1e-3, 1 - this.grip));
         this.handsReady[i] = false;
+        this.armGoal[i] = { at: target, stretch: 1.4, follow: true };
         continue;
       }
       if (contact && g.planted) {
@@ -909,6 +990,7 @@ export class ShadowBody {
       this.handsReady[i] = true;
       this.hands[i].lerp(target, 1 - Math.exp(-dt * 25));
       reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], this.hands[i], this.grip);
+      this.armGoal[i] = { at: this.hands[i], stretch: 1, follow: false };
     }
 
     this.retarget();
