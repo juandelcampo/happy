@@ -185,7 +185,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // en pie. Las que puso Juan (2026-12-07); en los rellanos que todavía no
   // tienen, una al costado, del lado más parejo, a 8 m.
   const COLS: { x: number; z: number; size?: number }[] = [
-    { x: -447.3 * BIG, z: -72.2 * BIG },
+    { x: -447.3 * BIG, z: -72.2 * BIG, size: 20 },
     { x: -403.7 * BIG, z: 108.7 * BIG },
     { x: -271.6 * BIG, z: 112.8 * BIG },
     { x: -241.3 * BIG, z: -149.5 * BIG, size: 25 },
