@@ -153,6 +153,10 @@ export interface TerrainDef {
   places?: import('./propPlaces.ts').Place[];
   /** × lo que se aguanta sin cansarse (P.aerobic): en una montaña de pendientes suaves, menos. */
   aerobicScale?: number;
+  /** × lo rápido que cansa empujar por encima de eso. */
+  fatigueRate?: number;
+  /** × lo que tarda en recuperarse descansando (la piedra quieta, o caminando). */
+  restSlow?: number;
   /** Sin escalar (las manos no se agarran de la ladera). */
   noClimb?: boolean;
   /** Donde aparece el personaje cuando cae la piedra (si no, cerca de ella). */

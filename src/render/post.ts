@@ -33,6 +33,7 @@ uniform float faint;
 uniform float lens;   // 0..1: gotas sobre la vista (lluvia)
 uniform float heat;   // 0..1: el aire tiembla sobre la piedra caliente (lejos)
 uniform vec2 nearFar; // de la cámara, para pasar la profundidad a metros
+uniform vec2 greyFog; // m: de dónde a dónde la niebla tapa (el gris del cielo la sigue)
 uniform float unfocus; // 0..1: la mirada se desenfoca (al límite del cansancio)
 uniform float time;
 uniform float aspect;
@@ -388,7 +389,7 @@ void main() {
       float dz = texture2D(tSceneDepth, uv).x;
       float zn = dz * 2.0 - 1.0;
       float m = 2.0 * nearFar.x * nearFar.y / (nearFar.y + nearFar.x - zn * (nearFar.y - nearFar.x));
-      sat = mix(1.0, gradeSat, max(step(0.99999, dz), smoothstep(120.0, 400.0, m)));
+      sat = mix(1.0, gradeSat, max(step(0.99999, dz), smoothstep(greyFog.x, greyFog.y, m)));
     }
     vec3 tint = mix(vec3(1.0), hue, 0.8 * sat);
     vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * sat);
@@ -437,6 +438,9 @@ export class Post {
   gradeCold = 0.35;
   /** Cuánto color tiene el tono general (1: todo; 0: gris). */
   gradeSat = 1;
+  /** m: la niebla (el gris del cielo va también a lo que ella tapa). */
+  greyFogNear = 120;
+  greyFogFar = 400;
   doreContrast = 1.35;
   doreLift = 1.1;
   doreCool = 0.35;
@@ -486,6 +490,7 @@ export class Post {
         lens: { value: 0 },
         heat: { value: 0 },
         nearFar: { value: new THREE.Vector2(0.1, 1000) },
+        greyFog: { value: new THREE.Vector2(120, 400) },
         unfocus: { value: 0 },
         time: { value: 0 },
         aspect: { value: 1 },
@@ -576,6 +581,7 @@ export class Post {
     u.lens.value = this.lens;
     u.heat.value = this.heat;
     (u.nearFar.value as THREE.Vector2).set(camera.near, camera.far);
+    (u.greyFog.value as THREE.Vector2).set(this.greyFogNear, Math.max(this.greyFogNear + 1, this.greyFogFar));
     u.unfocus.value = this.unfocus;
     u.engrave.value = this.engrave;
     u.gradeSat.value = this.gradeSat;

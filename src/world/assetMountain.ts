@@ -171,10 +171,10 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // Para ubicarse (con la niebla no se sabe dónde está el rellano): columnas
   // en pie. Las que puso Juan (2026-12-07); en los rellanos que todavía no
   // tienen, una al costado, del lado más parejo, a 8 m.
-  const COLS = [
+  const COLS: { x: number; z: number; size?: number }[] = [
     { x: -447.3 * BIG, z: -72.2 * BIG },
     { x: -403.7 * BIG, z: 108.7 * BIG },
-    { x: -271.6 * BIG, z: 112.8 * BIG },
+    { x: -271.6 * BIG, z: 112.8 * BIG, size: 25 },
     { x: -241.3 * BIG, z: -149.5 * BIG },
   ];
   const auto = STOPS.slice(COLS.length).map((l, j) => {
@@ -184,20 +184,21 @@ export async function assetTerrain(): Promise<TerrainDef> {
     const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
     return sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
   });
-  const places: Place[] = [...COLS, ...auto].map((at, i) => {
+  const places: Place[] = [...COLS, ...auto].map((c: { x: number; z: number; size?: number }, i) => {
+    const size = c.size ?? 10;
     return {
       key: 'columns',
-      at,
-      size: 10,
+      at: { x: c.x, z: c.z },
+      size,
       byHeight: true,
       part: 0,
-      sink: 0.4,
+      sink: 0.04 * size,
       worldYaw: i * 1.7,
       scale3: [0.8, 1, 0.8],
       color: 0xe2d4bc,
       bright: 5.5,
       dirt: 0.35,
-      block: 1.0,
+      block: 0.1 * size,
     };
   });
 
@@ -236,7 +237,11 @@ export async function assetTerrain(): Promise<TerrainDef> {
     },
     // Las pendientes son suaves (casi todo por debajo de 10°): cansa desde
     // menos fuerza (la mitad que en el juego), si no, no se cansa nunca.
-    aerobicScale: 0.5,
+    aerobicScale: 0.35,
+    // Y más rápido; descansando (la piedra quieta, o caminando) se recupera
+    // tres veces más lento (Juan, 2026-12-07).
+    fatigueRate: 1.6,
+    restSlow: 3,
     // Acá no se escala.
     noClimb: true,
     // Con la lluvia, el naranja del cielo se apaga hacia el gris.

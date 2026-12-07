@@ -26,11 +26,11 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   const heat = weather().heat;
   if (s.phase === 'contact' && s.pushing) {
     const a = aerobicNow(heat);
-    rate = effort > a ? (effort - a) / (1 - a) / P.fatigueSeconds : -(a - effort) / a / P.recoverPushSeconds;
+    rate = effort > a ? ((effort - a) / (1 - a) / P.fatigueSeconds) * (terrainOrNull()?.fatigueRate ?? 1) : -(a - effort) / a / P.recoverPushSeconds;
   } else if (s.phase === 'contact' || s.phase === 'engaging') {
     // Sosteniendo en pendiente se recupera despacio; quieta, más rápido.
     const resting = s.onLanding || s.anchored || (s.rockSpeed < 0.02 && s.forceL + s.forceR < 1);
-    rate = -1 / (resting ? P.recoverRestSeconds : P.recoverHoldSeconds);
+    rate = -1 / (resting ? P.recoverRestSeconds * (terrainOrNull()?.restSlow ?? 1) : P.recoverHoldSeconds);
   } else if (s.phase === 'walking') {
     // Escalar: tirar cansa como empujar fuerte, colgado de una mano también;
     // colgado de las dos, casi nada. Correr, algo; caminar descansa.
@@ -42,7 +42,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
         : -(a - s.effort) / a / P.recoverHoldSeconds
       : s.running > 0.5
         ? P.runFatigue * s.running
-        : -1 / P.recoverRestSeconds;
+        : -1 / (P.recoverRestSeconds * (terrainOrNull()?.restSlow ?? 1));
   }
   s.footSlip = Math.max(0, s.footSlip - dt / 0.6);
   // Recién llegado al límite, recuperarse cuesta más que si se paró antes.
