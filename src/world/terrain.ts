@@ -150,6 +150,10 @@ export interface TerrainDef {
   whiteout?: number;
   /** Objetos propios de este terreno, puestos en x/z (en vez de los de la montaña). */
   places?: import('./propPlaces.ts').Place[];
+  /** × lo que se aguanta sin cansarse (P.aerobic): en una montaña de pendientes suaves, menos. */
+  aerobicScale?: number;
+  /** Sin escalar (las manos no se agarran de la ladera). */
+  noClimb?: boolean;
   /** La cueva (mountain.ts CAVE): boca en el piso, t a lo largo, n hacia adentro; len 0 = no hay. */
   cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
   /** 0..1: cara cortada a plomo por alguien (lisa, sin relieve); los cortes de massif.ts. */
@@ -172,6 +176,11 @@ export function setTerrain(t: TerrainDef): void {
 
 export function terrain(): TerrainDef {
   if (!T) throw new Error('terreno no inicializado');
+  return T;
+}
+
+/** El terreno, o null si todavía no hay (los tests del cuerpo corren sin terreno). */
+export function terrainOrNull(): TerrainDef | null {
   return T;
 }
 

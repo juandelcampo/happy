@@ -6,6 +6,7 @@ import type { LeashState } from '../player/leash.ts';
 import type { Ascent } from '../ascent.ts';
 import type { PlayerState } from '../player/state.ts';
 import { strike, weather } from '../world/weather.ts';
+import { aerobicNow } from '../player/body.ts';
 
 export interface DebugHooks {
   state: () => PlayerState;
@@ -305,7 +306,7 @@ export class DebugPanel {
       `manos       izq ${(s.forceL / 1000).toFixed(1)} kN${s.pushL ? ' (empuja)' : ''}  der ${(s.forceR / 1000).toFixed(1)} kN${s.pushR ? ' (empuja)' : ''}\n` +
       `codos       izq ${this.hooks.elbows()[0].toFixed(0)}°  der ${this.hooks.elbows()[1].toFixed(0)}°  (180° = estirado)\n` +
       `fuerza      ${bar(Math.min(1, s.strain))} ${(s.strain * 100).toFixed(0)}% de la máxima · ${(s.power / 1000).toFixed(1)} kW\n` +
-      `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > P.aerobic ? ' · cansa' : ''}\n` +
+      `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > aerobicNow() ? ' · cansa' : ''}\n` +
       (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm${s.spent > 0.01 ? ` · al límite ${(s.spent * 100).toFixed(0)}%` : ''}\n` : '') +
       `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')} · vueltas ${s.turns.toFixed(0)}\n` +
       `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +

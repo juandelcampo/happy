@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
-import { heightAt } from '../world/terrain.ts';
+import { heightAt, terrainOrNull } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { climbEye, slopeFrame } from './climb.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from './state.ts';
@@ -13,6 +13,11 @@ import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from '.
  * Agotado no se puede empujar (push.ts), pero las manos siguen sosteniendo.
  * El corazón lo anuncia: late más rápido con el cansancio y con la fuerza.
  */
+/** Lo que se aguanta sin cansarse ahora (× la fuerza máxima): menos al sol y donde el terreno lo pide. */
+export function aerobicNow(heat = weather().heat): number {
+  return P.aerobic * (terrainOrNull()?.aerobicScale ?? 1) * (1 - P.heatAerobic * heat);
+}
+
 export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
   const effort = s.phase === 'contact' ? s.effort : 0;
@@ -20,7 +25,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
   // El sol del desierto: se aguanta menos sin cansarse, y se recupera peor.
   const heat = weather().heat;
   if (s.phase === 'contact' && s.pushing) {
-    const a = P.aerobic * (1 - P.heatAerobic * heat);
+    const a = aerobicNow(heat);
     rate = effort > a ? (effort - a) / (1 - a) / P.fatigueSeconds : -(a - effort) / a / P.recoverPushSeconds;
   } else if (s.phase === 'contact' || s.phase === 'engaging') {
     // Sosteniendo en pendiente se recupera despacio; quieta, más rápido.
@@ -30,7 +35,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
     // Escalar: tirar cansa como empujar fuerte, colgado de una mano también;
     // colgado de las dos, casi nada. Correr, algo; caminar descansa.
     const climbing = s.climb[0].planted || s.climb[1].planted;
-    const a = P.aerobic * (1 - P.heatAerobic * heat);
+    const a = aerobicNow(heat);
     rate = climbing
       ? s.effort > a
         ? (s.effort - a) / (1 - a) / P.fatigueSeconds

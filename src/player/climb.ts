@@ -13,7 +13,7 @@
 //   Agotado no puede tirar, pero se sostiene.
 
 import { P } from '../config.ts';
-import { groundSlope, heightAt } from '../world/terrain.ts';
+import { groundSlope, heightAt, terrain } from '../world/terrain.ts';
 import { meshHeightAt } from '../world/terrainMesh.ts';
 import { weather } from '../world/weather.ts';
 import { advanceSteps } from './body.ts';
@@ -205,7 +205,7 @@ export function updateClimb(
   s.climbN.z /= nl;
   const f = slopeFrame(s.climbN, s.lookYaw);
 
-  const canClimb = (deg > P.walkMaxDeg - 3 || holding(s)) && s.tumble <= 0 && s.lying <= 0.3;
+  const canClimb = !terrain().noClimb && (deg > P.walkMaxDeg - 3 || holding(s)) && s.tumble <= 0 && s.lying <= 0.3;
 
   // Clics: esa mano va a donde se mira.
   for (let i = 0; i < 2; i++) {

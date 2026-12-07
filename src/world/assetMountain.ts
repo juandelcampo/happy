@@ -197,6 +197,11 @@ export async function assetTerrain(): Promise<TerrainDef> {
       w.dust = Math.max(w.dust, 0.9 * low);
       w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
     },
+    // Las pendientes son suaves (casi todo por debajo de 10°): cansa desde
+    // menos fuerza (la mitad que en el juego), si no, no se cansa nunca.
+    aerobicScale: 0.5,
+    // Acá no se escala.
+    noClimb: true,
     // Con la lluvia, el naranja se apaga hacia el gris.
     rainGrey: 0.8,
     // La tormenta de nieve: casi solo blanco.
