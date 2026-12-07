@@ -121,6 +121,9 @@ export class ProtoAudio {
   private birds: AudioBuffer[] = [];
   private nextBird = 0;
   private birdLevel = 0;
+  /** Las chicharras cantan a ratos: cuándo cambia y si ahora cantan. */
+  private cicadaNext = 0;
+  private cicadaOn = false; // la primera vuelta la prende
   // Sucesos sueltos: una mosca de mañana, lobos lejanos de noche.
   private fly: { buf: AudioBuffer; trim: number } | null = null;
   private nextFly = 0;
@@ -864,7 +867,12 @@ export class ProtoAudio {
     const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
     this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
     const dry = 1 - smoothstep(0.1, 0.5, rain);
-    this.cicadaBus.gain.setTargetAtTime(cicadas * dry, now, 1);
+    // A ratos, como de verdad: un rato cantan (15–40 s) y otro callan (20–60 s); entran y se van despacio.
+    if (now >= this.cicadaNext) {
+      this.cicadaOn = !this.cicadaOn;
+      this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
+    }
+    this.cicadaBus.gain.setTargetAtTime(cicadas * dry * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
     this.cricketBus.gain.setTargetAtTime(crickets, now, 1);
     this.birdBus.gain.setTargetAtTime(0.5, now, 1);
     this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);

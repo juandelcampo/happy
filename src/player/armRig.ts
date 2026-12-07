@@ -899,7 +899,14 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     _qhi.copy(_qh).invert();
     // En el puño, el pulgar se cruza sobre el índice y el medio, del lado de la palma.
     const fist = t.fist ?? 0;
-    const over = fist > 0.01 ? pos(arm.fingers[1][Math.min(2, arm.fingers[1].length - 1)], new THREE.Vector3()).addScaledVector(_nd, 0.012) : null;
+    // Por delante de los dedos doblados (sobre la segunda falange del índice
+    // y el medio, del lado de afuera), no adentro del puño.
+    let over: THREE.Vector3 | null = null;
+    if (fist > 0.01) {
+      const m = arm.fingers[1], ix = arm.fingers[0];
+      over = pos(m[1], new THREE.Vector3()).add(pos(m[Math.min(2, m.length - 1)], _b)).add(pos(ix[1], _b)).add(pos(ix[Math.min(2, ix.length - 1)], _b)).multiplyScalar(0.25);
+      over.addScaledVector(_nd, 0.035);
+    }
     for (let k = 0; k < arm.thumb.length - 1; k++) {
       const cur = pos(arm.thumb[k + 1], new THREE.Vector3()).sub(pos(arm.thumb[k], _a));
       if (cur.lengthSq() < 1e-12) continue;

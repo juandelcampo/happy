@@ -151,6 +151,7 @@ export class WeatherFx {
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
       world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
+      world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm)));
       // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
       haze.farCol.copy(this.skyAir);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que

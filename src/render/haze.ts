@@ -93,7 +93,9 @@ export function installHaze(): void {
 			// terreno no queda un borde contra él. Salvo lo que se levanta
 			// sobre el llano: la montaña queda como una masa oscura entre el
 			// aire (el llano lejano sí se funde con el cielo).
-			float m = haze.mass * smoothstep( haze.lowY + 12.0, haze.lowY + 70.0, vFogWorld.y );
+			// Solo lo lejano: lo de cerca (las columnas, las paredes del
+			// camino) se sigue perdiendo en la arena y la bruma.
+			float m = haze.mass * smoothstep( haze.lowY + 12.0, haze.lowY + 70.0, vFogWorld.y ) * smoothstep( 180.0, 380.0, dist );
 			fogTint = mix( fogColor, haze.farCol, smoothstep( 0.5, 1.0, fogFactor ) * ( 1.0 - m ) );
 			fogTint *= 1.0 - haze.massDark * m * smoothstep( 0.2, 1.0, fogFactor );
 			fogFactor = min( fogFactor, 1.0 - 0.06 * m );

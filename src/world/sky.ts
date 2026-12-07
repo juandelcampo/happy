@@ -97,6 +97,7 @@ uniform vec3 fogColor;
 uniform float fogMix;
 uniform vec3 hazeSun;  // el resplandor del aire hacia el sol (render/haze.ts)
 uniform float sunSize; // radianes: el sol que se ve en el polvo (grande, blando)
+uniform float sunBlur; // 0..1: con lluvia y nubes, el disco se deshace en una mancha de luz
 uniform float sunDisc; // cuánto se ve
 uniform float hazePow;
 uniform vec3 cloudDark;
@@ -234,8 +235,11 @@ void main() {
   c = mix(c, veil, fogMix);
   // El sol en el polvo: un disco enorme y blando, sobre el velo (el terreno
   // lo tapa: al amanecer asoma detrás de la cima).
-  float big = smoothstep(cos(sunSize * 1.3), cos(sunSize), s);
-  c += sunColor * big * sunDisc * (1.0 - moon);
+  // Con lluvia y adentro de las nubes, sin forma de disco: una mancha de
+  // luz ancha y blanda, más apagada.
+  float big = smoothstep(cos(sunSize * (1.3 + 5.0 * sunBlur)), cos(sunSize * (1.0 - 0.9 * sunBlur)), s);
+  big = mix(big, big * big, sunBlur);
+  c += sunColor * big * sunDisc * (1.0 - 0.75 * sunBlur) * (1.0 - moon);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -278,6 +282,7 @@ export class Sky {
         hazeSun: { value: new THREE.Color(0, 0, 0) },
         hazePow: { value: 8 },
         sunSize: { value: 0.04 },
+        sunBlur: { value: 0 },
         sunDisc: { value: 0 },
         cloudDark: { value: new THREE.Color() },
         cloudLit: { value: new THREE.Color() },
@@ -346,6 +351,11 @@ export class Sky {
   setHaze(sun: THREE.Color, pow: number): void {
     (this.mat.uniforms.hazeSun.value as THREE.Color).copy(sun);
     this.mat.uniforms.hazePow.value = pow;
+  }
+
+  /** 0..1: cuánto se deshace el disco del sol (lluvia, nubes). */
+  setSunBlur(k: number): void {
+    this.mat.uniforms.sunBlur.value = k;
   }
 
   setFog(color: THREE.Color, mix: number): void {
