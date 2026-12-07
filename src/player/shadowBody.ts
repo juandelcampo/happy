@@ -799,6 +799,10 @@ export class ShadowBody {
     }
 
     // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
+    // Dónde están los pies respecto del centro en la pose de ahora (caminando,
+    // el de adelante se adelanta ~40 cm): para sacarlos de cuadro de verdad.
+    rig.root.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) (i ? rig.bones.foot_r : rig.bones.foot_l).getWorldPosition(this.feetOff[i]).sub(rig.root.position);
     rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
     this.keepFeetOutOfView(s, cam, rig.root.position);
     // Escalando, el cuerpo se inclina hacia la ladera (la normal sale hacia
@@ -1034,6 +1038,7 @@ export class ShadowBody {
    * hacia atrás lo justo para que los pies queden siempre fuera de cuadro y
    * la sombra entre desde el borde, como si el cuerpo estuviera.
    */
+  private feetOff = [new THREE.Vector3(), new THREE.Vector3()];
   private keepFeetOutOfView(s: PlayerState, cam: THREE.Camera, root: THREE.Vector3): void {
     const pc = cam as THREE.PerspectiveCamera;
     if (!pc.isPerspectiveCamera || s.tumble > 0 || s.lying > 0.5) return;
@@ -1048,8 +1053,10 @@ export class ShadowBody {
     if (eye <= 0.2) return;
     // Dónde toca el suelo ese borde, adelante (+) o detrás (−) de la cámara.
     const edge = (eye * Math.cos(a)) / Math.sin(a);
-    const MARGIN = 0.3; // lo que mide el pie y algo más
-    const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz;
+    const MARGIN = 0.3; // del tobillo a la punta del pie, y algo más
+    // El pie más adelantado (hacia donde se mira), no el centro del cuerpo.
+    const ahead = Math.max(0, ...this.feetOff.map((o) => o.x * fx + o.z * fz));
+    const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz + Math.min(ahead, 0.8);
     const back = Math.min(1.5, feet - (edge - MARGIN));
     if (back <= 0) return;
     root.x -= fx * back;
