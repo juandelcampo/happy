@@ -822,6 +822,9 @@ function rockReach(r: Rock): number {
   return r.R * r.st * 2.1;
 }
 
+/** Qué tan redondas las esquinas de la planta (más chico, más redondas). */
+const SOFT_K = 7;
+
 /** La roca en (x, z): alto sobre el suelo (−∞ fuera) y qué tan adentro (s: 1 = el pie de la pared). */
 function rockShape(r: Rock, x: number, z: number): { h: number; s: number } {
   rockTraits(r);
@@ -834,17 +837,17 @@ function rockShape(r: Rock, x: number, z: number): { h: number; s: number } {
   const wu = fbm(u * wf + r.seed, v * wf, 2) - 0.5, wv = fbm(u * wf - r.seed, v * wf + 7.7, 2) - 0.5;
   u += wu * 2 * wq;
   v += wv * 2 * wq;
-  // La planta: un polígono de diaclasas, con las esquinas apenas gastadas.
+  // La planta: un polígono de diaclasas, con las esquinas gastadas. Con el
+  // máximo suave: con el de verdad, las curvas de nivel eran polígonos y la
+  // cima, un techo a cuatro aguas (una pirámide con aristas).
   let poly = 0, soft = 0;
-  for (const [fx, fz, fr] of r.faces!) {
-    const e = (u * fx + v * fz) / (r.R * fr);
-    poly = Math.max(poly, e);
-    soft += Math.exp(8 * e);
-  }
+  for (const [fx, fz, fr] of r.faces!) poly = Math.max(poly, (u * fx + v * fz) / (r.R * fr));
+  for (const [fx, fz, fr] of r.faces!) soft += Math.exp(SOFT_K * ((u * fx + v * fz) / (r.R * fr) - poly));
   const ang = Math.atan2(v, u);
-  const sm = Math.log(soft) / 8;
+  // Corrido para que las esquinas queden donde estaban (las caras salen un poco).
+  const sm = poly + Math.log(soft) / SOFT_K - Math.LN2 / SOFT_K;
   // Canaletas verticales (el agua de siglos) en las caras.
-  const s = (0.7 * poly + 0.3 * Math.max(poly, sm - 0.08)) * (1 + 0.035 * (valueNoise(ang * r.R * 0.9, r.seed) - 0.5));
+  const s = sm * (1 + 0.035 * (valueNoise(ang * r.R * 0.9, r.seed) - 0.5));
   if (s > 1.45) return { h: -Infinity, s };
   // La cima: casi plana y un poco inclinada (el estrato), los hombros
   // redondeados, nunca en punta; donde la parte una grieta, más baja.
@@ -854,14 +857,15 @@ function rockShape(r: Rock, x: number, z: number): { h: number; s: number } {
   const cl = cd * (1 - smoothstep(0.05, 0.16, Math.abs((u * cx + v * cz) / r.R - co)));
   const sh = 0.07 + 0.22 * r.dome;
   const top = r.H * tilt * (1 - cl) * (1 - sh * s ** 4) + (fbm(x / 13 + r.seed, z / 13 - r.seed, 2) - 0.5) * r.H * 0.07;
-  let h = top * (1 - smoothstep(0.93 - 0.05 * r.dome, 1.0, s));
+  // El borde de arriba, redondeado en el último 12-17 % (antes 7: una arista).
+  let h = top * (1 - smoothstep(0.88 - 0.05 * r.dome, 1.0, s));
   // La pared se retira en repisas, pero no en todos los lados: hay caras a
   // pique de arriba abajo y otras escalonadas (cada estrato un poco más afuera y más bajo).
   for (let k = 1; k <= r.tiers; k++) {
     const lvl = r.H * (1 - k / (r.tiers + 1)) * (0.85 + 0.3 * valueNoise(ang * 1.6 + k * 3.1, r.seed + k));
     const ledge = Math.max(0, 1.5 * valueNoise(ang * 1.3 + k * 0.7, r.seed - k) - 0.35);
     const out = 1 + k * 0.08 * ledge;
-    h = Math.max(h, lvl * (1 - smoothstep(out - 0.035, out, s)));
+    h = Math.max(h, lvl * (1 - smoothstep(out - 0.06, out, s)));
   }
   // El derrumbe y la arena contra el pie.
   const last = 1 + r.tiers * 0.08 + 0.05;
