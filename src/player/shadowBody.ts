@@ -120,6 +120,7 @@ const _q3 = new THREE.Quaternion();
 const _q4 = new THREE.Quaternion();
 const _qw = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
+const _w = new THREE.Vector3();
 const _m1 = new THREE.Vector3();
 const _m2 = new THREE.Vector3();
 const _m3 = new THREE.Vector3();
@@ -611,6 +612,18 @@ export class ShadowBody {
     const rest = ['lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r']
       .filter((n) => byName[n])
       .map((n) => ({ bone: byName[n], p: byName[n].position.clone() }));
+    // Sin pies (Juan): la sombra de las piernas entra desde el borde de la
+    // imagen y termina en los tobillos fuera de cuadro; un pie levantado, con
+    // el sol bajo, proyectaba su sombra suelta delante. Se aplastan a lo
+    // largo (hacia los dedos): el tobillo queda con su grosor.
+    for (const side of ['l', 'r']) {
+      const foot = byName[`foot_${side}`];
+      const toe = foot?.children.find((c) => (c as THREE.Bone).isBone);
+      if (!foot || !toe) continue;
+      const ax = toe.position, x = Math.abs(ax.x), y = Math.abs(ax.y), z = Math.abs(ax.z);
+      const k = 0.02;
+      foot.scale.set(x >= y && x >= z ? k : 1, y > x && y >= z ? k : 1, z > x && z > y ? k : 1);
+    }
     this.body = { root: holder, map, pelvis, k: 1, bones: byName, rest };
     this.group.add(holder);
     // El maniquí ya no hace sombra (ni sus volúmenes, ni la barba).
@@ -1055,11 +1068,23 @@ export class ShadowBody {
     if (eye <= 0.2) return;
     // Dónde toca el suelo ese borde, adelante (+) o detrás (−) de la cámara.
     const edge = (eye * Math.cos(a)) / Math.sin(a);
-    const MARGIN = 0.3; // del tobillo a la punta del pie, y algo más
-    // El pie más adelantado (hacia donde se mira), no el centro del cuerpo.
-    const ahead = Math.max(0, ...this.feetOff.map((o) => o.x * fx + o.z * fz));
-    const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz + Math.min(ahead, 0.8);
-    const back = Math.min(1.5, feet - (edge - MARGIN));
+    const MARGIN = 0.12; // sin pies: solo el grosor del tobillo
+    // Lo que tiene que quedar fuera de cuadro no es el tobillo sino su
+    // sombra: con el sol bajo y el pie levantado cae bastante por delante.
+    // Se toma la más adelantada (hacia donde se mira).
+    let toSunX = 0, toSunZ = 0;
+    if (this.sun) {
+      _w.subVectors(this.sun.position, this.sun.target.position).normalize();
+      const up = Math.max(0.15, _w.y);
+      toSunX = _w.x / up;
+      toSunZ = _w.z / up;
+    }
+    const ahead = Math.max(0, ...this.feetOff.map((o) => {
+      const h = Math.max(0, o.y);
+      return (o.x - toSunX * h) * fx + (o.z - toSunZ * h) * fz;
+    }));
+    const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz + Math.min(ahead, 1.5);
+    const back = Math.min(2.5, feet - (edge - MARGIN));
     if (back <= 0) return;
     root.x -= fx * back;
     root.z -= fz * back;
