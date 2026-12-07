@@ -48,7 +48,7 @@ const LIST = {
   houseSyros: ['house_syros_greece_ruins.glb', 1024, 0.002],
   // Lo antiguo.
   lionStone: ['tomb_of_king_seongdeok_stone_lion_003.glb', 1024, 0.002],
-  columns: ['broken_medieval_column_set.glb', 1024, 0.002],
+  columns: ['broken_medieval_column_set.glb', 1024, 0], // sin simplificar: ya es liviana y se ve de cerca
   arc: ['ancient_ruins_arc_-_low_poly.glb', 1024, 0.002],
   egypt: ['egyptian_ruins.glb', 1024, 0.002],
   aeschylus: ['head_of_aeschylus.glb', 1024, 0.003],

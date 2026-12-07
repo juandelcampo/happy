@@ -93,6 +93,7 @@ export interface WeatherMix {
   dust: number;
   sand: number;
   clear: number;
+  sandstorm: number;
 }
 
 export interface TerrainDef {
@@ -143,7 +144,7 @@ export interface TerrainDef {
   /** false: sin el mar de nubes arriba del banco. */
   cloudSea?: boolean;
   /** Retoca el clima de la altura `h` (weather.ts) después de calcularlo. */
-  weatherTune?(h: number, w: WeatherMix): void;
+  weatherTune?(h: number, w: WeatherMix, x: number, z: number): void;
   /** 0..1: cuánto se va al gris el tono general con las nubes y la lluvia. */
   rainGrey?: number;
   /** 0..1: la tormenta de nieve más cerrada y blanca (0: la de siempre). */

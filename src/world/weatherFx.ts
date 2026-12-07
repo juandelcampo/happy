@@ -60,8 +60,10 @@ export class WeatherFx {
     this.wind.set(w.windX * k, w.windZ * k);
     const arms = this.armPoints?.(this.armPts) ? this.armPts : null;
     // El polvo llega con las ráfagas (la forma del viento, aunque no empuje).
-    const blow = THREE.MathUtils.smoothstep(w.gustShape, 0.45, 0.9);
-    this.dustNow = w.dust * (0.25 + 0.75 * blow);
+    // En la tormenta de arena sopla más rato y entre ráfagas el polvo no se va.
+    const sst = w.sandstorm;
+    const blow = THREE.MathUtils.smoothstep(w.gustShape, 0.45 - 0.25 * sst, 0.9 - 0.2 * sst);
+    this.dustNow = w.dust * (0.25 + 0.35 * sst + (0.75 - 0.35 * sst) * blow);
     this.precip.setDust(w.dust, blow);
     this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock, arms);
     this.wetArms?.(w.wet);
@@ -114,8 +116,8 @@ export class WeatherFx {
         fog.color.lerp(this.sandColor, sandK);
       }
       if (this.dustNow > 0.001) {
-        fog.far *= 1 - 0.22 * this.dustNow;
-        fog.near *= 1 - 0.35 * this.dustNow;
+        fog.far *= 1 - Math.min(0.8, (0.22 + 0.3 * sst) * this.dustNow);
+        fog.near *= 1 - Math.min(0.9, (0.35 + 0.3 * sst) * this.dustNow);
       }
       fog.near *= 1 - 0.6 * w.rain;
       // Tormenta de nieve: blanco cerrado (con la luz que haya: de noche, gris).

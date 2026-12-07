@@ -38,6 +38,8 @@ export interface WeatherState {
   sand: number;
   /** 0..1: el cielo limpio, sin velo (solo llegando a la cima). */
   clear: number;
+  /** 0..1: tormenta de arena (si el terreno la pide): ráfagas más largas y fuertes, más polvo, más cerrado. */
+  sandstorm: number;
   wet: number; // 0..1: suelo mojado (acumulado)
   time: number; // s
   flash: number; // 0..1: luz del relámpago en este momento
@@ -45,7 +47,7 @@ export interface WeatherState {
   thunders: { at: number; distance: number }[];
 }
 
-const W: WeatherState = { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, wet: 0, time: 0, flash: 0, thunders: [] };
+const W: WeatherState = { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, sandstorm: 0, wet: 0, time: 0, flash: 0, thunders: [] };
 
 // Relámpagos: cuándo toca el próximo y su parpadeo (uno o dos destellos).
 let nextStrike = 40;
@@ -69,7 +71,7 @@ export function weather(): WeatherState {
 
 /** Vuelve al clima de la base (al reiniciar). */
 export function resetWeather(): void {
-  Object.assign(W, { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, wet: 0, time: 0, flash: 0, thunders: [] });
+  Object.assign(W, { cloud: 0, rain: 0, snow: 0, storm: 0, wind: 0.15, windX: 1, windZ: 0, gustShape: 0.6, gust: 0, heat: 0, shade: 0, dust: 0, sand: 1, clear: 0, sandstorm: 0, wet: 0, time: 0, flash: 0, thunders: [] });
   nextStrike = 40;
   strikeAt = -1;
 }
@@ -78,11 +80,12 @@ export function resetWeather(): void {
  * Por cuadro. `h`: altura del jugador. Las alturas de referencia son las de
  * la capa de nubes del terreno; en la rampa (sin nubes), siempre despejado.
  */
-export function updateWeather(h: number, dt: number): void {
+/** `x`, `z`: dónde (para el clima que depende del lugar, no solo de la altura). */
+export function updateWeather(h: number, dt: number, x = NaN, z = NaN): void {
   W.time += dt;
   const t = W.time;
   const c = terrain().clouds;
-  let cloud = 0, rain = 0, snow = 0, storm = 0, wind = 0.15, heat = 0, shade = 0, dust = 0, sand = 0, clear = 0;
+  let cloud = 0, rain = 0, snow = 0, storm = 0, wind = 0.15, heat = 0, shade = 0, dust = 0, sand = 0, clear = 0, sandstorm = 0;
   if (c) {
     const cb = c.bottom, ct = c.top;
     // Variación lenta: la lluvia no es igual cada vez (0,6..1).
@@ -108,9 +111,9 @@ export function updateWeather(h: number, dt: number): void {
   }
   const tune = terrain().weatherTune;
   if (tune) {
-    const m = { cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear };
-    tune(h, m);
-    ({ cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear } = m);
+    const m = { cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear, sandstorm };
+    tune(h, m, x, z);
+    ({ cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear, sandstorm } = m);
   }
   // Forzado desde el panel (para probar): -1 = automático.
   if (P.weatherForce >= 0) {
@@ -130,13 +133,15 @@ export function updateWeather(h: number, dt: number): void {
   W.sand += (sand * (1 - 0.7 * W.rain) - W.sand) * k;
   // Mojado, el polvo no se levanta.
   W.dust += (dust * (1 - W.wet) * (1 - W.rain) - W.dust) * k;
+  W.sandstorm += (sandstorm - W.sandstorm) * k;
   // De dónde viene: gira despacio. Las ráfagas: la suma de dos ondas lentas
   // (de 2 a 1 cada 15-50 s); empujan solo los picos, y solo con viento fuerte.
   const ang = t * 0.02;
   W.windX = Math.cos(ang);
   W.windZ = Math.sin(ang);
   W.gustShape = 0.6 + 0.4 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1);
-  W.gust = smoothstep(0.55, 0.9, W.wind) * smoothstep(0.72, 0.97, W.gustShape);
+  // En la tormenta de arena las ráfagas duran más.
+  W.gust = smoothstep(0.55, 0.9, W.wind) * smoothstep(0.72 - 0.22 * W.sandstorm, 0.97 - 0.12 * W.sandstorm, W.gustShape);
   // Tormenta: con lluvia fuerte, un rayo cada uno o dos minutos.
   if (W.rain > 0.6) {
     nextStrike -= dt;

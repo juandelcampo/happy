@@ -813,7 +813,7 @@ async function main(): Promise<void> {
     const cine = ascent.finale;
     // En el final el cielo se abre (deja de nevar) para ver pasar la piedra.
     const clearSky = T.clouds ? T.clouds.top + 25 : Infinity;
-    updateWeather(cine ? Math.min(cine.pos.y, clearSky) : s.pos.y, dt);
+    updateWeather(cine ? Math.min(cine.pos.y, clearSky) : s.pos.y, dt, cine ? cine.pos.x : s.pos.x, cine ? cine.pos.z : s.pos.z);
 
     // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
@@ -1294,7 +1294,7 @@ async function main(): Promise<void> {
         if (freeCam.on) toggleFreeCam();
       },
       /** El clima ya asentado para donde está el jugador (capturas comparables). */
-      settleWeather: () => updateWeather(s.pos.y, 600),
+      settleWeather: () => updateWeather(s.pos.y, 600, s.pos.x, s.pos.z),
       height: (x: number, z: number) => heightAt(x, z),
       /** Un clic de esa mano (0 izquierda, 1 derecha), sin mouse tomado. */
       climbClick: (i: number) => {

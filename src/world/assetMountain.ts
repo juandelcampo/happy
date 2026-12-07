@@ -27,7 +27,7 @@ const ROCK = lin([0.6, 0.44, 0.32]);
 
 /** La onda de la prueba (Juan, 2026-12-07): el aire, el sol y la luz. */
 export const PRUEBA_LOOK = {
-  renderScale: 0.4,
+  renderScale: 0.75,
   fpsCap: 60,
   engrave: 0, engraveLines: 0, engravePitch: 1.5, engraveDark: 0.6,
   // Anaranjado, con las sombras del mismo tono (no azules).
@@ -40,7 +40,12 @@ export const PRUEBA_LOOK = {
   hazeK: 1.5, hazeLow: 0, hazeLowH: 80, hazeSun: 0, hazeSand: 1, sandDiffuse: 1,
   airNight: 1, airDawn: 0.72, sunSize: 4.2, sunGlare: 2.3, glareDim: 0.26,
   skyWhite: 0, skyClouds: 0, skyVeil: 0.44,
-  windRock: 3050, heatAerobic: 0.41,
+  windRock: 4600, heatAerobic: 0.41,
+  // El empuje y el cuerpo (Juan, 2026-12-07).
+  handForce: 10300, handMaxSpeed: 1.05, handEccentric: 1.25,
+  creep: 0.8, creepRoll: 2.05, escapeSpeed: 1.45, loseTime: 0.3,
+  aerobic: 0.48, exhaustedUntil: 0.32, fatigueWeakness: 0.57, fatigueTremor: 1.5, heartMax: 184,
+  footSlip: 0.62, footSlipLoss: 0.93, handSlip: 0.43, runFatigue: 1 / 120,
 };
 
 export async function assetTerrain(): Promise<TerrainDef> {
@@ -146,14 +151,23 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // el 4 (top + 12). Más arriba queda nevando y el cielo se abre.
   const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
   const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
+  const toFirst = Math.hypot(STOPS[0].x - START.x, STOPS[0].z - START.z);
   const lastY = heightAt(STOPS[STOPS.length - 1].x, STOPS[STOPS.length - 1].z);
-  // Para ubicarse (con la niebla no se sabe dónde está el rellano): una
-  // columna en pie al costado de cada uno, del lado más parejo, a 8 m.
-  const places: Place[] = STOPS.map((l, i) => {
+  // Para ubicarse (con la niebla no se sabe dónde está el rellano): columnas
+  // en pie. Las que puso Juan (2026-12-07); en los rellanos que todavía no
+  // tienen, una al costado, del lado más parejo, a 8 m.
+  const COLS = [
+    { x: -447.3 * BIG, z: -72.2 * BIG },
+    { x: -403.7 * BIG, z: 108.7 * BIG },
+  ];
+  const auto = STOPS.slice(COLS.length).map((l, j) => {
+    const i = j + COLS.length;
     const n = path[i + 2], dx = n.x - l.x, dz = n.z - l.z, d = Math.hypot(dx, dz) || 1;
     const y = heightAt(l.x, l.z);
     const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
-    const at = sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
+    return sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
+  });
+  const places: Place[] = [...COLS, ...auto].map((at, i) => {
     return {
       key: 'columns',
       at,
@@ -191,11 +205,17 @@ export async function assetTerrain(): Promise<TerrainDef> {
     cloudSea: false,
     // Todo el principio, hasta el rellano 2: viento con arena (sin que llegue
     // a empujar: las ráfagas empujan desde 0,55).
-    weatherTune(h, w) {
+    // Pasando el rellano 1 (por dónde, no por la altura: está a la misma que
+    // la caída), tormentas de arena: ráfagas que empujan, más largas, más
+    // polvo y más cerrado.
+    weatherTune(h, w, x, z) {
       const low = 1 - smoothstep(rainFrom * 0.75, rainFrom * 1.05, h);
-      w.wind = Math.max(w.wind, 0.52 * low);
-      w.dust = Math.max(w.dust, 0.9 * low);
+      const d = Number.isFinite(x) ? Math.hypot(x - START.x, z - START.z) : 0;
+      const storm = low * smoothstep(0.6 * toFirst, 0.95 * toFirst, d);
+      w.wind = Math.max(w.wind, 0.52 * low, 0.85 * storm);
+      w.dust = Math.max(w.dust, 0.9 * low) + 0.6 * storm;
       w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
+      w.sandstorm = storm;
     },
     // Las pendientes son suaves (casi todo por debajo de 10°): cansa desde
     // menos fuerza (la mitad que en el juego), si no, no se cansa nunca.

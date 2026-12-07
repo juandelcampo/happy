@@ -633,7 +633,8 @@ export class Precipitation {
     show(this.surfSplash, rain, SURF_SPLASHES, SPLASH_PARTS, 0.2 + 0.15 * rain);
     show(this.snow, snow, FLAKES, 1, 0.75);
     show(this.snowNear, snow, NEAR_FLAKES, 1, 0.65);
-    show(this.dust, this.dustAmount, DUST, 1, 0.55 * Math.min(1, this.dustAmount * 1.3));
+    // Más de 1: tormenta de arena (más espesa).
+    show(this.dust, this.dustAmount, DUST, 1, 0.55 * Math.min(1, this.dustAmount * 1.3) + 0.35 * Math.max(0, this.dustAmount - 1));
     (this.dust.material as THREE.ShaderMaterial).uniforms.gust.value = this.dustGust;
   }
 
