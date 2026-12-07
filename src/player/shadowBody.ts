@@ -112,6 +112,20 @@ const GAITS = ['walk', 'jog', 'sprint'] as const;
  * caminata al revés.
  */
 const TURN_MAX = 1.22, BACK_FROM = 1.75;
+/**
+ * Corriendo, cuánto de caminata se mezcla (0..1): las de la librería son
+ * exageradas (la cadera rebota 23 cm, los brazos bombean a la altura del
+ * pecho); con algo de caminata, al mismo paso, se calman.
+ */
+const RUN_CALM = 0.35;
+/**
+ * Inclinación del torso hacia adelante (rad, de la cadera al cuello): la de
+ * caminar en llano, ~12°. Corriendo el sprint se tira ~40° y el trote ~26°:
+ * se endereza a esta, más un poco al correr y lo que pida la pendiente.
+ */
+const UPRIGHT = 0.21, RUN_LEAN = 0.09;
+/** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
+const UPHILL_LEAN = 0.45, UPHILL_MAX = 0.26, DOWNHILL_LEAN = 0.3, DOWNHILL_MAX = 0.12;
 type Gait = (typeof GAITS)[number];
 /** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
 const ANKLE = 0.1 * SCALE;
@@ -546,6 +560,7 @@ export class ShadowBody {
   private turn = 0; // cuánto se gira el cuerpo respecto de la mirada (rad)
   private back = false; // caminando de espaldas
   private pushBack = false; // empujando, pero yendo para atrás
+  private lean = UPRIGHT; // inclinación buscada del torso (rad), suavizada
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
@@ -917,9 +932,9 @@ export class ShadowBody {
       const move = ss(this.speed, 0.1, 0.35);
       const run = ss(s.running, 0.2, 0.8);
       const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO);
-      want.walk = move * (1 - run);
-      want.jog = move * run * (1 - sprint);
-      want.sprint = move * run * sprint;
+      want.walk = move * (1 - run + run * RUN_CALM);
+      want.jog = move * run * (1 - RUN_CALM) * (1 - sprint);
+      want.sprint = move * run * (1 - RUN_CALM) * sprint;
       want.idle = 1 - move;
     } else want.idle = 1;
     const k = 1 - Math.exp(-dt * 8);
@@ -1022,24 +1037,26 @@ export class ShadowBody {
       reach(thigh, calf, foot, target, 1);
     });
 
-    // Desgarbado y cansado: espalda curva, hombros caídos y hacia adelante,
-    // la cabeza adelantada. Con el cansancio se hunde más. (Empujando, la
-    // animación ya se encorva contra la piedra: solo un poco.)
+    // Erguido: el torso, con la inclinación de caminar en llano (corriendo,
+    // apenas más), y lo que pide la pendiente: subiendo se va hacia adelante,
+    // bajando frena con el cuerpo atrás. Sin la piedra ni escalando (ahí
+    // manda su animación o la ladera).
     {
-      const tired = THREE.MathUtils.clamp(s.fatigue, 0, 1);
-      const slump = (0.1 + 0.14 * tired) * (1 - 0.6 * this.grip);
+      const free = (1 - this.grip) * (1 - THREE.MathUtils.clamp(s.climbT, 0, 1));
       _a.set(1, 0, 0).transformDirection(rig.root.matrixWorld); // izquierda del cuerpo
-      _b.set(0, 1, 0);
       _c.set(0, 0, 1).transformDirection(rig.root.matrixWorld); // adelante
-      // Girar alrededor de la izquierda, en positivo, inclina hacia adelante.
-      turnWorld(B.spine_02, _a, slump * 0.45);
-      turnWorld(B.spine_03, _a, slump * 0.55);
-      turnWorld(B.neck_01, _a, -slump * 0.5); // la cabeza vuelve a mirar al frente, adelantada
-      const drop = (0.07 + 0.08 * tired) * (1 - this.grip);
-      turnWorld(B.clavicle_l, _c, -drop);
-      turnWorld(B.clavicle_r, _c, drop);
-      turnWorld(B.clavicle_l, _b, -drop * 1.2);
-      turnWorld(B.clavicle_r, _b, drop * 1.2);
+      const px = rig.root.position.x, pz = rig.root.position.z;
+      const slope = Math.atan((heightAt(px + _c.x * 0.7, pz + _c.z * 0.7) - heightAt(px - _c.x * 0.7, pz - _c.z * 0.7)) / 1.4);
+      const want = UPRIGHT + RUN_LEAN * THREE.MathUtils.clamp(s.running, 0, 1) * (1 - this.weights.idle)
+        + (slope > 0 ? Math.min(slope * UPHILL_LEAN, UPHILL_MAX) : Math.max(slope * DOWNHILL_LEAN, -DOWNHILL_MAX));
+      this.lean += (want - this.lean) * (1 - Math.exp(-dt * 4));
+      if (free > 0.001) {
+        B.pelvis.getWorldPosition(_m1);
+        B.neck_01.getWorldPosition(_m2).sub(_m1);
+        const now = Math.atan2(_m2.dot(_c), _m2.y);
+        // Girar alrededor de la izquierda, en positivo, inclina hacia adelante.
+        turnWorld(B.spine_01, _a, (this.lean - now) * free);
+      }
     }
 
     // La cabeza mira a donde mira la cámara: girás o bajás la vista y la

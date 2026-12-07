@@ -425,3 +425,38 @@ test('empujando, el pie apoya en la pisada; si la piedra lo lleva para atrás, a
     assert.ok(checked > 4);
   }
 });
+
+test('erguido: corriendo no se tira adelante; en pendiente se inclina (subiendo adelante, bajando atrás)', () => {
+  /** Inclinación del torso hacia adelante (°), de la cadera al cuello, y rebote de la cadera (cm). */
+  function gait(speed: number, running: number, grade: number) {
+    setTerrain({ heightAt: (_x: number, z: number) => -z * grade } as never); // mira a -Z: sube si grade > 0
+    const w = setup();
+    const s = standing(0, 0);
+    s.running = running;
+    const lean: number[] = [], hip: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      const dt = 1 / 60;
+      s.pos.z -= speed * dt;
+      s.pos.y = -s.pos.z * grade;
+      s.stepPhase += ((speed * dt) / (running ? 1.2 : 0.7)) * Math.PI;
+      w.cam.position.set(s.pos.x, s.pos.y + EYE, s.pos.z);
+      w.cam.updateMatrixWorld();
+      w.sb.update(s, w.cam, w.rock, dt);
+      if (i < 120) continue;
+      w.sb.group.updateMatrixWorld(true);
+      const B = (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+      const p = B.pelvis.getWorldPosition(new THREE.Vector3()), n = B.neck_01.getWorldPosition(new THREE.Vector3());
+      lean.push((Math.atan2(p.z - n.z, n.y - p.y) * 180) / Math.PI); // adelante es -Z
+      hip.push((p.y - s.pos.y) * 100);
+    }
+    setTerrain({ heightAt: () => 0 } as never);
+    const avg = lean.reduce((a, b) => a + b) / lean.length;
+    return { lean: avg, bounce: Math.max(...hip) - Math.min(...hip) };
+  }
+  const walk = gait(1.4, 0, 0), run = gait(3.5, 1, 0), up = gait(1.2, 0, 0.35), down = gait(1.4, 0, -0.35);
+  assert.ok(Math.abs(walk.lean - 12) < 3, `caminando: ${walk.lean.toFixed(0)}°`);
+  assert.ok(run.lean < 22, `corriendo se tira ${run.lean.toFixed(0)}° adelante`);
+  assert.ok(run.bounce < 16, `corriendo la cadera rebota ${run.bounce.toFixed(0)} cm`);
+  assert.ok(up.lean > walk.lean + 4, `subiendo: ${up.lean.toFixed(0)}° (en llano ${walk.lean.toFixed(0)}°)`);
+  assert.ok(down.lean < walk.lean - 2, `bajando: ${down.lean.toFixed(0)}° (en llano ${walk.lean.toFixed(0)}°)`);
+});
