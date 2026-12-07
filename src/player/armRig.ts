@@ -532,7 +532,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 }, uWristBend: { value: new THREE.Vector2() } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 }, uWristBend: { value: new THREE.Vector2() }, uWet: { value: 0 }, uTime: { value: 0 } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -599,6 +599,8 @@ uniform float uPale;
 uniform float uDirtFloor;
 uniform vec2 uPress;
 uniform float uHair;
+uniform float uWet;
+uniform float uTime;
 uniform vec3 uArmAxis[2];
 uniform float uPerMm;
 varying float vPalm;
@@ -646,6 +648,30 @@ float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0
   float aa = smoothstep(0.35, 0.8, fwidth(hq.x * 0.45) + fwidth(hq.z * 0.11));
   float hair = mix(strand * step(0.45, hr), 0.06, aa) * hMask * uHair;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.3, 0.25), clamp(hair * 0.7, 0.0, 0.9));
+}
+// Mojada: la piel apenas más oscura y, encima, gotas de lluvia (perlas de
+// 1 a 2,5 mm) que caen, brillan y se secan; cada una a su tiempo. Pocas en
+// la palma (la que apoya en la piedra).
+float wDrop = 0.0;
+diffuseColor.rgb *= 1.0 - 0.12 * uWet;
+if (uWet > 0.01) {
+  vec3 dm = q / 3.8; // celdas de ~5 mm (q: unidades de ~1,3 mm)
+  vec3 dc = floor(dm);
+  vec3 df = fract(dm) - 0.5;
+  float life = fract(uTime * 0.12 + wHash(dc + 3.0) * 7.0); // ~8 s cada una
+  float on = step(1.0 - 0.32 * uWet, wHash(dc + 11.0)) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.6, 1.0, life));
+  vec3 off = (vec3(wHash(dc + 1.0), wHash(dc + 2.0), wHash(dc + 5.0)) - 0.5) * 0.35;
+  float rad = (0.2 + 0.2 * wHash(dc + 9.0)) * (1.0 - 0.4 * life); // se achica al secarse
+  float dd = length(df - off) / rad;
+  // Lejos (gotas de menos de un píxel) se apagan en vez de titilar.
+  float far = smoothstep(0.6, 1.4, fwidth(dm.x) + fwidth(dm.y) + fwidth(dm.z));
+  wDrop = on * (1.0 - smoothstep(0.75, 1.0, dd)) * (1.0 - 0.75 * vPalm);
+  // El borde de la gota, un poco más oscuro; adentro, la piel se ve a través.
+  diffuseColor.rgb *= 1.0 - wDrop * 0.4 * smoothstep(0.2, 0.9, dd);
+  // Un punto de luz en cada gota (lo que, a esta distancia, dice "agua").
+  float glint = wDrop * (1.0 - smoothstep(0.0, 0.35, length((df - off) / rad - vec3(0.25, 0.3, 0.2))));
+  glint = max(glint, wDrop * far * 0.5); // lejos, solo el brillo
+  diffuseColor.rgb += glint * 0.9 * (0.5 + 0.5 * wLum);
 }
 // La palma es la que toca la piedra; el reverso se ensucia como el brazo.
 float dReach = max(wDirt * mix(0.5, 1.2, wHand * vPalm), uDirtFloor);
@@ -699,7 +725,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.7), gBone);`)
 roughnessFactor = mix(roughnessFactor, 0.5, wWet * (1.0 - clot));
 roughnessFactor = mix(roughnessFactor, 0.9, wDried);
 roughnessFactor = mix(roughnessFactor, mix(0.45, 0.75, rawN), gRaw * (1.0 - gBone));
-roughnessFactor = mix(roughnessFactor, 0.6, gBone);`);
+roughnessFactor = mix(roughnessFactor, 0.6, gBone);
+roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
     };
     mat.customProgramCacheKey = () => 'arm-wear';
     mat.needsUpdate = true;
@@ -830,6 +857,8 @@ roughnessFactor = mix(roughnessFactor, 0.6, gBone);`);
   /** Mojada por la lluvia (0..1): la piel brilla un poco. */
   setWet(k: number): void {
     for (const m of this.materials) m.roughness = 0.8 - 0.3 * k;
+    this.wear.uWet.value = k;
+    this.wear.uTime.value = performance.now() / 1000;
   }
 
   /** Ángulo de cada codo (°, 180 = estirado), para depurar. */
