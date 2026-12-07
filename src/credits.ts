@@ -29,6 +29,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('música · al final', 'music · ending'), '“Master of the Universe”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
   [L('la piedra', 'the boulder'), L('“Realistic boulder” de Luke.G', '“Realistic boulder” by Luke.G'), 'CC BY 4.0'],
+  [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
   [L('lajas y rocas', 'slabs and rocks'), L('“Block Sand Rock” de bilgehan.korkmaz', '“Block Sand Rock” by bilgehan.korkmaz'), 'CC BY 4.0'],
   [L('árboles muertos', 'dead trees'), 'waffen2009', 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), 'Quaternius', 'Universal Animation Library · CC0'],
@@ -50,10 +51,10 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
   { head: L('música', 'music'), from: 2, to: 6, at: 18, until: 23.8 },
-  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 14, at: 24.6, until: 30.6 },
-  { head: null, from: 14, to: 15, at: 31.3, until: 37.3 },
-  { head: L('sonido', 'sound'), from: 15, to: 22, at: 38, until: 44 },
-  { head: null, from: 22, to: 23, at: 44.8, until: 49.5 },
+  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 15, at: 24.6, until: 30.6 },
+  { head: null, from: 15, to: 16, at: 31.3, until: 37.3 },
+  { head: L('sonido', 'sound'), from: 16, to: 23, at: 38, until: 44 },
+  { head: null, from: 23, to: 24, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {
