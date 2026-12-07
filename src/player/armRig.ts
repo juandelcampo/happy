@@ -32,7 +32,12 @@ export interface HandTarget {
   flat: number;
   /** 0..1 por dedo (índice, medio, anular, meñique): cuánto se despega de la piedra. */
   lift: number[];
+  /** 0..1: el puño cerrado (los cuatro dedos enteros y el pulgar encima). */
+  fist?: number;
 }
+
+/** El puño: cuánto se dobla cada falange (rad, de la base a la punta). */
+const FIST = [1.45, 1.65, 1.05];
 
 /** Lo que mide la piel: cuánto se despega la palma de la superficie (m). */
 export const SKIN = 0.012;
@@ -867,7 +872,7 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
         const len = cur.length();
         cur.normalize();
         const lat = THREE.MathUtils.clamp(cur.dot(_x) + fan, -0.5, 0.5);
-        const free = t.curl * (k === 0 ? 0.6 : 1);
+        const free = lerp(t.curl * (k === 0 ? 0.6 : 1), FIST[Math.min(k, FIST.length - 1)], t.fist ?? 0);
         bend += lerp(free, k === 0 ? knuckle : tipsJ, c);
         if (k === 0) bend -= lift * 0.35 * contact; // se despega un poco
         const want = _fd.clone().multiplyScalar(Math.cos(bend)).addScaledVector(_nd, Math.sin(bend));
@@ -892,18 +897,23 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
     // para atrás) y la corrección se suaviza entre cuadros (no salta).
     arm.hand.getWorldQuaternion(_qh);
     _qhi.copy(_qh).invert();
+    // En el puño, el pulgar se cruza sobre el índice y el medio, del lado de la palma.
+    const fist = t.fist ?? 0;
+    const over = fist > 0.01 ? pos(arm.fingers[1][Math.min(2, arm.fingers[1].length - 1)], new THREE.Vector3()).addScaledVector(_nd, 0.012) : null;
     for (let k = 0; k < arm.thumb.length - 1; k++) {
       const cur = pos(arm.thumb[k + 1], new THREE.Vector3()).sub(pos(arm.thumb[k], _a));
       if (cur.lengthSq() < 1e-12) continue;
       const len = cur.length();
       cur.normalize();
       const want = cur.clone();
+      if (over) want.lerp(_b.copy(over).sub(_a).normalize(), fist * (k === 0 ? 0.55 : 0.85)).normalize();
       this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
       this.outOfStone(_a, want, len, contact, THUMB_R);
       const turn = cur.angleTo(want);
-      if (turn > THUMB_MAX) {
+      const max = THUMB_MAX + fist * 1.4;
+      if (turn > max) {
         _q.setFromUnitVectors(cur, want);
-        want.copy(cur).applyQuaternion(_qId.identity().slerp(_q, THUMB_MAX / turn));
+        want.copy(cur).applyQuaternion(_qId.identity().slerp(_q, max / turn));
       }
       // Suavizado, en coordenadas de la mano (la mano sí sigue a la piedra al instante).
       const local = want.clone().applyQuaternion(_qhi);

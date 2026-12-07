@@ -44,6 +44,8 @@ interface Hand {
   contact: number; // 0..1, suavizado: cuánto se acuestan los dedos sobre la piedra
   press: number; // 0..1, suavizado: fuerza de esa mano
   shake: number; // cuánto tiembla esa mano ahora
+  shakeX: number; // el temblor de ahora (m, en la vista): con la mano apoyada, lo lleva el codo
+  shakeY: number;
   bend: number; // curvatura de la piedra bajo los dedos (1/m), suavizada
   /** Cómo empuja: 0 con las yemas, 1 con la palma abierta (suavizado), y hacia dónde va. */
   flat: number;
@@ -197,7 +199,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0 };
   }
 
   /**
@@ -334,22 +336,26 @@ export class Hands {
    * largo de la piedra (down, m), los dedos (curl, flat y cuánto pesan: k) y
    * cuánto deja de apoyar (lift, 0..1).
    */
-  private gesture(h: Hand): { out: number; down: number; curl: number; flat: number; k: number; lift: number } {
+  private gesture(h: Hand): { out: number; down: number; curl: number; flat: number; k: number; lift: number; fist: number } {
     const u = h.animT;
     if (h.anim === 1) {
       // Resbala: se va de golpe unos centímetros para abajo, los dedos se
       // abren y arrastran, y vuelve a subir a su lugar.
       const e = smoothstep(0, 0.16, u) * (1 - smoothstep(0.4, 1, u));
-      return { out: 0.015 * Math.sin(Math.PI * u), down: 0.1 * e, curl: -0.12, flat: 1, k: 0.8 * e, lift: 0 };
+      return { out: 0.015 * Math.sin(Math.PI * u), down: 0.1 * e, curl: -0.12, flat: 1, k: 0.8 * e, lift: 0, fist: 0 };
     }
     if (h.anim === 2) {
-      // Se despega, se abre y se cierra tres veces (el puño a medias, sin
-      // apuro) y vuelve a apoyarse.
-      const e = smoothstep(0, 0.16, u) * (1 - smoothstep(0.84, 1, u));
-      const c = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * 3);
-      return { out: 0.08 * e, down: 0.03 * e, curl: lerp(-0.15, 1.2, c), flat: 1 - c, k: e, lift: e };
+      // Se despega, cierra el puño entero (el pulgar encima), lo aprieta un
+      // momento y lo abre bien, estirando los dedos; tres veces, sin apuro, y
+      // vuelve a apoyarse.
+      const e = smoothstep(0, 0.12, u) * (1 - smoothstep(0.86, 1, u));
+      const v = clamp((u - 0.08) / 0.8, 0, 1) * 3;
+      const f = v - Math.floor(v);
+      const c = v >= 3 ? 0 : smoothstep(0, 0.3, f) * (1 - smoothstep(0.55, 0.85, f));
+      // Abierto, los dedos bien estirados (un poco para atrás).
+      return { out: 0.08 * e, down: 0.03 * e, curl: -0.2 * (1 - c), flat: 1 - c, k: e, lift: e, fist: c * e };
     }
-    return { out: 0, down: 0, curl: 0, flat: 0, k: 0, lift: 0 };
+    return { out: 0, down: 0, curl: 0, flat: 0, k: 0, lift: 0, fist: 0 };
   }
 
   private gripStyle(h: Hand, t: HandTarget, dt: number): void {
@@ -493,6 +499,8 @@ export class Hands {
       const amp = shake * 0.005;
       const sx = (Math.sin(time * 61 + ph) + 0.6 * Math.sin(time * 83 + ph * 2.3) + 0.4 * Math.sin(time * 9.3 + ph)) * amp;
       const sy = (Math.sin(time * 57 - ph) + 0.6 * Math.sin(time * 77 + ph * 1.1) + 0.4 * Math.sin(time * 7.1 - ph)) * amp;
+      h.shakeX = sx;
+      h.shakeY = sy;
 
       // Sobre la piedra, la mano está donde la física la tiene agarrada (y
       // ahí empuja): acompaña a la piedra cuando rueda. Reacomodándose, va
@@ -529,8 +537,11 @@ export class Hands {
       }
       if (placed) {
         this.tmpP.copy(this.group.worldToLocal(this.tmpW));
-        this.tmpP.x += sx;
-        this.tmpP.y += sy;
+        // Apoyada, la palma no se mueve del lugar: tiembla el brazo (el codo,
+        // más abajo) y la presión de los dedos. En el aire, toda la mano.
+        const loose = h.touching ? 0.08 : 1;
+        this.tmpP.x += sx * loose;
+        this.tmpP.y += sy * loose;
         this.tmpN.applyQuaternion(this.tmpQ.copy(cam.quaternion).invert());
         // La muñeca no se dobla más de lo que da: la palma se aparta como
         // mucho WRIST_MAX de la dirección del brazo (de la mano al hombro),
@@ -622,7 +633,9 @@ export class Hands {
         // Los dedos tiemblan también: la presión salta de a poco.
         t.press = clamp(h.press + h.shake * 0.25 * Math.sin(time * 71 + h.side * 3) * Math.sin(time * 13.7 + h.side), 0, 1);
         // El codo, abajo y hacia afuera.
-        t.pole.set(h.side * 0.8, -1, 0.2).applyQuaternion(q);
+        // Con la mano apoyada, el temblor sube por el brazo: el codo va y viene.
+        const ek = h.touching ? 5 : 0;
+        t.pole.set(h.side * 0.8 + h.shakeX * ek, -1 + h.shakeY * ek, 0.2).applyQuaternion(q);
         if (climbing) {
           // Escalando: el codo, hacia el costado y ladera abajo, casi pegado a
           // ella (si sale hacia afuera, viene a la cara y tapa la vista).
@@ -638,7 +651,8 @@ export class Hands {
           t.flat = lerp(t.flat, gp.flat, gp.k);
           t.contact *= 1 - gp.lift;
           t.press *= 1 - gp.lift;
-        }
+          t.fist = gp.fist;
+        } else t.fist = 0;
         if (climbing) {
           // Agarrada a la piedra: los dedos se cierran y clavan la punta, con
           // la muñeca algo levantada; más cerrados cuanto más tira.
