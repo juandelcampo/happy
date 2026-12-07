@@ -15,7 +15,6 @@ import {
   type Landing,
   type Obstacle,
   type Outcrop,
-  type Pebble,
   RUIN_DIM,
   type RuinKind,
   type RuinPiece,
@@ -1539,49 +1538,6 @@ const SUMMIT_ENTRY = (() => {
 // Los resaltes son parte del terreno (ver ledgeBump): un escalón que sigue
 // la pendiente, con el frente hacia abajo.
 
-const PEBBLE_DENS: Record<Surface, number> = { landing: 0.35, dirt: 0.7, gravel: 0.3, rock: 0.45 };
-
-/**
- * ¿Se puede apoyar una piedrita acá? Solo en suelo que la malla dibuja casi
- * plano: en una pared, o en el pliegue donde la pared se junta con el piso,
- * el triángulo pasa lejos de la altura del punto y la piedra flota.
- */
-function restsFlat(x: number, z: number, r: number): boolean {
-  const h = mountainShape(x, z), e = 0.6, tol = 0.12 + r;
-  if (!(Math.abs(mountainShape(x + e, z) - h) < tol && Math.abs(mountainShape(x - e, z) - h) < tol &&
-    Math.abs(mountainShape(x, z + e) - h) < tol && Math.abs(mountainShape(x, z - e) - h) < tol)) return false;
-  // Ni en una repisa de la pared ni al lado: las paredes son roca, no arena
-  // con cascotes. A 1,6 m, el suelo no sube ni baja más de ~20°.
-  const E = 1.6, T = 0.6;
-  return Math.abs(mountainShape(x + E, z) - h) < T && Math.abs(mountainShape(x - E, z) - h) < T &&
-    Math.abs(mountainShape(x, z + E) - h) < T && Math.abs(mountainShape(x, z - E) - h) < T;
-}
-
-function mountainPebbles(x0: number, z0: number, x1: number, z1: number): Pebble[] {
-  const out: Pebble[] = [];
-  const cell = 0.8;
-  for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
-    for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
-      const roll = hash2(cx * 7 + 1, cz * 13 + 5);
-      if (roll > 0.75) continue; // descarte rápido
-      const px = (cx + hash2(cx + 101, cz + 7)) * cell;
-      const pz = (cz + hash2(cx + 33, cz + 211)) * cell;
-      if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
-      const i = nearestIndex(px, pz);
-      if (MASK[i] < 90) continue; // solo sobre la ruta y su borde
-      const dens = PEBBLE_DENS[mountainSurface(px, pz)];
-      if (roll > dens) continue;
-      const big = hash2(cx * 3 + 11, cz * 5 + 17) < 0.007;
-      const t = hash2(cx + 59, cz + 61);
-      const r = big ? 0.1 + t * 0.04 : 0.03 + t * t * 0.055;
-      if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
-      if (!restsFlat(px, pz, r) || (inBase(px, pz) && trailAt(px, pz) > 0.3)) continue;
-      out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.3 });
-    }
-  }
-  return out;
-}
-
 /** Nieve: sobre el banco de nubes, en manchas, menos en lo empinado y en la
  * ruta (pisada). Solo se ve. */
 function mountainSnow(x: number, z: number, slopeDeg: number): number {
@@ -1906,30 +1862,6 @@ const OUTCROPS: Outcrop[] = [];
     }
 }
 
-/** Cascotes sueltos fuera de la ruta, cerca del jugador. Solo se ven. */
-function mountainStones(x0: number, z0: number, x1: number, z1: number): Pebble[] {
-  const out: Pebble[] = [];
-  const cell = 1.1;
-  for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
-    for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
-      const roll = hash2(cx * 17 + 4, cz * 19 + 8);
-      if (roll > 0.6) continue;
-      const px = (cx + hash2(cx + 401, cz + 77)) * cell;
-      const pz = (cz + hash2(cx + 133, cz + 911)) * cell;
-      if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
-      const m = sample(MASK, px, pz);
-      if (m >= 90) continue; // la ruta tiene sus propias piedritas
-      if (roll > 0.6 * (1 - m / 90)) continue;
-      const t = hash2(cx + 59, cz + 613);
-      const r = 0.04 + t * t * 0.16;
-      if (caveFloorAt(px, pz) !== null) continue; // adentro de la cueva, nada
-      if (!restsFlat(px, pz, r)) continue;
-      out.push({ x: px, z: pz, r, y: mountainHeight(px, pz) + r * 0.15 });
-    }
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 
 // El tajo del puente queda limpio: ni rocas sueltas ni afloramientos.
@@ -1956,8 +1888,7 @@ export function mountainTerrain(): TerrainDef {
     warm: warmBase,
     glowAt: (x, z) => (inBase(x, z) ? slotAt(x, z) * 0.8 : 0),
     obstacles: OBST,
-    pebblesIn: mountainPebbles,
-    stonesIn: mountainStones,
+    pebblesIn: () => [],
     outcrops: OUTCROPS,
     ruins: RUINS,
     start: ROUTE_START,

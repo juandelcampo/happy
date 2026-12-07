@@ -19,7 +19,7 @@ export const P = {
   doreMid: 0, // los tonos medios pierden color; la luz lo guarda
   doreFill: 0.8, // × la luz de relleno del cielo (lo que no da el sol)
   doreCliff: 1, // paredes de roca (textura de pared proyectada de costado)
-  terrainRound: 1, // pulido de los cantos de la montaña (solo lo que se ve; 0: como sale, 2: radio ~7 m)
+  terrainRound: 2, // pulido de los cantos de la montaña (solo lo que se ve; 0: como sale, 2: radio ~7 m)
   doreCliffTex: 3, // 3: marble_cliff_03 (cornisas) · 6: marble_cliff_06 (agrietada)
   doreCliffScale: 30, // m que abarca una repetición (los escalones de mountain.ts siguen las cornisas a 30: ROCK_TILE)
   doreCliffBump: 1.85, // relieve del mapa de normales
