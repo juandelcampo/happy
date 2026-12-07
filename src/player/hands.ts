@@ -123,6 +123,8 @@ export class Hands {
   private flexSide = 0;
   /** Con nieve, quieto: cuánto falta para calentarse las manos. */
   private warmIn = 8;
+  /** Entre un resbalón y otro, por lo menos esto (s). */
+  private slipCool = 10;
   /** La piedra se trabó: el tirón hacia adelante (m, lo aplica la cámara) y la velocidad de antes. */
   jolt = 0;
   private prevSpeed = 0;
@@ -380,10 +382,25 @@ export class Hands {
       // Resbala: se va de golpe unos centímetros para abajo, los dedos se
       // abren y arrastran, y vuelve a subir a su lugar. A veces, antes de
       // volver, baja a secarse en la ropa (fuera de cuadro).
+      // Cae de golpe (un décimo de segundo), los dedos se aferran, y la
+      // mano se despega y vuelve a su lugar por el aire (no deslizándose
+      // de vuelta: eso parecía una caricia).
       const v = h.wipe ? Math.min(1, u * (WIPE_S / SLIP_S)) : u;
-      const e = smoothstep(0, 0.16, v) * (1 - smoothstep(0.4, 1, v));
+      const drop = smoothstep(0, 0.1, v);
+      const off = smoothstep(0.45, 0.62, v) * (1 - smoothstep(0.82, 1, v));
+      const back = smoothstep(0.5, 0.85, v);
       const wp = h.wipe ? smoothstep(0.3, 0.48, u) * (1 - smoothstep(0.8, 1, u)) : 0;
-      return { ...none, out: 0.015 * Math.sin(Math.PI * v) + 0.06 * wp, down: 0.1 * e, curl: lerp(-0.12, 0.3, wp), flat: 1 - wp, k: Math.max(0.8 * e, wp), lift: wp, dy: -0.55 * wp };
+      const grab = smoothstep(0.08, 0.2, v) * (1 - smoothstep(0.45, 0.6, v));
+      return {
+        ...none,
+        out: 0.035 * off + 0.06 * wp,
+        down: 0.08 * drop * (1 - back),
+        curl: lerp(lerp(-0.12, 0.45, grab), 0.3, wp),
+        flat: (1 - grab) * (1 - wp),
+        k: Math.max(Math.max(drop * (1 - back), off, grab), wp),
+        lift: Math.max(off, wp),
+        dy: -0.55 * wp,
+      };
     }
     if (h.anim === 3) {
       // Se corre: apenas se despega, va unos centímetros a otro lugar de la
@@ -494,7 +511,9 @@ export class Hands {
     const busy = this.hands[0].anim !== 0 || this.hands[1].anim !== 0;
     // Con la piedra mojada, empujando, a veces una mano se resbala y se vuelve a acomodar.
     const wet = weather().wet;
-    if (both && !busy && s.pushing && wet > 0.2 && Math.random() < P.handSlip * wet * dt) {
+    this.slipCool = Math.max(0, this.slipCool - dt);
+    if (both && !busy && s.pushing && wet > 0.2 && this.slipCool <= 0 && Math.random() < P.handSlip * wet * dt) {
+      this.slipCool = 15 + Math.random() * 20;
       const i = Math.random() < 0.5 ? 0 : 1;
       this.hands[i].anim = 1;
       this.hands[i].animT = 0;
