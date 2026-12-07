@@ -61,7 +61,7 @@ uniform float eMix;    // 0..1: cuánto del rumbo vecino
 uniform vec2 eTexel;   // 1 / tamaño del render
 // Luz de Doré, a color (ver doreTone).
 uniform float dore;     // 0..1
-uniform vec2 grade;     // tono (0..1 de la vuelta de color) y cuánto (0..1)
+uniform vec3 grade;     // tono (0..1 de la vuelta de color), cuánto (0..1) y cuánto van las sombras al color de enfrente
 uniform vec4 doreK;     // contraste abajo, contraste arriba, sombra fría, medios sin color
 uniform float expo;     // exposición del tone mapping (para saber qué es "medio")
 // El sol a la vista: encandila (un resplandor que desborda los bordes).
@@ -381,7 +381,7 @@ void main() {
   if (grade.y > 0.001) {
     vec3 hue = clamp(abs(fract(grade.x + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
     vec3 tint = mix(vec3(1.0), hue, 0.8);
-    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, 0.35);
+    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z);
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     float gl = dot(gl_FragColor.rgb, lw);
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
@@ -423,6 +423,8 @@ export class Post {
   /** El tono general: hacia qué color (0..1, la vuelta) y cuánto (0..1). */
   gradeHue = 0.09;
   gradeAmount = 0;
+  /** Cuánto va lo oscuro hacia el color de enfrente (0: las sombras, del mismo tono). */
+  gradeCold = 0.35;
   doreContrast = 1.35;
   doreLift = 1.1;
   doreCool = 0.35;
@@ -496,7 +498,7 @@ export class Post {
         eD1: { value: new THREE.Vector2(0, 1) },
         eMix: { value: 0 },
         dore: { value: 0 },
-        grade: { value: new THREE.Vector2() },
+        grade: { value: new THREE.Vector3() },
         doreK: { value: new THREE.Vector4(1, 1, 0, 0) },
         expo: { value: 1 },
       },
@@ -564,7 +566,7 @@ export class Post {
     u.unfocus.value = this.unfocus;
     u.engrave.value = this.engrave;
     u.dore.value = this.dore;
-    (u.grade.value as THREE.Vector2).set(this.gradeHue, this.gradeAmount);
+    (u.grade.value as THREE.Vector3).set(this.gradeHue, this.gradeAmount, this.gradeCold);
     (u.doreK.value as THREE.Vector4).set(this.doreContrast, this.doreLift, this.doreCool, this.doreMid);
     u.expo.value = r.toneMappingExposure;
     // El sol en la pantalla (si está adelante); afuera del cuadro se apaga de a poco.

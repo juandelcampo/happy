@@ -94,7 +94,10 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       ? btn(box, 'Seguir donde estaba', '↵', { kind: 'resume' }, 'main')
       : btn(box, 'Desde la base', '↵', { kind: 'start' }, 'main');
     // Como el público: carga, título, opciones (recarga con ?intro).
-    const toIntro = () => location.assign(`${location.pathname}?intro`);
+    // En la prueba (?prueba), sin salir de ella.
+    const keep = new URLSearchParams(location.search).has('prueba') ? 'prueba&' : '';
+    const toIntro = () => location.assign(`${location.pathname}?${keep}intro`);
+    const toArrival = () => location.assign(`${location.pathname}?${keep}llegada`);
     const intro = document.createElement('button');
     intro.className = 'main';
     intro.style.marginTop = '6px';
@@ -104,6 +107,13 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
     // Subir solo, sin la piedra: para ver el camino, el clima y la hora.
     const tour = btn(box, 'Recorrido sin la piedra (caminás vos; el clima y la hora pasan)', 'R', { kind: 'tour' }, 'main');
     tour.style.marginTop = '6px';
+    // La llegada: la piedra cae del cielo y la empujás (sin título).
+    const arr = document.createElement('button');
+    arr.className = 'main';
+    arr.style.marginTop = '6px';
+    arr.innerHTML = '<kbd>L</kbd><span>La llegada (la piedra cae del cielo; después, a empujarla)</span>';
+    arr.onclick = toArrival;
+    box.appendChild(arr);
 
     h('h3', 'Ir a');
     const sectors = document.createElement('div');
@@ -217,6 +227,7 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       else if (e.code === 'KeyC' && info.summit) done({ kind: 'summit' });
       else if (e.code === 'KeyP') toIntro();
       else if (e.code === 'KeyR') done({ kind: 'tour' });
+      else if (e.code === 'KeyL') toArrival();
       else return;
       e.preventDefault();
       e.stopPropagation();

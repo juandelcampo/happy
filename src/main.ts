@@ -120,7 +120,15 @@ async function main(): Promise<void> {
   const useRamp = new URLSearchParams(location.search).has('rampa');
   // ?grabado: arranca con el filtro de grabado (prueba).
   if (new URLSearchParams(location.search).has('grabado')) P.engrave = 1;
+  // ?prueba: la montaña de un asset (assetMountain.ts), sola, para probar la forma.
+  const useAsset = new URLSearchParams(location.search).has('prueba');
+  let pruebaLook: Partial<typeof P> | undefined;
   if (useRamp) setTerrain(rampTerrain());
+  else if (useAsset) {
+    const am = await import('./world/assetMountain.ts');
+    pruebaLook = am.PRUEBA_LOOK;
+    setTerrain(await am.assetTerrain());
+  }
   else setTerrain((await import('./world/mountain.ts')).mountainTerrain());
   const T = terrain();
   screens.bootProgress(0.3);
@@ -136,7 +144,7 @@ async function main(): Promise<void> {
   props.addColliders(ph);
   const world = buildWorld();
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
-  const inscriptions = new Inscriptions(world.scene, useRamp ? null : (await import('./world/mountain.ts')).routePolyline());
+  const inscriptions = new Inscriptions(world.scene, useRamp || useAsset ? null : (await import('./world/mountain.ts')).routePolyline());
   // El camello va parado arriba de la piedra grabada más cercana.
   void inscriptions.tops().then((tops) => props.perch('camelToy', tops));
   inscriptions.group.name = 'inscripciones';
@@ -263,7 +271,7 @@ async function main(): Promise<void> {
     // de antes podía quedar parado sobre un bloque y arrancar rodando).
     const spawn = T.name === 'montaña'
       ? new THREE.Vector3(22.2, 0, 524.7)
-      : rest.clone().add(new THREE.Vector3(Math.cos(th) * 34, 0, Math.sin(th) * 34));
+      : rest.clone().add(new THREE.Vector3(Math.cos(th), 0, Math.sin(th)).multiplyScalar(T.name === 'prueba' ? 12 : 34));
     s.phase = 'walking';
     s.pos = { x: spawn.x, y: heightAt(spawn.x, spawn.z), z: spawn.z };
     // Mirando entre la piedra y la montaña (de ahí va a venir).
@@ -440,6 +448,7 @@ async function main(): Promise<void> {
   };
 
   const debug = new DebugPanel({
+    preset: pruebaLook,
     state: () => s,
     leash: () => leash,
     ascent: () => ascent,
@@ -1134,6 +1143,7 @@ async function main(): Promise<void> {
     post.dore = P.dore;
     post.gradeHue = P.gradeHue / 360;
     post.gradeAmount = P.gradeAmount;
+    post.gradeCold = P.gradeCold;
     post.doreContrast = P.doreContrast;
     post.doreLift = P.doreLift;
     post.doreCool = P.doreCool;

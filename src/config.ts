@@ -14,6 +14,7 @@ export const P = {
   // Luz de Doré a color (post.ts y sky.ts) y paredes de roca (terrainMesh.ts).
   gradeHue: 32, // el tono general: hacia qué color (grados; 32: ámbar, el polvo de Blade Runner 2049)
   gradeAmount: 0, // ... y cuánto (0: la imagen como sale; 1: toda de ese color)
+  gradeCold: 0.35, // con el tono general: cuánto van las sombras al color de enfrente (0: del mismo tono)
   dore: 0, // 0 apaga el ajuste de tono (Juan lo prefirió apagado, 2026-12-05)
   doreContrast: 1.35, // contraste debajo del tono medio: sombras más hondas
   doreLift: 1.1, // contraste arriba del tono medio: las luces se abren
@@ -21,6 +22,8 @@ export const P = {
   doreMid: 0, // los tonos medios pierden color; la luz lo guarda
   doreFill: 0.8, // × la luz de relleno del cielo (lo que no da el sol)
   doreCliff: 1, // paredes de roca (textura de pared proyectada de costado)
+  groundGrain: 1, // cuánto se ve el grano de la textura del suelo (1: todo; menos, se aplana hacia su color medio)
+  groundMix: 0, // 0..1: mezcla con otra copia girada de la textura (que no se note que se repite)
   terrainRound: 2, // pulido de los cantos de la montaña (solo lo que se ve; 0: como sale, 2: radio ~7 m)
   doreCliffTex: 3, // 3: marble_cliff_03 (cornisas) · 6: marble_cliff_06 (agrietada)
   doreCliffScale: 30, // m que abarca una repetición (los escalones de mountain.ts siguen las cornisas a 30: ROCK_TILE)

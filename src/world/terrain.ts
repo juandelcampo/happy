@@ -82,7 +82,7 @@ export interface Landing {
 }
 
 export interface TerrainDef {
-  name: 'rampa' | 'montaña';
+  name: 'rampa' | 'montaña' | 'prueba';
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
   heightAt(x: number, z: number): number;
   surfaceAt(x: number, z: number): Surface;

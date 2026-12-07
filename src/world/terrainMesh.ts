@@ -96,6 +96,9 @@ export class TerrainMesh {
     terrain().warm?.(cx, cz, 2);
     (this.material.userData.setCliff as (on: number, id: number, scale: number, bump: number) => void)(
       P.doreCliff, P.doreCliffTex, P.doreCliffScale, P.doreCliffBump);
+    const gr = this.material.userData.ground as { groundGrain: { value: number }; groundMix: { value: number } };
+    gr.groundGrain.value = P.groundGrain;
+    gr.groundMix.value = P.groundMix;
     for (const c of this.chunks) {
       const dx = Math.max(0, Math.abs(cx - (c.x0 + CHUNK / 2)) - CHUNK / 2);
       const dz = Math.max(0, Math.abs(cz - (c.z0 + CHUNK / 2)) - CHUNK / 2);
@@ -540,6 +543,11 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   };
   setCliff(P.doreCliff, P.doreCliffTex, P.doreCliffScale, P.doreCliffBump);
   mat.userData.setCliff = setCliff;
+  // La trama del suelo (P.groundGrain, P.groundMix): cuánto se ve el grano
+  // de la textura, y cuánto se mezcla con otra copia girada (que no se note
+  // que se repite).
+  const ground = { groundGrain: { value: 1 }, groundMix: { value: 0 } };
+  mat.userData.ground = ground;
   const snowMap = tex('snow_02_diff.jpg', true);
   const snowNormal = tex('snow_02_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
@@ -571,7 +579,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.wet = wet;
     sh.uniforms.runoff = runoff;
     sh.uniforms.waterTime = time;
-    Object.assign(sh.uniforms, cliff);
+    Object.assign(sh.uniforms, cliff, ground);
     sh.uniforms.strataPal = { value: STRATA_PAL.map((c) => new THREE.Vector3(c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2)) };
     sh.uniforms.strataAvg = { value: new THREE.Vector3(...STRATA_AVG) };
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
@@ -582,12 +590,17 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
         vec3 tNear = texture2D(map, vMapUv).rgb;
+        if (groundMix > 0.0) {
+          vec3 tB = texture2D(map, mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 1.37 + vec2(0.31, 0.57)).rgb;
+          tNear = mix(tNear, tB, groundMix * smoothstep(0.3, 0.7, gNoise(vCaveW.xz / 7.0)));
+        }
+        if (groundGrain < 1.0) tNear = mix(texture2D(map, vMapUv, 12.0).rgb, tNear, groundGrain);
         vec3 tFar = texture2D(map, vMapUv * 0.213 + vec2(0.37, 0.71)).rgb;
         vec3 tRock = tNear * mix(0.7, 1.3, clamp(dot(tFar, vec3(0.3, 0.6, 0.1)) / 0.34, 0.0, 1.0)) * rockGain;
         // Paredes (Doré): en lo empinado, roca de pared proyectada de costado

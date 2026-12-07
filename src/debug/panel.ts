@@ -33,6 +33,8 @@ export interface DebugHooks {
   toggleFreeCam: () => void;
   /** Rearma la malla del terreno (cambió algo de cómo se dibuja). */
   rebuildGround?: () => void;
+  /** La prueba (?prueba): sus valores se guardan aparte, y arrancan de los del juego con estos encima. */
+  preset?: Partial<typeof P>;
 }
 
 const STORAGE_KEY = 'happy.debug.params';
@@ -249,6 +251,7 @@ export class DebugPanel {
     ren.add(P, 'engravePitch', 1.5, 6, 0.25).name('grabado: líneas (px)');
     ren.add(P, 'engraveDark', 0.6, 2.5, 0.05).name('grabado: oscuridad');
     ren.add(P, 'gradeAmount', 0, 1, 0.01).name('color: tono general (cuánto)');
+    ren.add(P, 'gradeCold', 0, 1, 0.01).name('color: sombras al color de enfrente');
     ren.add(P, 'gradeHue', 0, 360, 1).name('color: tono general (cuál)');
     ren.add(P, 'dore', 0, 1, 0.05).name('Doré: tono');
     ren.add(P, 'doreContrast', 1, 2, 0.05).name('Doré: sombras hondas');
@@ -256,6 +259,8 @@ export class DebugPanel {
     ren.add(P, 'doreCool', 0, 1, 0.05).name('Doré: sombra fría');
     ren.add(P, 'doreMid', 0, 1, 0.05).name('Doré: medios sin color');
     ren.add(P, 'doreFill', 0.2, 1.2, 0.05).name('Doré: luz de relleno');
+    ren.add(P, 'groundGrain', 0, 1, 0.01).name('suelo: cuánto se ve el grano');
+    ren.add(P, 'groundMix', 0, 1, 0.01).name('suelo: romper la repetición');
     ren.add(P, 'terrainRound', 0, 2, 0.05).name('montaña: redondeo (puntas y aristas)').onFinishChange(() => hooks.rebuildGround?.());
     ren.add(P, 'doreCliff', 0, 1, 0.05).name('Doré: paredes de roca');
     ren.add(P, 'doreCliffTex', { 'cornisas (03)': 3, 'agrietada (06)': 6 }).name('Doré: textura de pared');
@@ -265,7 +270,7 @@ export class DebugPanel {
     const io = g.addFolder('Guardar');
     io.add({ save: () => this.save() }, 'save').name('Guardar parámetros (local)');
     io.add({ copy: () => navigator.clipboard?.writeText(JSON.stringify(P, null, 2)) }, 'copy').name('Copiar como JSON');
-    io.add({ reset: () => { localStorage.removeItem(STORAGE_KEY); location.reload(); } }, 'reset').name('Volver a los valores de fábrica');
+    io.add({ reset: () => { localStorage.removeItem(this.key); location.reload(); } }, 'reset').name('Volver a los valores de fábrica');
 
     for (const f of g.folders) f.close();
     nav.open();
@@ -312,9 +317,13 @@ export class DebugPanel {
       `fps         ${this.hooks.fps().toFixed(0)}`;
   }
 
+  private get key(): string {
+    return this.hooks.preset ? `${STORAGE_KEY}.prueba` : STORAGE_KEY;
+  }
+
   private save(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(P));
+      localStorage.setItem(this.key, JSON.stringify(P));
     } catch {
       /* sin almacenamiento: no pasa nada */
     }
@@ -322,8 +331,13 @@ export class DebugPanel {
 
   private loadSaved(): void {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) Object.assign(P, JSON.parse(raw));
+      const own = localStorage.getItem(this.key);
+      if (own) Object.assign(P, JSON.parse(own));
+      else {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) Object.assign(P, JSON.parse(raw));
+        if (this.hooks.preset) Object.assign(P, this.hooks.preset);
+      }
     } catch {
       /* ignorar */
     }
