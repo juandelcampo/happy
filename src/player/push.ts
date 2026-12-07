@@ -207,6 +207,9 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
 }
 
 /** Lógica por cuadro en contacto con la piedra (o acercándose a ella). */
+/** s que las manos aguantan sin soltarla por una ráfaga (ver updateContact). */
+let gustHold = 0;
+
 export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
   updateGrips(s, ph, dt, events);
   if (s.phase === 'engaging') {
@@ -343,8 +346,12 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   if (losing) {
     if (!braking) s.loseT += dt;
   } else s.loseT = Math.max(0, s.loseT - dt * 2);
+  // Una ráfaga puede frenarla o moverla, pero no hace que se suelte: mientras
+  // sopla (y un momento después) las manos aguantan.
+  gustHold = weather().gust > 0.05 ? 1.2 : Math.max(0, gustHold - dt);
+  if (gustHold > 0) s.loseT = 0;
   const dragged = s.loseT > P.loseTime * grip;
-  if (s.rockSpeedAlong < -escapeSpeed || tooFar || dragged) {
+  if ((s.rockSpeedAlong < -escapeSpeed && gustHold <= 0) || tooFar || dragged) {
     const cause = tooFar ? 'tooFar' : s.rockSpeedAlong < -escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
     escape(s, events, cause);
     return;
@@ -487,7 +494,7 @@ function findHome(s: PlayerState, ph: Physics, side: number, hx: number, hz: num
  * llevó arriba o lejos, o la cara ya no mira al jugador), se suelta y se
  * apoya de nuevo, pero solo con la otra apoyada: una mano por vez.
  */
-export function updateGrips(s: PlayerState, ph: Physics, dt: number, events: SimEvent[] = []): void {
+export function updateGrips(s: PlayerState, ph: Physics, dt: number, _events: SimEvent[] = []): void {
   const contact = s.phase === 'contact' || s.phase === 'engaging';
   const [hx, hz] = headingVec(s.bodyYaw);
   const a: V3 = { x: 0, y: 0, z: 0 };
@@ -538,17 +545,8 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number, events: Sim
       const settled = s.rockSpeedAlong > -0.25;
       // Salvo con la muñeca ya torcida del todo: esa mano se reacomoda igual.
       const wristGone = strain[i] > 2;
-      // La piedra mojada: a fondo, a veces una mano se resbala y hay que
-      // volver a apoyarla (mientras, no empuja). Cansado, más.
-      const force = (i === 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce);
-      const slipP = P.handSlip * weather().wet * smoothstep(0.55, 1, force) * (1 + tiredness(s)) * dt;
-      if (other.planted && s.rockSpeedAlong > -0.25 && Math.random() < slipP) {
-        rockToWorld(ph, g.local, g.from);
-        g.planted = false;
-        g.move = 0;
-        events.push({ type: 'handSlip', side: i });
-        continue;
-      }
+      // (La piedra mojada: que una mano se resbale es solo un gesto, sin
+      // perder fuerza; lo hace hands.ts.)
       if (strain[i] > 1 && other.planted && (settled || wristGone) && (worse || !(strain[1 - i] > 1))) {
         rockToWorld(ph, g.local, g.from);
         g.planted = false;

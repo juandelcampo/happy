@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import { heightAt } from '../world/terrain.ts';
+import { weather } from '../world/weather.ts';
 import { meshHeightAt } from '../world/terrainMesh.ts';
 import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
 import { slopeFrame, viewSide } from './climb.ts';
@@ -61,7 +62,15 @@ interface Hand {
   normal: THREE.Vector3;
   offX: number;
   offY: number;
+  /** Un gesto, solo del dibujo (la física no cambia): 0 ninguno, 1 resbala en la piedra mojada, 2 se abre y se cierra (desentumecerse). */
+  anim: 0 | 1 | 2;
+  /** 0..1: por dónde va el gesto. */
+  animT: number;
 }
+
+/** Cuánto dura cada gesto (s): el resbalón y desentumecerse. */
+const SLIP_S = 1.0;
+const FLEX_S = 2.8;
 
 /** El suelo como se dibuja (con los cantos pulidos): lo que se apoya, se apoya acá. */
 function drawnGround(x: number, z: number): number {
@@ -77,6 +86,12 @@ export class Hands {
   dip = 0;
   /** Segundos sin tocar nada (lo lleva main.ts). */
   idle = 0;
+  /** Una mano resbaló en la piedra mojada (para el sonido): cuál (0 izquierda). */
+  onSlip: (side: number) => void = () => {};
+  /** Quieto sosteniéndola: desde cuándo (s), cuánto falta para el próximo gesto y qué mano le toca. */
+  private restT = 0;
+  private flexIn = 0;
+  private flexSide = 0;
   private lookOn = false;
   private lookForce = false;
   private lookT = 0;
@@ -182,7 +197,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0 };
   }
 
   /**
@@ -314,6 +329,29 @@ export class Hands {
    * se despega y vuelve a apoyarse: las manos sobre la piedra son lo que más
    * se ve, no pueden quedar congeladas.
    */
+  /**
+   * El gesto de esa mano ahora: cuánto se despega (out, m), cuánto baja a lo
+   * largo de la piedra (down, m), los dedos (curl, flat y cuánto pesan: k) y
+   * cuánto deja de apoyar (lift, 0..1).
+   */
+  private gesture(h: Hand): { out: number; down: number; curl: number; flat: number; k: number; lift: number } {
+    const u = h.animT;
+    if (h.anim === 1) {
+      // Resbala: se va de golpe unos centímetros para abajo, los dedos se
+      // abren y arrastran, y vuelve a subir a su lugar.
+      const e = smoothstep(0, 0.16, u) * (1 - smoothstep(0.4, 1, u));
+      return { out: 0.015 * Math.sin(Math.PI * u), down: 0.1 * e, curl: -0.12, flat: 1, k: 0.8 * e, lift: 0 };
+    }
+    if (h.anim === 2) {
+      // Se despega, se abre y se cierra tres veces (el puño a medias, sin
+      // apuro) y vuelve a apoyarse.
+      const e = smoothstep(0, 0.16, u) * (1 - smoothstep(0.84, 1, u));
+      const c = 0.5 - 0.5 * Math.cos(u * Math.PI * 2 * 3);
+      return { out: 0.08 * e, down: 0.03 * e, curl: lerp(-0.15, 1.2, c), flat: 1 - c, k: e, lift: e };
+    }
+    return { out: 0, down: 0, curl: 0, flat: 0, k: 0, lift: 0 };
+  }
+
   private gripStyle(h: Hand, t: HandTarget, dt: number): void {
     const pick = () => (Math.random() < 0.6 ? 0.85 + Math.random() * 0.15 : Math.random() * 0.25);
     if (h.touching && !h.wasTouching) {
@@ -390,6 +428,44 @@ export class Hands {
     this.group.position.copy(cam.position);
     this.group.quaternion.copy(cam.quaternion);
     this.group.updateMatrixWorld();
+
+    // Gestos de las manos (solo se ven: la fuerza no cambia). Uno por vez y
+    // con las dos apoyadas.
+    const both = contact && s.grips[0].planted && s.grips[1].planted && this.lowered < 0.3 && !s.freeLook;
+    const busy = this.hands[0].anim !== 0 || this.hands[1].anim !== 0;
+    // Con la piedra mojada, empujando, a veces una mano se resbala y se vuelve a acomodar.
+    const wet = weather().wet;
+    if (both && !busy && s.pushing && wet > 0.2 && Math.random() < P.handSlip * wet * dt) {
+      const i = Math.random() < 0.5 ? 0 : 1;
+      this.hands[i].anim = 1;
+      this.hands[i].animT = 0;
+      this.onSlip(i);
+    }
+    // Quieto sosteniéndola, para recuperarse: cada tanto una mano (una y
+    // otra) se despega, se abre y se cierra, entumecida, y vuelve.
+    const resting = both && !s.pushing && s.rockSpeed < 0.05;
+    this.restT = resting ? this.restT + dt : 0;
+    if (!resting) this.flexIn = 1 + Math.random() * 2;
+    else if (this.restT > 2.5 && !busy) {
+      this.flexIn -= dt;
+      if (this.flexIn <= 0) {
+        const h = this.hands[this.flexSide];
+        h.anim = 2;
+        h.animT = 0;
+        this.flexSide = 1 - this.flexSide;
+        this.flexIn = 2 + Math.random() * 3;
+      }
+    }
+    for (const h of this.hands) {
+      if (!h.anim) continue;
+      // Si se suelta o empieza a empujar, el gesto se corta (desentumecerse).
+      if (!both || (h.anim === 2 && s.pushing)) h.animT = Math.max(h.animT, 0.85);
+      h.animT += dt / (h.anim === 1 ? SLIP_S : FLEX_S);
+      if (h.animT >= 1) {
+        h.anim = 0;
+        h.animT = 0;
+      }
+    }
 
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
@@ -469,6 +545,13 @@ export class Hands {
           this.tmpN.copy(this.tmpD).applyQuaternion(this.qId.identity().slerp(this.tmpQ, WRIST_MAX / tilt));
         }
         h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
+        const gp = this.gesture(h);
+        if (gp.out || gp.down) {
+          // Afuera, despegándose de la piedra; y abajo, a lo largo de ella.
+          this.tmpD.set(0, -1, 0).addScaledVector(h.normal, h.normal.y).normalize();
+          this.tmpP.addScaledVector(h.normal, gp.out).addScaledVector(this.tmpD, gp.down);
+          if (gp.lift > 0.3) h.touching = false;
+        }
         // Apoyada sigue a la piedra sin demora (si no, se metería en ella).
         if (h.touching) h.at.copy(this.tmpP);
         else h.at.lerp(this.tmpP, 1 - Math.exp(-dt * 30));
@@ -549,6 +632,13 @@ export class Hands {
         }
         t.curl = h.touching ? curl : Math.max(curl, 0.35);
         this.gripStyle(h, t, dt);
+        if (h.anim) {
+          const gp = this.gesture(h);
+          t.curl = lerp(t.curl, gp.curl, gp.k);
+          t.flat = lerp(t.flat, gp.flat, gp.k);
+          t.contact *= 1 - gp.lift;
+          t.press *= 1 - gp.lift;
+        }
         if (climbing) {
           // Agarrada a la piedra: los dedos se cierran y clavan la punta, con
           // la muñeca algo levantada; más cerrados cuanto más tira.

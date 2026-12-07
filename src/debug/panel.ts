@@ -41,6 +41,16 @@ export interface DebugHooks {
 
 const STORAGE_KEY = 'happy.debug.params';
 
+/**
+ * Arreglos a los valores guardados: cada uno se aplica una sola vez (por
+ * navegador y montaña); después, lo que se toque en el panel queda.
+ */
+const MIGRATIONS: { id: string; set: Partial<typeof P> }[] = [
+  // Que no se suelte sola (Juan, 2026-12-07): 0,3 s arrastrándola ya la
+  // soltaba; las manos y los pies resbalaban diez veces más que en el juego.
+  { id: '2026-12-07-soltar', set: { loseTime: 0.8, handSlip: 0.04, footSlip: 0.06 } },
+];
+
 const ESCAPE_NAMES: Record<string, string> = {
   jolt: 'te ganó: rodó para atrás mientras empujabas',
   tooFar: 'se separó de vos',
@@ -344,6 +354,15 @@ export class DebugPanel {
         if (raw) Object.assign(P, JSON.parse(raw));
         if (this.hooks.preset) Object.assign(P, this.hooks.preset);
       }
+      let changed = false;
+      for (const m of MIGRATIONS) {
+        const k = `${this.key}.mig.${m.id}`;
+        if (localStorage.getItem(k)) continue;
+        Object.assign(P, m.set);
+        localStorage.setItem(k, '1');
+        changed = true;
+      }
+      if (changed) this.save();
     } catch {
       /* ignorar */
     }

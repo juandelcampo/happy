@@ -348,6 +348,8 @@ async function main(): Promise<void> {
 
   const input = new Input(canvas);
   let audio: ProtoAudio | null = null;
+  // La mano que resbala en la piedra mojada (el gesto lo hace hands.ts): su sonido.
+  hands.onSlip = (side) => audio?.handSlip(side);
   let started = false;
   let paused = false;
   let fps = 30;

@@ -50,9 +50,9 @@ export const PRUEBA_LOOK = {
   windRock: 4600, heatAerobic: 0.41,
   // El empuje y el cuerpo (Juan, 2026-12-07).
   handForce: 10300, handMaxSpeed: 1.05, handEccentric: 1.25,
-  creep: 0.8, creepRoll: 2.05, escapeSpeed: 1.45, loseTime: 0.3,
+  creep: 0.8, creepRoll: 2.05, escapeSpeed: 1.45,
   aerobic: 0.48, exhaustedUntil: 0.32, fatigueWeakness: 0.57, fatigueTremor: 1.5, heartMax: 184,
-  footSlip: 0.62, footSlipLoss: 0.93, handSlip: 0.43, runFatigue: 1 / 120,
+  footSlipLoss: 0.93, runFatigue: 1 / 120,
 };
 
 export async function assetTerrain(): Promise<TerrainDef> {
