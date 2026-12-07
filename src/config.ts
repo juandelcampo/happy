@@ -124,7 +124,7 @@ export const P = {
   armHair: 1, // vello de los brazos (0..1, solo se dibuja)
   hazeMass: 0, // lo que se levanta sobre el llano termina en masa oscura, no en el color del cielo (0..1)
   hazeMassDark: 0.9, // cuánto más oscura que el aire queda esa masa
-  sandstormFx: 1, // tormenta de arena: cuánto se mueve el aire en cortinas de polvo (0..1)
+  sandstormFx: 0.65, // tormenta de arena: cuánto se mueve el aire en cortinas de polvo (0..1)
   sandstormClose: 0, // y cuánto más se cierra
   hazeSand: 1, // abajo, cuánto se tiñe el aire de ocre
   sandDiffuse: 1, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)

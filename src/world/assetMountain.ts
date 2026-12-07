@@ -262,7 +262,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
       const low = 1 - smoothstep(rainFrom * 0.75, rainFrom * 1.05, h);
       const storm = low;
       w.wind = Math.max(w.wind, 0.95 * storm);
-      w.dust = Math.max(w.dust, 0.9 * low) + 0.8 * storm;
+      w.dust = Math.max(w.dust, 0.9 * low) + 0.5 * storm;
       w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
       w.sandstorm = storm;
       // La lluvia se vuelve nieve: sigue hasta cerca del rellano 4 y ahí,

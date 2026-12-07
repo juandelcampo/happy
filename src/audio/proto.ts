@@ -946,7 +946,7 @@ export class ProtoAudio {
     this.quiet = smoothstep(0.88, 0.98, progress);
     this.cricketBus.gain.setTargetAtTime(crickets * (1 - this.quiet), now, 1);
     this.birdBus.gain.setTargetAtTime(0.5 * (1 - this.quiet), now, 1);
-    this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);
+    this.windAlt.gain.setTargetAtTime(1.4 * (1 + 1.3 * smoothstep(0.2, 1, progress)), now, 2); // ×1,4: más viento (Juan)
 
     // Grillos: programa los cri-cri con un poco de anticipación.
     if (this.cricketSynth && crickets > 0.01) {

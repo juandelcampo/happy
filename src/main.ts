@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import './style.css';
 import './render/darkLights.ts';
-import './render/haze.ts';
+import { haze } from './render/haze.ts';
 import { Ascent } from './ascent.ts';
 import { ProtoAudio } from './audio/proto.ts';
 import { RockFeel } from './audio/rockFeel.ts';
@@ -1203,7 +1203,14 @@ async function main(): Promise<void> {
     props.update(camera.position, world.scene.fog?.color);
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
-    skyFire.setAmbient(world.scene.fog!.color);
+    {
+      // El humo del meteorito, con el aire de la tormenta: su color, cuánto
+      // hay y el viento (se lo lleva como una cortina de arena).
+      const w = weather();
+      skyFire.setAmbient(world.scene.fog!.color, 1, haze.dens * 1.2, 0.75 * w.sandstorm);
+      skyFire.wind.x = w.windX * (1 + 13 * w.wind * w.sandstorm);
+      skyFire.wind.z = w.windZ * (1 + 13 * w.wind * w.sandstorm);
+    }
     weatherAudio?.update(weather(), s.lookYaw, audio?.quiet ?? 0);
     // El sol a la vista encandila: el resplandor (post.ts) y el ojo que se
     // cierra (baja la exposición: lo que está a contraluz queda en silueta).

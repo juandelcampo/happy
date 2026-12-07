@@ -40,8 +40,10 @@ varying float vAlpha;
 varying float vHeat;
 varying vec3 vColor;
 varying vec2 vRot;
+varying float vDist;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDist = -mv.z;
   gl_Position = projectionMatrix * mv;
   float px = size * uScale / max(0.1, -mv.z);
   // Tope de tamaño en pantalla (lo que pasa pegado a la cámara llenaría la
@@ -62,6 +64,10 @@ const FRAG = /* glsl */ `
 uniform vec3 uLight;
 uniform float uAdd;
 uniform sampler2D uTex;
+uniform vec3 uFog;   // el aire del lugar (el color de la niebla)
+uniform float uFogK; // 1/m: cuánto aire hay
+uniform float uTone; // cuánto toma el humo el color del aire (la tormenta lo tiñe todo)
+varying float vDist;
 varying float vAlpha;
 varying float vHeat;
 varying vec3 vColor;
@@ -77,7 +83,12 @@ void main() {
   if (a < 0.004) discard;
   // Luz de arriba: la panza del humo, más oscura (gl_PointCoord.y crece hacia abajo).
   float shade = mix(1.18, 0.62, gl_PointCoord.y) * (0.75 + 0.35 * tex);
-  vec3 c = mix(vColor * uLight * shade, vColor, uAdd) + vec3(1.0, 0.42, 0.12) * vHeat * (0.6 + 0.6 * tex);
+  // El humo es del aire en que está: toma su color (con su sombra y su luz).
+  vec3 base = mix(vColor * uLight, uFog * (0.85 + 0.35 * dot(vColor, vec3(0.33))), uTone) * shade;
+  vec3 c = mix(base, vColor, uAdd) + vec3(1.0, 0.42, 0.12) * vHeat * (0.6 + 0.6 * tex);
+  // Y se pierde en él con la distancia (el fuego, sumado, se apaga).
+  float f = 1.0 - exp(-vDist * uFogK);
+  c = uAdd > 0.5 ? c * (1.0 - f) : mix(c, uFog, f);
   gl_FragColor = vec4(c, a);
 }`;
 
@@ -166,6 +177,9 @@ export class Puffs {
         uLight: { value: new THREE.Color(1, 1, 1) },
         uAdd: { value: additive ? 1 : 0 },
         uTex: { value: puffTexture() },
+        uFog: { value: new THREE.Color(0.5, 0.5, 0.5) },
+        uFogK: { value: 0 },
+        uTone: { value: 0 },
       },
       transparent: true,
       depthWrite: false,
@@ -192,6 +206,13 @@ export class Puffs {
       for (let i = 1; i < this.list.length; i++) if (this.list[i].age / this.list[i].life > this.list[old].age / this.list[old].life) old = i;
       this.list[old] = q;
     } else this.list.push(q);
+  }
+
+  /** El aire en que está: su color, cuánto hay (1/m) y cuánto tiñe al humo (0..1). */
+  setAir(fog: THREE.Color, k: number, tone: number): void {
+    (this.mat.uniforms.uFog.value as THREE.Color).copy(fog);
+    this.mat.uniforms.uFogK.value = k;
+    this.mat.uniforms.uTone.value = tone;
   }
 
   /** Luz del lugar para el humo (el color de la niebla, más o menos). */

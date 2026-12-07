@@ -89,11 +89,14 @@ export class SkyFire {
   }
 
   /** Luz del lugar (para el humo y el polvo): la de la niebla, algo más clara. */
-  setAmbient(fog: THREE.Color, k = 1): void {
+  setAmbient(fog: THREE.Color, k = 1, airK = 0, tone = 0): void {
     // El suelo está bastante más iluminado que la niebla (luz del cielo):
     // el polvo, que es del suelo, también.
     this.light.copy(fog).multiplyScalar(1.8 * k).addScalar(0.16 * k);
     this.smoke.setLight(this.light);
+    // En la tormenta, el humo es parte del aire: toma su color y se pierde en él.
+    this.smoke.setAir(fog, airK, tone);
+    this.fire.setAir(fog, airK * 0.5, 0);
   }
 
   update(dt: number, cam: THREE.PerspectiveCamera, viewHeight: number): void {
@@ -279,14 +282,14 @@ export class Meteor {
       fx.smoke.add({
         x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, z: z + (r() - 0.5) * 0.8,
         vx: back.x * 3 + (r() - 0.5) * 2.5, vy: back.y * 3 + (r() - 0.5) * 2.5, vz: back.z * 3 + (r() - 0.5) * 2.5,
-        life: 9 + r() * 6, size0: 1.8 * big, size1: (7 + r() * 5) * sq, alpha: 0.7,
+        life: 9 + r() * 6, size0: 2.4 * big, size1: (12 + r() * 8) * sq, alpha: 0.45,
         r: 0.2, g: 0.18, b: 0.17, heat: 1.1 * k, heatLife: 1.2, drag: 0.9,
       });
       if (r() < 0.6)
         fx.smoke.add({
           x: x + (r() - 0.5) * 2, y: y + (r() - 0.5) * 2, z: z + (r() - 0.5) * 2,
-          vx: (r() - 0.5) * 3.5, vy: (r() - 0.2) * 2.5, vz: (r() - 0.5) * 3.5,
-          life: 16 + r() * 10, size0: 3 * big, size1: (15 + r() * 10) * sq, alpha: 0.34,
+          vx: (r() - 0.5) * 9, vy: (r() - 0.2) * 5, vz: (r() - 0.5) * 9,
+          life: 28 + r() * 16, size0: 4 * big, size1: (30 + r() * 20) * sq, alpha: 0.3,
           r: 0.42, g: 0.4, b: 0.38, heat: 0.35 * k, heatLife: 0.8, drag: 0.35,
         });
     }

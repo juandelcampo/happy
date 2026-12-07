@@ -31,6 +31,8 @@ const NEAR_DROPS = 40; // gotas de cerca (la misma densidad que las de lejos, un
 const FLAKES = 12000; // la tormenta (nieve 1); una nevada usa la mitad
 const DUST = 2600;
 const DUST_BOX = new THREE.Vector3(48, 12, 48);
+const NEAR_DUST = 700; // arena de cerca: entre los ojos y la piedra
+const NEAR_DUST_BOX = new THREE.Vector3(5, 4, 5);
 const NEAR_FLAKES = 1000; // copos de cerca: entre los ojos y la piedra
 const NEAR_BOX = new THREE.Vector3(4, 4.4, 4);
 const NEAR_DROP = 0.8; // m que baja la caja de cerca: que sus copos lleguen al suelo
@@ -336,6 +338,9 @@ uniform vec3 center;
 uniform vec2 wind;
 uniform vec2 windOff;
 uniform float gust;     // 0..1: cuánto sopla ahora
+uniform float violent;  // 0..1: tormenta de arena (bocanadas más grandes, espesas y rápidas)
+uniform vec2 grainFade; // desde/hasta qué distancia de los ojos aparecen los granos
+uniform vec2 puffFade;  // ... y las bocanadas
 varying float vAlpha;
 varying float vSoft;
 varying vec2 vDir;      // grano: hacia dónde corre, en la pantalla
@@ -345,31 +350,31 @@ ${common}
 void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
   float h1 = hash1(id), h2 = hash1(id + 1.3), h3 = hash1(id + 2.7);
-  bool puff = h2 > 0.8;
+  bool puff = h2 > 0.8 - 0.25 * violent;
   vSeed = h3 * 91.0 + h1 * 17.0;
   // Corre con el viento, más rápido que la lluvia (y los granos más que las bocanadas).
-  float sp = puff ? 1.1 + 0.3 * h3 : 1.6 + 0.6 * h3;
+  float sp = (puff ? 1.1 + 0.3 * h3 : 1.6 + 0.6 * h3) * (1.0 + 0.8 * violent);
   vec3 p = wrap(seed * box + vec3(windOff.x, 0.0, windOff.y) * sp, center, box);
   float g = ground(p.xz);
-  float lift = puff ? 0.3 + h1 * 2.0 : 0.04 + h1 * h1 * 1.4;
+  float lift = puff ? (0.3 + h1 * 2.0) * (1.0 + violent) : (0.04 + h1 * h1 * 1.4) * (1.0 + 0.6 * violent);
   p.y = g + lift + sin(time * (1.3 + h3) + h2 * 30.0) * (puff ? 0.25 : 0.1);
   // Las cortinas: frentes de través al viento, ondulados, que corren con él.
   vec2 wd = normalize(wind + vec2(1e-4, 0.0));
   vec2 q = p.xz - windOff * 1.35;
   float along = dot(q, wd), across = dot(q, vec2(-wd.y, wd.x));
   float front = 0.5 + 0.5 * sin(along / 7.0 + 1.8 * sin(across / 19.0) + 0.7 * sin(across / 7.3 + 2.0));
-  float curtain = smoothstep(0.35, 0.95, front) * (0.35 + 0.65 * gust);
+  float curtain = max(smoothstep(0.35, 0.95, front) * (0.35 + 0.65 * gust), 0.5 * violent);
   float dCam = distance(p, cameraPosition);
   vSoft = puff ? 1.0 : 0.0;
   vAlpha = (g < -1e4 ? 0.0 : 1.0) * curtain * edgeFade(vec3(p.x, center.y, p.z), center, box)
-    * smoothstep(puff ? 2.0 : 0.3, puff ? 5.0 : 0.9, dCam) * (puff ? 0.16 : 0.7) * (0.4 + 0.6 * h3)
+    * smoothstep(puff ? puffFade.x : grainFade.x, puff ? puffFade.y : grainFade.y, dCam) * (puff ? 0.16 + 0.12 * violent : 0.7) * (0.4 + 0.6 * h3)
     * (1.0 - 0.5 * h1);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   vec4 clip = projectionMatrix * mv;
   gl_Position = clip;
   float px = 900.0 / max(0.1, -mv.z); // px por metro a esa distancia
   if (puff) {
-    gl_PointSize = clamp((0.6 + 1.0 * h1) * px, 2.0, 260.0);
+    gl_PointSize = clamp((0.6 + 1.0 * h1) * (1.0 + 0.9 * violent) * px, 2.0, 300.0);
     vDir = vec2(1.0, 0.0);
     vThin = 0.5;
   } else {
@@ -437,6 +442,8 @@ export class Precipitation {
   private snow: THREE.Points;
   private snowNear: THREE.Points;
   private dust: THREE.Points;
+  private dustNear: THREE.Points;
+  private dustViolent = 0;
   private dustAmount = 0;
   private dustGust = 0;
   private mats: THREE.ShaderMaterial[] = [];
@@ -568,11 +575,26 @@ export class Precipitation {
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('seed', new THREE.BufferAttribute(seeds(DUST, 1), 3));
     dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST * 3), 3));
-    const dm = mat(dustVert, dustFrag, { gust: { value: 0 }, tint: { value: this.tint }, sand: { value: new THREE.Color(1.12, 0.94, 0.72) } });
+    const dustUniforms = (grain: [number, number], puff: [number, number]) => ({
+      gust: { value: 0 },
+      violent: { value: 0 },
+      grainFade: { value: new THREE.Vector2(...grain) },
+      puffFade: { value: new THREE.Vector2(...puff) },
+      tint: { value: this.tint },
+      sand: { value: new THREE.Color(1.12, 0.94, 0.72) },
+    });
+    const dm = mat(dustVert, dustFrag, dustUniforms([0.3, 0.9], [2, 5]));
     dm.uniforms.box.value.copy(DUST_BOX);
     this.dust = new THREE.Points(dg, dm);
+    // La de cerca: pasa entre los ojos y la piedra (como la lluvia y la nieve de cerca).
+    const dng = new THREE.BufferGeometry();
+    dng.setAttribute('seed', new THREE.BufferAttribute(seeds(NEAR_DUST, 1), 3));
+    dng.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NEAR_DUST * 3), 3));
+    const dnm = mat(dustVert, dustFrag, dustUniforms([0.15, 0.4], [0.3, 1.0]));
+    dnm.uniforms.box.value.copy(NEAR_DUST_BOX);
+    this.dustNear = new THREE.Points(dng, dnm);
 
-    for (const o of [this.rain, this.rainNear, this.splash, this.surfSplash, this.snow, this.snowNear, this.dust]) {
+    for (const o of [this.rain, this.rainNear, this.splash, this.surfSplash, this.snow, this.snowNear, this.dust, this.dustNear]) {
       o.frustumCulled = false;
       o.visible = false;
       this.group.add(o);
@@ -634,14 +656,21 @@ export class Precipitation {
     show(this.snow, snow, FLAKES, 1, 0.75);
     show(this.snowNear, snow, NEAR_FLAKES, 1, 0.65);
     // Más de 1: tormenta de arena (más espesa).
-    show(this.dust, this.dustAmount, DUST, 1, 0.55 * Math.min(1, this.dustAmount * 1.3) + 0.35 * Math.max(0, this.dustAmount - 1));
-    (this.dust.material as THREE.ShaderMaterial).uniforms.gust.value = this.dustGust;
+    const dustOp = 0.55 * Math.min(1, this.dustAmount * 1.3) + 0.35 * Math.max(0, this.dustAmount - 1);
+    show(this.dust, this.dustAmount, DUST, 1, dustOp);
+    show(this.dustNear, this.dustAmount, NEAR_DUST, 1, dustOp * 0.6);
+    for (const o of [this.dust, this.dustNear]) {
+      const u = (o.material as THREE.ShaderMaterial).uniforms;
+      u.gust.value = this.dustGust;
+      u.violent.value = this.dustViolent;
+    }
   }
 
   /** El polvo de la ladera: cuánto hay (0..1) y cuánto sopla ahora (0..1). Antes de update. */
-  setDust(amount: number, gust: number): void {
+  setDust(amount: number, gust: number, violent = 0): void {
     this.dustAmount = amount;
     this.dustGust = gust;
+    this.dustViolent = violent;
   }
 
   /** La luz del aire que toman los copos (el color de la niebla, con relámpagos y todo). */
