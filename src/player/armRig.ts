@@ -662,10 +662,17 @@ float bn = wNoise(q * 0.12 + 7.3) * 0.6 + wNoise(q * 0.45) * 0.4;
 // Entran despacio: con heridas bajas, apenas unos puntos.
 float bWhere = max(clamp(vRegion.y, 0.0, 1.0) * 0.85, vPalm);
 float bReach = pow(wWound, 1.6) * wHand * mix(0.12, 0.6, bWhere);
-float wWet = smoothstep(1.0 - bReach, 1.0 - bReach + 0.06, bn);
-float wDried = smoothstep(1.0 - bReach * 1.5, 1.0 - bReach * 1.5 + 0.12, bn) * (1.0 - wWet);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014), wDried * 0.7);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.006, 0.006), wWet);
+float wWet = smoothstep(1.0 - bReach, 1.0 - bReach + 0.1, bn);
+float wDried = smoothstep(1.0 - bReach * 1.5, 1.0 - bReach * 1.5 + 0.16, bn) * (1.0 - wWet);
+// Alrededor, la piel magullada: un halo apenas más oscuro y morado.
+float wBruise = smoothstep(1.0 - bReach * 2.2, 1.0 - bReach * 1.5, bn) * (1.0 - wWet) * (1.0 - wDried);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.6, 0.64), wBruise * 0.6);
+// Costra: oscura y despareja (granos más claros y más negros).
+float crust = wNoise(q * 1.4 + 2.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014) * (0.6 + 0.8 * crust), wDried * 0.75);
+// Sangre: roja oscura, con coágulos casi negros.
+float clot = smoothstep(0.45, 0.8, wNoise(q * 0.6 + 9.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.01, 0.008), vec3(0.035, 0.004, 0.004), clot), wWet);
 // Muy destrozadas: la piel se levanta y se pela (borde pálido), abajo la
 // carne viva y, en lo peor (yemas, nudillos, palma), asoma el hueso.
 float gDeep = smoothstep(0.55, 1.0, wWound) * wHand;
@@ -675,13 +682,24 @@ float gRaw = smoothstep(1.0 - rawReach, 1.0 - rawReach + 0.05, gn2);
 float gPeel = smoothstep(1.0 - rawReach - 0.08, 1.0 - rawReach - 0.02, gn2) * (1.0 - gRaw);
 float boneReach = smoothstep(0.8, 1.0, wWound) * wHand * mix(0.06, 0.4, max(clamp(vRegion.y, 0.0, 1.0), vPalm * 0.5));
 float gBone = smoothstep(1.0 - boneReach, 1.0 - boneReach + 0.04, wNoise(q * 0.2 + 13.0)) * gRaw;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.66, 0.55), gPeel * 0.8);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.035, 0.045), gRaw);
+// La piel levantada, solo en partes del borde (si no, dibujaba contornos
+// por toda la mano) y apenas más clara que la piel.
+float peelOn = smoothstep(0.55, 0.75, wNoise(q * 0.3 + 51.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.04, 0.03, 0.02), gPeel * peelOn * 0.35);
+// Carne viva: no un rojo parejo. Más rosada en partes, más oscura y
+// sangrante en otras, con grano fino.
+float rawN = wNoise(q * 0.5 + 31.0) * 0.6 + wNoise(q * 2.2 + 3.0) * 0.4;
+vec3 rawCol = mix(vec3(0.22, 0.02, 0.025), vec3(0.5, 0.1, 0.09), rawN);
+rawCol = mix(rawCol, vec3(0.06, 0.006, 0.006), smoothstep(0.62, 0.85, wNoise(q * 0.8 + 17.0)) * 0.8);
+diffuseColor.rgb = mix(diffuseColor.rgb, rawCol, gRaw);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.7), gBone);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.3, wWet);
-roughnessFactor = mix(roughnessFactor, 0.22, gRaw * (1.0 - gBone));
-roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
+// Húmedo pero mate (no laca): la sangre fresca brilla un poco, la costra
+// nada; la carne viva, a manchas.
+roughnessFactor = mix(roughnessFactor, 0.5, wWet * (1.0 - clot));
+roughnessFactor = mix(roughnessFactor, 0.9, wDried);
+roughnessFactor = mix(roughnessFactor, mix(0.45, 0.75, rawN), gRaw * (1.0 - gBone));
+roughnessFactor = mix(roughnessFactor, 0.6, gBone);`);
     };
     mat.customProgramCacheKey = () => 'arm-wear';
     mat.needsUpdate = true;
