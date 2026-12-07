@@ -106,8 +106,6 @@ export interface TerrainDef {
   obstacles: Obstacle[];
   /** Piedritas en un rectángulo (deterministas). */
   pebblesIn(x0: number, z0: number, x1: number, z1: number): Pebble[];
-  /** Cascotes fuera de la ruta (solo se ven, no chocan). */
-  stonesIn?(x0: number, z0: number, x1: number, z1: number): Pebble[];
   /** Peñascos por la ladera (solo se ven). */
   outcrops?: Outcrop[];
   /** Ruinas por la ladera (solo se ven). */

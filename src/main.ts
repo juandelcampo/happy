@@ -250,7 +250,6 @@ async function main(): Promise<void> {
     const showCrater = world.ground.bakeNear(T.start.x, T.start.z, 20);
     setCrater(0);
     world.ground.rebuildNear(T.start.x, T.start.z, 20);
-    world.refreshPebbles();
     placeAt(T.start.x, T.start.z, true);
     ph.rock.setEnabled(false);
     leash.enabled = false;
@@ -288,7 +287,6 @@ async function main(): Promise<void> {
       onCrater: () => {
         setCrater(1);
         showCrater();
-        world.refreshPebbles();
       },
       onRock: () => {
         // La física con el suelo nuevo, y la piedra apoyada como se calculó.
@@ -470,7 +468,6 @@ async function main(): Promise<void> {
     toggleFreeCam,
     rebuildGround: () => {
       world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
-      world.refreshPebbles();
     },
   });
   // Los valores guardados de F2 se cargan recién ahora: lo que ya se armó
@@ -823,11 +820,10 @@ async function main(): Promise<void> {
       acc -= PHYSICS_DT;
       // Golpes de la piedra, leídos de los contactos reales.
       const hit = rockFeel.step(rockContacts(ph), P.rockMass, PHYSICS_DT, ph.pebbleHandles);
-      if (audio && (hit || rockFeel.newPebbles)) {
+      if (audio && hit) {
         const t = ph.rock.translation();
         const d = Math.hypot(t.x - s.pos.x, t.y - s.pos.y, t.z - s.pos.z);
-        if (hit) audio.rockHit(hit.strength, hit.air, d, surfaceAt(t.x, t.z));
-        if (rockFeel.newPebbles) audio.pebbleCrack(s.rockSpeed, d);
+        audio.rockHit(hit.strength, hit.air, d, surfaceAt(t.x, t.z));
       }
     }
     rockFeel.frame();

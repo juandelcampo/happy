@@ -6,7 +6,6 @@ import { accelerateRaycast } from './fastRaycast.ts';
 import * as THREE from 'three';
 import { buildArch, buildBeams } from './arch.ts';
 import { buildOverhang } from './overhang.ts';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCK_LAYER } from '../render/post.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -17,7 +16,7 @@ import { CloudSea } from './cloudSea.ts';
 import { Sign } from './sign.ts';
 import { Sky } from './sky.ts';
 import { boulderCenterY, heightAt, smoothstep, terrain } from './terrain.ts';
-import { meshHeightAt, TerrainMesh } from './terrainMesh.ts';
+import { TerrainMesh } from './terrainMesh.ts';
 
 export interface World3D {
   scene: THREE.Scene;
@@ -37,7 +36,6 @@ export interface World3D {
   /** La malla del terreno (para rearmar el cráter). */
   ground: TerrainMesh;
   /** Vuelve a apoyar las piedritas (el suelo cambió). */
-  refreshPebbles(): void;
 }
 
 /** Cuánto se corre el amanecer (grados de azimut) del frente hacia el llano. */
@@ -113,57 +111,6 @@ export function buildWorld(): World3D {
   const beams = buildBeams(sun);
   if (beams) scene.add(beams);
 
-  // Piedritas visibles cerca del jugador. Cerca, tres formas de canto rodado
-  // con detalle y sombreado liso; más lejos, una simple (no se distingue).
-  const pebbleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
-  const NEAR_PEBBLE = 10; // m
-  const pebbleNear = [0, 1, 2].map((v) => new THREE.InstancedMesh(pebbleGeometry(2, v + 1), pebbleMat, 4000));
-  const pebbleFar = new THREE.InstancedMesh(pebbleGeometry(0, 7), pebbleMat, 12000);
-  for (const mesh of [...pebbleNear, pebbleFar]) {
-    mesh.receiveShadow = true;
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.name = 'piedritas';
-    scene.add(mesh);
-  }
-  let pebbleCenter = { x: 1e9, z: 1e9 };
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
-  const v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
-  const updatePebbles = (x: number, z: number) => {
-    const R = 32;
-    const list = T.pebblesIn(x - R, z - R, x + R, z + R);
-    if (T.stonesIn) list.push(...T.stonesIn(x - R, z - R, x + R, z + R));
-    const counts = [0, 0, 0];
-    let far = 0;
-    for (const p of list) {
-      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-      if (d2 > R * R) continue;
-      e.set(p.x * 7.1, p.z * 3.3, p.x * p.z);
-      q.setFromEuler(e);
-      // Sobre la malla que se ve (no sobre el terreno fino: en las crestas flotaba).
-      const y = meshHeightAt(p.x, p.z) + (p.y - heightAt(p.x, p.z));
-      m4.compose(v3.set(p.x, y, p.z), q, s3.set(p.r, p.r * 0.8, p.r * 1.1));
-      const g = 0.45 + ((((p.x * 13.7 + p.z * 7.3) % 1) + 1) % 1) * 0.25;
-      col.setRGB(g, g * 0.88, g * 0.74);
-      // Cerca: una de las tres formas detalladas (según dónde está).
-      const v = Math.abs(Math.floor(p.x * 3.7 + p.z * 5.3)) % 3;
-      if (d2 < NEAR_PEBBLE * NEAR_PEBBLE && counts[v] < 4000) {
-        pebbleNear[v].setMatrixAt(counts[v], m4);
-        pebbleNear[v].setColorAt(counts[v]++, col);
-      } else if (far < 12000) {
-        pebbleFar.setMatrixAt(far, m4);
-        pebbleFar.setColorAt(far++, col);
-      }
-    }
-    pebbleNear.forEach((mesh, i) => (mesh.count = counts[i]));
-    pebbleFar.count = far;
-    for (const mesh of [...pebbleNear, pebbleFar]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
-    pebbleCenter = { x, z };
-  };
-
   // Mar de nubes: un volumen que se ve desde arriba (lo dibuja el posprocesado).
   const cloudSea = T.clouds ? new CloudSea(T.clouds.top) : null;
 
@@ -181,6 +128,7 @@ export function buildWorld(): World3D {
   }
 
   const fogCol = new THREE.Color();
+  const v3 = new THREE.Vector3();
   const cloudTint = new THREE.Color();
   let lodTimer = 0;
 
@@ -195,9 +143,6 @@ export function buildWorld(): World3D {
     inCloud: 0,
     exposure: 0.85,
     ground,
-    refreshPebbles() {
-      pebbleCenter = { x: 1e9, z: 1e9 };
-    },
     update(cam, timeOfDay, dt) {
       sky.apply(timeOfDay, sun, hemi, fog, cam);
       const st = sky.state;
@@ -262,7 +207,6 @@ export function buildWorld(): World3D {
         lodTimer = 0.25;
         ground.update(cam.position.x, cam.position.z, 2);
       }
-      if (Math.hypot(cam.position.x - pebbleCenter.x, cam.position.z - pebbleCenter.z) > 4) updatePebbles(cam.position.x, cam.position.z);
       sign?.update(dt);
     },
   };
@@ -436,29 +380,6 @@ export function craggyGeometry(detail: number, seed: number, squash = true): THR
     v.y *= sq;
     // Base plana: se apoya (y se entierra) en el suelo.
     if (squash && v.y < -0.25) v.y = -0.25 - (v.y + 0.25) * 0.2;
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/**
- * Una piedrita: canto rodado, redondeado y algo achatado, con relieve suave
- * (ruido de pocas frecuencias) y vértices compartidos para un sombreado liso.
- */
-function pebbleGeometry(detail: number, seed: number): THREE.BufferGeometry {
-  const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
-  const pos = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).normalize();
-    const n =
-      Math.sin(v.x * 2.3 * seed + v.y * 1.7 + seed) * 0.09 +
-      Math.sin(v.y * 4.1 + v.z * 3.3 * seed) * 0.05 +
-      Math.sin(v.z * 7.9 + v.x * 6.1 + seed * 2.1) * 0.025;
-    v.multiplyScalar(1 + n);
-    v.y *= 0.7; // achatada
-    if (v.y < -0.35) v.y = -0.35 - (v.y + 0.35) * 0.3; // base que se apoya en el suelo
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
