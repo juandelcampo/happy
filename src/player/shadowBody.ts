@@ -98,8 +98,6 @@ const EDGE_TEXELS = 1.2;
 /** Altura del personaje (m); el modelo mide 1,83. */
 const HEIGHT = 1.78;
 const SCALE = HEIGHT / 1.83;
-/** Velocidad (m/s) a la que empujar avanza "de verdad" a escala 1. */
-const ANIM_SPEED = { push: 0.28 };
 /**
  * Corriendo, cuánto de sprint y cuánto de trote según la velocidad (m/s):
  * descansado se corre a 3,5 (casi todo sprint); cansado, más lento, trota.
@@ -396,29 +394,59 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
 /**
  * En qué momento de la animación (0..1) apoya cada pie (izquierdo,
  * derecho): el cuadro en que baja al 5 % más bajo de su recorrido (toca el
- * suelo). Con `lift`, en cuál se despega la punta (el talón sube antes):
- * reproducida al revés, es donde apoya, de punta. Las animaciones son en el lugar y traen dos pasos
+ * suelo). Con `lift`, en cuál se despega la punta: cuando el pie deja de
+ * ir hacia atrás con el cuerpo, justo antes de lo más atrás (el talón sube
+ * antes y la punta sigue apoyada; el modelo mira a +Z). Reproducida al revés, es donde apoya,
+ * de punta. Las animaciones son en el lugar y traen dos pasos
  * por vuelta.
  */
-function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, root: THREE.Object3D, feet: THREE.Object3D[], lift = false): [number, number] {
+function footfalls(clip: THREE.AnimationClip, root: THREE.Object3D, feet: THREE.Object3D[], lift = false): [number, number] {
   const N = 240;
-  const dur = action.getClip().duration;
+  const dur = clip.duration;
   const ys = feet.map(() => new Float32Array(N));
-  action.setEffectiveWeight(1);
+  const zs = feet.map(() => new Float32Array(N));
+  // Un mezclador aparte, para no tocar lo que recuerda el del cuerpo. Mueve
+  // los huesos: quien llama los devuelve a su pose.
+  const mixer = new THREE.AnimationMixer(root);
+  const action = mixer.clipAction(clip).play();
+  // Derecho y en el origen mientras se mide (adelante es +Z).
+  const pos = root.position.clone(), rot = root.quaternion.clone();
+  root.position.set(0, 0, 0);
+  root.quaternion.identity();
   for (let i = 0; i < N; i++) {
     action.time = (i / N) * dur;
     mixer.update(0);
     root.updateMatrixWorld(true);
-    feet.forEach((f, k) => (ys[k][i] = f.getWorldPosition(_c).y));
+    feet.forEach((f, k) => {
+      f.getWorldPosition(_c);
+      ys[k][i] = _c.y;
+      zs[k][i] = _c.z;
+    });
   }
-  action.setEffectiveWeight(0);
+  mixer.stopAllAction();
+  mixer.uncacheRoot(root);
+  root.position.copy(pos);
+  root.quaternion.copy(rot);
+  if (lift) {
+    return zs.map((z) => {
+      // Apoyado, el pie va hacia atrás a la velocidad del cuerpo; al
+      // despegarse frena antes de volver. Desde lo más atrás, hacia antes,
+      // hasta donde todavía iba a más de la mitad de esa velocidad.
+      const d = (i: number) => z[(i + N) % N] - z[(i - 1 + N) % N];
+      let fast = 0;
+      for (let i = 0; i < N; i++) fast = Math.min(fast, d(i));
+      let i = z.indexOf(Math.min(...z));
+      for (let k = 0; k < N / 2 && d(i) > 0.5 * fast; k++) i--;
+      return (((i % N) + N) % N) / N;
+    }) as [number, number];
+  }
   return ys.map((y) => {
     let lo = Infinity, hi = -Infinity;
     for (const v of y) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
-    const thr = lo + (lift ? 0.25 : 0.05) * (hi - lo); // despegarse: la punta, no el talón
+    const thr = lo + 0.05 * (hi - lo);
     for (let i = 0; i < N; i++) {
       const prev = y[(i + N - 1) % N];
-      if (lift ? prev < thr && y[i] >= thr : prev >= thr && y[i] < thr) return (i - 1 + (prev - thr) / (prev - y[i])) / N;
+      if (prev >= thr && y[i] < thr) return (i - 1 + (prev - thr) / (prev - y[i])) / N;
     }
     return 0;
   }) as [number, number];
@@ -511,9 +539,13 @@ export class ShadowBody {
   private falls = {} as Record<Gait, [number, number]>;
   /** Lo mismo para caminar de espaldas: donde se despega cada pie. */
   private fallsBack: [number, number] = [0, 0.5];
+  /** Empujando: dónde apoya y dónde se despega cada pie (para cuando la piedra lo lleva hacia atrás). */
+  private fallsPush: [number, number] = [0, 0.5];
+  private fallsPushBack: [number, number] = [0, 0.5];
   private vel = { x: 0, z: 0 }; // m/s, suavizada
   private turn = 0; // cuánto se gira el cuerpo respecto de la mirada (rad)
   private back = false; // caminando de espaldas
+  private pushBack = false; // empujando, pero yendo para atrás
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
@@ -783,6 +815,18 @@ export class ShadowBody {
         if ((m as THREE.SkinnedMesh).isSkinnedMesh) slimMesh(m as THREE.SkinnedMesh);
       }
     });
+    // Dónde apoya cada pie en caminar, trotar, correr y empujar (ver
+    // footfalls); después, los huesos vuelven a como estaban.
+    {
+      const saved = Object.values(bones).map((b) => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const);
+      const feet = [bones.foot_l, bones.foot_r];
+      const clip = (key: Clip) => gltf.animations.find((c) => c.name === CLIPS[key])!;
+      for (const g of GAITS) this.falls[g] = footfalls(clip(g), root, feet);
+      this.fallsBack = footfalls(clip('walk'), root, feet, true);
+      this.fallsPush = footfalls(clip('push'), root, feet);
+      this.fallsPushBack = footfalls(clip('push'), root, feet, true);
+      for (const [b, p, q, sc] of saved) (b.position.copy(p), b.quaternion.copy(q), b.scale.copy(sc));
+    }
     const mixer = new THREE.AnimationMixer(root);
     const actions = {} as Record<Clip, THREE.AnimationAction>;
     for (const key of Object.keys(CLIPS) as Clip[]) {
@@ -802,14 +846,8 @@ export class ShadowBody {
       q: bone.quaternion.clone(),
       s: bone.scale.clone(),
     }));
-    // Medir mueve los huesos: después de guardar la pose de partida.
-    actions.idle.setEffectiveWeight(0); // que no se mezcle al medir
-    for (const g of GAITS) {
-      this.falls[g] = footfalls(mixer, actions[g], root, [bones.foot_l, bones.foot_r]);
-      if (g === 'walk') this.fallsBack = footfalls(mixer, actions[g], root, [bones.foot_l, bones.foot_r], true);
-      actions[g].timeScale = 0; // su tiempo lo pone el paso (update)
-    }
-    actions.idle.setEffectiveWeight(1);
+    // Caminar, trotar, correr y empujar: su tiempo lo pone el paso (update).
+    for (const g of [...GAITS, 'push'] as const) actions[g].timeScale = 0;
   }
 
   /**
@@ -889,17 +927,23 @@ export class ShadowBody {
       this.weights[key] += (want[key] - this.weights[key]) * k;
       rig.actions[key].setEffectiveWeight(this.weights[key]);
     }
-    // Caminando o corriendo, cada pie apoya cuando el juego da el paso (suena
-    // la pisada, baja la cámara): el pie no patina y quieto no sigue andando.
-    // Empujando, al paso de la piedra; sosteniendo sin empujar, casi quieta
-    // (la pose de hacer fuerza).
+    // Caminando, corriendo o empujando, cada pie apoya cuando el juego da el
+    // paso (suena la pisada, baja la cámara): el pie no patina y quieto no
+    // sigue andando. Sosteniendo sin avanzar, la pose de hacer fuerza queda
+    // quieta.
     for (const g of GAITS) {
       const back = this.back && g === 'walk'; // de espaldas no se corre
       rig.actions[g].time = gaitTime(s.stepPhase, back ? this.fallsBack : this.falls[g], back) * rig.actions[g].getClip().duration;
     }
-    rig.actions.push.timeScale = s.pushing
-      ? THREE.MathUtils.clamp(Math.max(0, s.rockSpeedAlong) / ANIM_SPEED.push, 0.25, 1.6)
-      : 0.05;
+    {
+      // Empujando y yendo para atrás (la piedra puede más): la animación al
+      // revés, los pies apoyan de punta.
+      const along = -(this.vel.x * Math.sin(s.bodyYaw) + this.vel.z * Math.cos(s.bodyYaw));
+      if (along < -0.05) this.pushBack = true;
+      else if (along > 0.05) this.pushBack = false;
+      const back = this.pushBack;
+      rig.actions.push.time = gaitTime(s.stepPhase, back ? this.fallsPushBack : this.fallsPush, back) * rig.actions.push.getClip().duration;
+    }
     // El mezclador solo escribe en los huesos lo que cambió desde la última
     // vez: en pausa (dt = 0) no escribe nada y las correcciones de abajo
     // (giros que se suman a la pose) se acumulaban cuadro a cuadro: la

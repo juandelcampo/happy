@@ -383,7 +383,7 @@ test('de costado el cuerpo se gira hacia donde va; de espaldas camina al revés,
       const f = step % 2 === 0 ? 0 : 1;
       const now = hist[hist.length - 1][f], earlier = hist[hist.length - 5][f];
       // De espaldas apoya de punta: el tobillo, algo más alto.
-      assert.ok(now < (dz > 0.5 ? 0.2 : 0.16) && earlier > now + 0.02, `(${dx}, ${dz}): el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
+      assert.ok(now < (dz > 0.5 ? 0.2 : 0.16) && earlier > now + (dz > 0.5 ? 0.01 : 0.02), `(${dx}, ${dz}): el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
       checked++;
     }
     assert.ok(checked > 4);
@@ -391,5 +391,37 @@ test('de costado el cuerpo se gira hacia donde va; de espaldas camina al revés,
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rig().root.quaternion);
     const deg = (Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI;
     assert.ok(Math.abs(deg - want) < 8, `(${dx}, ${dz}): el cuerpo mira a ${deg.toFixed(0)}°, se esperaba ${want}°`);
+  }
+});
+
+test('empujando, el pie apoya en la pisada; si la piedra lo lleva para atrás, al revés', () => {
+  const w = setup();
+  const B = () => (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+  for (const dz of [-1, 1]) { // mira a -Z: -1 avanza, +1 retrocede
+    const s = standing(0, 0);
+    s.phase = 'contact';
+    s.pushing = true;
+    s.bodyYaw = 0;
+    const hist: number[][] = [];
+    let checked = 0;
+    for (let i = 0; i < 600; i++) {
+      const dt = 1 / 60, moved = 0.35 * dt;
+      const before = Math.floor(s.stepPhase / Math.PI);
+      s.pos.z += dz * moved;
+      s.stepPhase += (moved / 0.32) * Math.PI;
+      w.cam.position.set(s.pos.x, EYE, s.pos.z);
+      w.cam.updateMatrixWorld();
+      w.sb.update(s, w.cam, w.rock, dt);
+      w.sb.group.updateMatrixWorld(true);
+      hist.push([B().foot_l.getWorldPosition(new THREE.Vector3()).y, B().foot_r.getWorldPosition(new THREE.Vector3()).y]);
+      const step = Math.floor(s.stepPhase / Math.PI);
+      if (i < 90 || step === before) continue;
+      const f = step % 2 === 0 ? 0 : 1;
+      const now = hist[hist.length - 1][f], earlier = hist[hist.length - 8][f];
+      // Para atrás apoya de punta: el talón levantado, el tobillo más alto.
+      assert.ok(now < (dz > 0 ? 0.22 : 0.16) && earlier > now + 0.01, `${dz < 0 ? 'avanzando' : 'retrocediendo'}: el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
+      checked++;
+    }
+    assert.ok(checked > 4);
   }
 });
