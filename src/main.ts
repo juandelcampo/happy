@@ -47,6 +47,7 @@ import { ShadowBody } from './player/shadowBody.ts';
 import { WeatherAudio } from './audio/weatherAudio.ts';
 import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
+import { GroundMarks } from './world/marks.ts';
 import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
 import { Rockfall } from './world/rockfall.ts';
@@ -246,7 +247,20 @@ async function main(): Promise<void> {
   world.scene.add(shadowBody.group);
   // El clima: lluvia, nieve, nubes y el suelo mojado. Los brazos y el cuerpo
   // de la sombra no se mojan (sus colores los maneja cada uno).
-  const weatherFx = new WeatherFx(world.scene, [hands.group, shadowBody.group]);
+  // La piedra se moja aparte (abajo): le llueve encima, se moja antes que el suelo y tarda en secarse.
+  const weatherFx = new WeatherFx(world.scene, [hands.group, shadowBody.group, world.rock]);
+  let rockMat: THREE.MeshStandardMaterial | null = null;
+  const rockDry = { color: new THREE.Color(), roughness: 1 };
+  let rockWet = 0;
+  onRockModel(({ material }) => {
+    rockMat = material;
+    rockDry.color.copy(material.color);
+    rockDry.roughness = material.roughness;
+  });
+  // Lo que queda en el suelo: las pisadas y el surco de la piedra.
+  const marks = new GroundMarks();
+  world.scene.add(marks.group);
+  let rockRadius = 0;
   weatherFx.armPoints = (out) => hands.armPoints(out);
   weatherFx.wetArms = (k) => hands.setWet(k);
   let weatherAudio: WeatherAudio | null = null;
@@ -968,6 +982,7 @@ async function main(): Promise<void> {
     if (fin && audio)
       for (const h of fin.takeHits()) audio.rockHit(h.strength, h.air, fin.pos.distanceTo(camera.position), h.surface);
 
+    for (const e of events) if (e.type === 'step' && s.climbT < 0.5) marks.step(s.pos.x, s.pos.z, s.bodyYaw);
     for (const e of events) {
       if (!audio) break;
       if (e.type === 'escape') audio.escape();
@@ -1152,6 +1167,25 @@ async function main(): Promise<void> {
     profiler.cpu('s:world', false);
     profiler.cpu('s:weatherFx', true);
     weatherFx.apply(weather(), camera, world, paused ? 0 : sdt);
+    if (!paused) {
+      // La piedra mojada: oscura y brillante. Con lluvia se moja en
+      // segundos; cuando para, tarda un par de minutos en secarse.
+      const wr = weather().rain;
+      if (wr > 0.05) rockWet += (1 - rockWet) * (1 - Math.exp(-sdt * 0.5 * wr));
+      else rockWet = Math.max(0, rockWet - sdt / 120);
+      if (rockMat) {
+        rockMat.color.copy(rockDry.color).multiplyScalar(1 - 0.4 * rockWet);
+        rockMat.roughness = rockDry.roughness * (1 - 0.6 * rockWet);
+      }
+      // El surco de la piedra y el paso del tiempo de las marcas.
+      if (!rockRadius && world.rock.geometry) {
+        world.rock.geometry.computeBoundingSphere();
+        rockRadius = (world.rock.geometry.boundingSphere?.radius ?? 0.8) * world.rock.scale.x;
+      }
+      const rp = ph.rock.translation();
+      if (ascent.phase === 'climb') marks.rock(rp.x, rp.y, rp.z, Math.min(1.2, rockRadius * 0.8));
+      marks.update(sdt);
+    }
     props.update(camera.position, world.scene.fog?.color);
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
