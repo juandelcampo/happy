@@ -1,11 +1,9 @@
 // Lo que se ve del clima (world/weather.ts): la lluvia y la nieve
 // (world/precip.ts), el cielo que se apaga con las nubes, la niebla que se
 // cierra con la lluvia, los relámpagos, y el suelo y la piedra más oscuros y
-// brillosos cuando están mojados. En la ladera, las sombras de las nubes que
-// pasan (cloudShadow.ts) y el polvo que levanta el viento.
+// brillosos cuando están mojados. En la ladera, el polvo que levanta el viento.
 
 import * as THREE from 'three';
-import { cloudLight, cloudShadowUniforms } from './cloudShadow.ts';
 import { Precipitation } from './precip.ts';
 import { P } from '../config.ts';
 import { haze, hazeDensity, updateHazeCamera } from '../render/haze.ts';
@@ -36,7 +34,6 @@ export class WeatherFx {
   /** Altura del pie de la montaña: ahí la capa baja de polvo es más densa. */
   private baseY = 0;
   private snowAir = new THREE.Color();
-  private sunDir = new THREE.Vector3();
   /** 0..1: el polvo que hay ahora donde está la cámara (para el aire que tiembla, etc.). */
   dustNow = 0;
   private armPts = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -76,14 +73,6 @@ export class WeatherFx {
     // cada cuadro la quemaba a blanco.)
     const hemi = world.hemi;
     sun.intensity *= 1 - 0.7 * w.cloud;
-    // Nubes sueltas: sus sombras corren con el viento (unos 7 m/s, allá arriba).
-    const cs = cloudShadowUniforms;
-    cs.csAmount.value = w.shade;
-    cs.csDrift.value.x += w.windX * 7 * dt;
-    cs.csDrift.value.y += w.windZ * 7 * dt;
-    cs.csSun.value.copy(this.sunDir.subVectors(sun.position, sun.target.position).normalize());
-    cs.csHere.value = cloudLight(cam.position.x, cam.position.y, cam.position.z);
-    sun.intensity *= cs.csHere.value;
     sun.shadow.intensity *= 1 - 0.85 * w.cloud;
     {
       hemi.intensity *= 1 - 0.2 * w.cloud;

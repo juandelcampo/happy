@@ -7,7 +7,6 @@ import { P } from '../config.ts';
 import { PERF_FLAGS } from '../debug/perfFlags.ts';
 import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
 import { smoothstep, terrain } from './terrain.ts';
-import { cloudShadowGlsl, cloudShadowUniforms } from './cloudShadow.ts';
 import { STRATA_AVG, STRATA_PAL } from './base.ts';
 
 const CHUNK = 64;
@@ -503,7 +502,6 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         }
       }`,
     );
-    Object.assign(sh.uniforms, cloudShadowUniforms);
     sh.uniforms.snowMap = { value: snowMap };
     sh.uniforms.snowNormal = { value: snowNormal };
     sh.uniforms.wet = wet;
@@ -520,7 +518,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\n' + cloudShadowGlsl + '\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
       )
       .replace(
         '#include <map_fragment>',
@@ -623,15 +621,6 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       .replace(
         '#include <lights_fragment_end>',
         '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.0 - 0.85 * vShelter;\nreflectedLight.indirectSpecular *= 1.0 - 0.85 * vShelter;',
-      )
-      // Sombras de nubes: lo que tapa acá, comparado con lo que tapa donde
-      // está el jugador (ahí ya bajó el sol entero).
-      .replace(
-        '#include <lights_fragment_begin>',
-        THREE.ShaderChunk.lights_fragment_begin.replace(
-          'getDirectionalLightInfo( directionalLight, directLight );',
-          'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudLight(vCaveW) / max(csHere, 0.05);',
-        ),
       )
       // Relieve de la pared: el mapa de normales de cada proyección, mezclado
       // sobre la normal del terreno (whiteout), y pasado a la vista.
