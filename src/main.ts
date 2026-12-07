@@ -579,6 +579,7 @@ async function main(): Promise<void> {
     if (audio) return;
     audio = new ProtoAudio();
     void audio.resume();
+    audio.setCicadaSpots(terrain().cicadas ?? []);
     weatherAudio = new WeatherAudio();
     void weatherAudio.resume();
     // La música de la noche sale del equipo del rellano.
@@ -1036,6 +1037,7 @@ async function main(): Promise<void> {
     const earY = fin ? fin.pos.y - 0.8 : heightAt(s.pos.x, s.pos.z);
     audio?.setWorld(ascent.timeOfDay(), terrain().progressAt(earY - heightAt(T.start.x, T.start.z)), weather().rain);
     audio?.setCloud(world.inCloud);
+    audio?.setListener(s.pos.x, s.pos.z, s.lookYaw);
     audio?.setHum(world.sign?.hum ?? 0);
     screens.updateHint(s.pushedDistance);
   };

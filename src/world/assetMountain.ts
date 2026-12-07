@@ -288,6 +288,9 @@ export async function assetTerrain(): Promise<TerrainDef> {
     start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
     // El personaje arranca lejos, en el llano (Juan, 2026-12-07).
     arrivalSpawn: { x: -481.9 * BIG, z: -336.1 * BIG },
+    // Las chicharras, en el llano alrededor de la llegada: al irse a la
+    // montaña se quedan atrás.
+    cicadas: [{ x: -545, z: -330 }, { x: -455, z: -470 }, { x: -575, z: -175 }].map((p) => ({ x: p.x * BIG, z: p.z * BIG })),
     landings,
     route: path.map((p) => ({ x: p.x, z: p.z })),
     progressAt: (h) => Math.min(1, Math.max(0, h / summitY)),

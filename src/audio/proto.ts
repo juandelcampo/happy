@@ -123,6 +123,12 @@ export class ProtoAudio {
   private birdLevel = 0;
   /** Las chicharras cantan a ratos: cuándo cambia y si ahora cantan. */
   private cicadaNext = 0;
+  private cicadaPan!: StereoPannerNode;
+  private cicadaLp!: BiquadFilterNode;
+  /** De dónde cantan (x, z en m); vacío: de todos lados, como antes. */
+  private cicadaSpots: { x: number; z: number }[] = [];
+  /** Cuánto llegan desde esos lugares ahora (0..1). */
+  private cicadaNear = 1;
   private cicadaOn = false; // la primera vuelta la prende
   // Sucesos sueltos: una mosca de mañana, lobos lejanos de noche.
   private fly: { buf: AudioBuffer; trim: number } | null = null;
@@ -259,10 +265,18 @@ export class ProtoAudio {
     this.cicadaBus = this.ctx.createGain();
     this.cricketBus = this.ctx.createGain();
     this.birdBus = this.ctx.createGain();
-    for (const [b, id] of [[this.cicadaBus, 'chicharras'], [this.cricketBus, 'grillos'], [this.birdBus, 'pajaros']] as const) {
+    for (const [b, id] of [[this.cricketBus, 'grillos'], [this.birdBus, 'pajaros']] as const) {
       b.gain.value = 0;
       b.connect(ch(id, this.ambient));
     }
+    // Las chicharras, desde lugares del llano (sin 3D: un paneo y un filtro
+    // para todas; lejos, más bajo y más apagado).
+    this.cicadaBus.gain.value = 0;
+    this.cicadaPan = this.ctx.createStereoPanner();
+    this.cicadaLp = this.ctx.createBiquadFilter();
+    this.cicadaLp.type = 'lowpass';
+    this.cicadaLp.frequency.value = 12000;
+    this.cicadaBus.connect(this.cicadaPan).connect(this.cicadaLp).connect(ch('chicharras', this.ambient));
     this.farEcho.connect(this.out.lobos);
     this.cicadaSynth = this.makeCicadas();
     this.makeCrickets();
@@ -802,6 +816,36 @@ export class ProtoAudio {
     }
   }
 
+  /** Los lugares del llano de donde cantan las chicharras. */
+  setCicadaSpots(spots: { x: number; z: number }[]): void {
+    this.cicadaSpots = spots;
+  }
+
+  /**
+   * Dónde está el que escucha y hacia dónde mira (yaw: adelante es
+   * (−sen, −cos)). Cada lugar suma según la distancia; el paneo sale de
+   * dónde queda cada uno respecto de la vista. Por cuadro.
+   */
+  setListener(x: number, z: number, yaw: number): void {
+    if (!this.cicadaSpots.length) return;
+    const now = this.ctx.currentTime;
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let sum = 0, pan = 0, near = 0;
+    for (const p of this.cicadaSpots) {
+      const dx = p.x - x, dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      // Fuerte a unos 25 m; a 150 m apenas; a 400 m, casi nada.
+      const g = 1 / (1 + (d / 45) ** 2);
+      sum += g;
+      pan += (g * (dx * rx + dz * rz)) / Math.max(1, d);
+      near = Math.max(near, smoothstep(250, 20, d));
+    }
+    this.cicadaNear = Math.min(1, sum * 1.6);
+    // De muy cerca, de un lado; al alejarse, todo se junta al medio.
+    this.cicadaPan.pan.setTargetAtTime(sum > 1e-4 ? clamp((pan / sum) * 0.85, -0.85, 0.85) : 0, now, 0.25);
+    this.cicadaLp.frequency.setTargetAtTime(2200 + 9800 * near, now, 0.5);
+  }
+
   /** Chicharras sintetizadas: ruido muy agudo en banda angosta, modulado a
    *  ~70 Hz (el zumbido), con oleadas lentas. Dos, una a cada lado. */
   private makeCicadas(): GainNode {
@@ -872,7 +916,7 @@ export class ProtoAudio {
       this.cicadaOn = !this.cicadaOn;
       this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
     }
-    this.cicadaBus.gain.setTargetAtTime(cicadas * dry * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
+    this.cicadaBus.gain.setTargetAtTime(cicadas * dry * this.cicadaNear * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
     this.cricketBus.gain.setTargetAtTime(crickets, now, 1);
     this.birdBus.gain.setTargetAtTime(0.5, now, 1);
     this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);

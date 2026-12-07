@@ -165,6 +165,8 @@ export interface TerrainDef {
   noClimb?: boolean;
   /** Donde aparece el personaje cuando cae la piedra (si no, cerca de ella). */
   arrivalSpawn?: { x: number; z: number };
+  /** De dónde cantan las chicharras (x, z, m); sin esto, de todos lados. */
+  cicadas?: { x: number; z: number }[];
   /** La cueva (mountain.ts CAVE): boca en el piso, t a lo largo, n hacia adentro; len 0 = no hay. */
   cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
   /** 0..1: cara cortada a plomo por alguien (lisa, sin relieve); los cortes de massif.ts. */
