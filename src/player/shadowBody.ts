@@ -132,6 +132,8 @@ const POSE_SMOOTH = 30;
  */
 const UPRIGHT = 0.21, RUN_LEAN = 0.09;
 /** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
+/** La cabeza: un poco hacia abajo en reposo (rad) y cuánto de lo que baja o sube la vista. */
+const HEAD_REST = -0.06, HEAD_PITCH = 0.6;
 const UPHILL_LEAN = 0.45, UPHILL_MAX = 0.26, DOWNHILL_LEAN = 0.3, DOWNHILL_MAX = 0.12;
 type Gait = (typeof GAITS)[number];
 /** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
@@ -154,6 +156,7 @@ const _q3 = new THREE.Quaternion();
 const _q4 = new THREE.Quaternion();
 const _qw = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
+const _mat = new THREE.Matrix4();
 const _w = new THREE.Vector3();
 const _m1 = new THREE.Vector3();
 const _m2 = new THREE.Vector3();
@@ -1084,23 +1087,6 @@ export class ShadowBody {
       }
     }
 
-    // La cabeza mira a donde mira la cámara: girás o bajás la vista y la
-    // sombra hace lo mismo. Mirando abajo se encorva también un poco la
-    // espalda (el cuello solo no llega).
-    {
-      let dy = s.lookYaw - yaw;
-      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      dy = THREE.MathUtils.clamp(dy, -1.2, 1.2);
-      const pitch = THREE.MathUtils.clamp(s.pitch, -1.0, 0.7);
-      _a.set(Math.cos(s.lookYaw), 0, -Math.sin(s.lookYaw)); // derecha de la mirada
-      _b.set(0, 1, 0);
-      turnWorld(B.spine_03, _a, Math.min(0, s.pitch) * 0.22);
-      turnWorld(B.neck_01, _b, dy * 0.4);
-      turnWorld(B.neck_01, _a, pitch * 0.4);
-      turnWorld(B.Head, _b, dy * 0.6);
-      turnWorld(B.Head, _a, pitch * 0.6);
-    }
-
     // Quieto, la animación lleva el brazo derecho detrás de la espalda (el
     // codo 26 cm atrás): de perfil, en la sombra, parecía un culo enorme. Se
     // copia en espejo el izquierdo, que cuelga natural.
@@ -1121,6 +1107,32 @@ export class ShadowBody {
         _q.setFromUnitVectors(_m3, _m2);
         rotateWorld(r, _qp.identity().slerp(_q, still).clone());
       }
+    }
+
+    // La cabeza mira a donde mira la cámara: girás o bajás la vista y la
+    // sombra hace lo mismo. Pero baja menos que la vista (el resto lo hacen
+    // los ojos: mirando la propia sombra, la cabeza se doblaba ~80°) y va
+    // estable, derecha, sin el vaivén de costado de la animación. El cuello
+    // y algo de la espalda acompañan.
+    {
+      let dy = s.lookYaw - yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      dy = THREE.MathUtils.clamp(dy, -1.2, 1.2);
+      const pitch = THREE.MathUtils.clamp(s.pitch, -1.0, 0.7);
+      _a.set(Math.cos(s.lookYaw), 0, -Math.sin(s.lookYaw)); // derecha de la mirada
+      _b.set(0, 1, 0);
+      turnWorld(B.spine_03, _a, Math.min(0, pitch) * 0.1);
+      turnWorld(B.neck_01, _b, dy * 0.4);
+      turnWorld(B.neck_01, _a, pitch * 0.25);
+      // La cabeza, en el mundo: su x es la izquierda, su y arriba y su z la
+      // cara.
+      const hy = yaw + dy, hp = HEAD_REST + HEAD_PITCH * pitch;
+      _m1.set(-Math.sin(hy) * Math.cos(hp), Math.sin(hp), -Math.cos(hy) * Math.cos(hp)); // la cara
+      _m2.crossVectors(_b, _m1).normalize(); // izquierda
+      _m3.crossVectors(_m1, _m2); // arriba
+      _q.setFromRotationMatrix(_mat.makeBasis(_m2, _m3, _m1));
+      B.Head.parent!.getWorldQuaternion(_q1).invert();
+      B.Head.quaternion.copy(_q1.multiply(_q));
     }
 
     // Brazos sueltos: las animaciones los llevan separados del cuerpo (~20°,

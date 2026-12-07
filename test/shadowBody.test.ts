@@ -461,3 +461,36 @@ test('erguido: corriendo no se tira adelante; en pendiente se inclina (subiendo 
   assert.ok(up.lean > walk.lean + 4, `subiendo: ${up.lean.toFixed(0)}° (en llano ${walk.lean.toFixed(0)}°)`);
   assert.ok(down.lean < walk.lean - 2, `bajando: ${down.lean.toFixed(0)}° (en llano ${walk.lean.toFixed(0)}°)`);
 });
+
+test('la cabeza mira con la cámara, derecha y estable: baja menos que la vista y no se bambolea', () => {
+  for (const [pitch, look] of [[0, 0], [-0.9, 0], [0, 0.8]]) {
+    for (const speed of [0, 1.4]) {
+      const w = setup();
+      const s = standing(0, pitch);
+      s.lookYaw = look;
+      const B = (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+      const rolls: number[] = [], pitches: number[] = [], faces: number[] = [];
+      for (let i = 0; i < 200; i++) {
+        const dt = 1 / 60;
+        s.pos.z -= speed * dt; // camina a -Z aunque mire de costado (el cuerpo se gira)
+        s.stepPhase += ((speed * dt) / 0.7) * Math.PI;
+        w.cam.position.set(s.pos.x, EYE, s.pos.z);
+        w.cam.updateMatrixWorld();
+        w.sb.update(s, w.cam, w.rock, dt);
+        if (i < 120) continue;
+        w.sb.group.updateMatrixWorld(true);
+        // Ejes de la cabeza: x izquierda, y arriba, z la cara.
+        const q = B.Head.getWorldQuaternion(new THREE.Quaternion());
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q), l = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+        rolls.push((Math.asin(-l.y) * 180) / Math.PI);
+        pitches.push((Math.asin(f.y) * 180) / Math.PI);
+        faces.push((Math.atan2(-f.x, -f.z) * 180) / Math.PI);
+      }
+      const tag = `mirando ${pitch}/${look}, a ${speed} m/s`;
+      assert.ok(Math.max(...rolls.map(Math.abs)) < 2, `${tag}: la cabeza se ladea ${Math.max(...rolls.map(Math.abs)).toFixed(0)}°`);
+      assert.ok(Math.abs(faces[0] - (look * 180) / Math.PI) < 4, `${tag}: la cara mira a ${faces[0].toFixed(0)}°`);
+      const down = (-pitch * 180) / Math.PI;
+      assert.ok(-pitches[0] < down * 0.7 + 5, `${tag}: la cabeza baja ${(-pitches[0]).toFixed(0)}° (la vista ${down.toFixed(0)}°)`);
+    }
+  }
+});
