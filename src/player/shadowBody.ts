@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { heightAt } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
@@ -113,6 +114,10 @@ const _n = new THREE.Vector3();
 const _o = new THREE.Vector3();
 const _dn = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _q4 = new THREE.Quaternion();
 const _qw = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
 const _m1 = new THREE.Vector3();
@@ -475,8 +480,129 @@ export class ShadowBody {
     if (!load) return;
     new GLTFLoader()
       .loadAsync(`${import.meta.env.BASE_URL}models/character.glb`)
-      .then((gltf) => this.useModel(gltf))
+      .then((gltf) => {
+        this.useModel(gltf);
+        // El cuerpo que hace la sombra: un hombre de proporciones reales
+        // (body.glb). El maniquí queda de esqueleto: lo mueven sus
+        // animaciones y las correcciones (manos en la piedra, cabeza...), y
+        // cada cuadro su pose pasa a este. Si no carga, la hace el maniquí.
+        return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL}models/body.glb`);
+      })
+      .then((gltf) => this.useBody(gltf.scene))
       .catch((e) => console.warn('No se pudo cargar el cuerpo de la sombra.', e));
+  }
+
+  /** El cuerpo real: sus huesos, cuál del maniquí copia cada uno y las poses de reposo. */
+  private body: {
+    root: THREE.Object3D;
+    map: { bone: THREE.Bone; from: THREE.Bone; restN: THREE.Quaternion; restM: THREE.Quaternion }[];
+    pelvis: { bone: THREE.Bone; from: THREE.Bone; restN: THREE.Vector3; restM: THREE.Vector3 } | null;
+    k: number; // cuánto mide un metro del maniquí en este (alto)
+  } | null = null;
+
+  /** Arma el cuerpo real sobre el esqueleto del maniquí. */
+  useBody(scene: THREE.Object3D): void {
+    const rig = this.rig;
+    if (!rig) return;
+    const root = scene;
+    // A la altura del personaje.
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    root.scale.setScalar(HEIGHT / Math.max(1e-6, box.max.y - box.min.y));
+    root.updateMatrixWorld(true);
+    const box2 = new THREE.Box3().setFromObject(root);
+    const lift = -box2.min.y;
+    const holder = new THREE.Group();
+    holder.add(root);
+    root.position.y += lift / 1; // los pies en 0
+    const bones: THREE.Bone[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.Bone).isBone) bones.push(o as THREE.Bone);
+      const m = o as THREE.SkinnedMesh;
+      if (m.isMesh) {
+        m.material = ghost;
+        m.castShadow = true;
+        m.receiveShadow = false;
+        m.frustumCulled = false;
+        m.layers.set(BODY_LAYER);
+      }
+    });
+    // Los dos en reposo, en el mismo lugar, para medir sus poses de reposo.
+    const mRoot = rig.root;
+    const saved = { p: mRoot.position.clone(), q: mRoot.quaternion.clone() };
+    mRoot.position.set(0, 0, 0);
+    mRoot.quaternion.identity();
+    for (const e of this.pose) {
+      e.bone.position.copy(e.p);
+      e.bone.quaternion.copy(e.q);
+    }
+    mRoot.updateMatrixWorld(true);
+    holder.updateMatrixWorld(true);
+    const name = (n: string) => n.replace(/_\d+$/, '').replace(/^head$/, 'Head').replace(/^Root$/, 'root');
+    const map: NonNullable<typeof this.body>['map'] = [];
+    let pelvis: NonNullable<typeof this.body>['pelvis'] = null;
+    // Los reposos de los dos no son la misma pose (uno en T, el otro con los
+    // brazos más abajo): el de este se gira para que cada hueso apunte hacia
+    // su hijo como en el maniquí; después se copian los giros desde ahí.
+    const firstChild = (b: THREE.Object3D) => b.children.find((c) => (c as THREE.Bone).isBone && rig.bones[name(c.name)]) as THREE.Bone | undefined;
+    const pa = new THREE.Vector3(), pb = new THREE.Vector3(), da = new THREE.Vector3(), db = new THREE.Vector3();
+    for (const b of bones) {
+      const from = rig.bones[name(b.name)];
+      if (!from) continue;
+      const restN = b.getWorldQuaternion(new THREE.Quaternion());
+      const child = firstChild(b);
+      const mChild = child ? rig.bones[name(child.name)] : undefined;
+      if (child && mChild && mChild.parent === from) {
+        da.subVectors(child.getWorldPosition(pa), b.getWorldPosition(pb)).normalize();
+        db.subVectors(mChild.getWorldPosition(pa), from.getWorldPosition(pb)).normalize();
+        if (da.lengthSq() > 0.5 && db.lengthSq() > 0.5) restN.premultiply(new THREE.Quaternion().setFromUnitVectors(da, db));
+      }
+      map.push({ bone: b, from, restN, restM: from.getWorldQuaternion(new THREE.Quaternion()) });
+      if (name(b.name) === 'pelvis') pelvis = { bone: b, from, restN: b.getWorldPosition(new THREE.Vector3()), restM: from.getWorldPosition(new THREE.Vector3()) };
+    }
+    mRoot.position.copy(saved.p);
+    mRoot.quaternion.copy(saved.q);
+    // Padres antes que hijos (el orden del recorrido ya lo es).
+    this.body = { root: holder, map, pelvis, k: 1 };
+    this.group.add(holder);
+    // El maniquí ya no hace sombra (ni sus volúmenes, ni la barba).
+    mRoot.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = false;
+    });
+  }
+
+  /** Pasa la pose del maniquí al cuerpo real (después de todas las correcciones). */
+  private retarget(): void {
+    const b = this.body, rig = this.rig;
+    if (!b || !rig) return;
+    const mRoot = rig.root;
+    b.root.position.copy(mRoot.position);
+    b.root.quaternion.copy(mRoot.quaternion);
+    b.root.visible = mRoot.visible;
+    b.root.updateMatrixWorld(true);
+    mRoot.updateMatrixWorld(true);
+    const rootQ = _q1.copy(mRoot.quaternion);
+    const rootQi = _q2.copy(rootQ).invert();
+    for (const e of b.map) {
+      // Rotación del hueso del maniquí respecto de su reposo (en el espacio
+      // del modelo), aplicada sobre el reposo de este.
+      e.from.getWorldQuaternion(_q3);
+      const rel = _q3.premultiply(rootQi).multiply(_q4.copy(e.restM).invert()); // giro desde el reposo
+      const want = rel.multiply(e.restN).premultiply(rootQ); // mundo
+      const parent = e.bone.parent!;
+      parent.getWorldQuaternion(_q4);
+      e.bone.quaternion.copy(_q4.invert().multiply(want));
+      e.bone.updateMatrixWorld(true);
+    }
+    // La cadera: se mueve como la del maniquí (agacharse, el vaivén del paso).
+    const p = b.pelvis;
+    if (p) {
+      p.from.getWorldPosition(_v);
+      _v.sub(mRoot.position).applyQuaternion(rootQi).sub(p.restM); // desplazamiento en el modelo
+      const target = _v.add(p.restN).applyQuaternion(rootQ).add(mRoot.position);
+      p.bone.position.copy(p.bone.parent!.worldToLocal(target));
+      p.bone.updateMatrixWorld(true);
+    }
   }
 
   /** Arma el cuerpo con el modelo ya cargado. */
@@ -536,6 +662,7 @@ export class ShadowBody {
     rig.root.visible = !down;
     if (down) {
       rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
+      if (this.body) this.body.root.visible = false;
       this.lastPos = null;
       this.followSun(rig.root.position);
       return;
@@ -784,6 +911,7 @@ export class ShadowBody {
       reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], this.hands[i], this.grip);
     }
 
+    this.retarget();
     this.followSun(rig.root.position);
   }
 

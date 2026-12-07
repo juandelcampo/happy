@@ -32,7 +32,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
   [L('lajas y rocas', 'slabs and rocks'), L('“Block Sand Rock” de bilgehan.korkmaz', '“Block Sand Rock” by bilgehan.korkmaz'), 'CC BY 4.0'],
   [L('árboles muertos', 'dead trees'), 'waffen2009', 'CC BY 4.0'],
-  [L('el cuerpo de la sombra', 'the shadow’s body'), 'Quaternius', 'Universal Animation Library · CC0'],
+  [L('el cuerpo de la sombra', 'the shadow’s body'), L('assetfactory (cuerpo) · Quaternius (movimientos)', 'assetfactory (body) · Quaternius (motion)'), 'Sketchfab Standard · CC0'],
   [L('el suelo', 'the ground'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la luna', 'the moon'), 'NASA · LRO · CGI Moon Kit', L('dominio público', 'public domain')],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
