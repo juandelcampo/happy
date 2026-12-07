@@ -1144,6 +1144,11 @@ async function main(): Promise<void> {
     post.gradeHue = P.gradeHue / 360;
     post.gradeAmount = P.gradeAmount;
     post.gradeCold = P.gradeCold;
+    // Con la lluvia el tono se apaga hacia el gris (si el terreno lo pide).
+    {
+      const w = weather();
+      post.gradeSat = 1 - (terrain().rainGrey ?? 0) * Math.max(w.cloud, w.rain, w.storm);
+    }
     post.doreContrast = P.doreContrast;
     post.doreLift = P.doreLift;
     post.doreCool = P.doreCool;

@@ -106,6 +106,12 @@ export function updateWeather(h: number, dt: number): void {
     // Pasada la tormenta, el velo del cielo se levanta: arriba se ve todo.
     clear = smoothstep(ct + 55, ct + 85, h);
   }
+  const tune = terrain().weatherTune;
+  if (tune) {
+    const m = { cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear };
+    tune(h, m);
+    ({ cloud, rain, snow, storm, wind, heat, shade, dust, sand, clear } = m);
+  }
   // Forzado desde el panel (para probar): -1 = automático.
   if (P.weatherForce >= 0) {
     rain = P.weatherForce;

@@ -121,10 +121,14 @@ export class WeatherFx {
       // Tormenta de nieve: blanco cerrado (con la luz que haya: de noche, gris).
       if (w.storm > 0.001) {
         this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum(fog.color) * 1.6));
-        fog.color.lerp(this.snowAir, 0.65 * w.storm);
+        // Con whiteout (el terreno), casi solo blanco: más claro, más cerrado.
+        const wo = terrain().whiteout ?? 0;
+        if (wo > 0) this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum(fog.color) * 1.6 + 0.5 * wo));
+        fog.color.lerp(this.snowAir, (0.65 + 0.33 * wo) * w.storm);
         // En pleno, a unos 30 m ya no se ve nada; a 15, apenas la forma de las paredes.
         // Exponencial, como en la nube (scene.ts): se cierra parejo.
-        if (fog.far > 28) fog.far = 28 * Math.pow(fog.far / 28, 1 - w.storm);
+        const farMin = 28 - 12 * wo;
+        if (fog.far > farMin) fog.far = farMin * Math.pow(fog.far / farMin, 1 - w.storm);
         if (fog.near > 1) fog.near = Math.pow(fog.near, 1 - w.storm);
       }
       if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.grey, 0.4 * w.cloud);

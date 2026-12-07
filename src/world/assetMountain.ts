@@ -145,6 +145,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // el 4 (top + 12). Más arriba queda nevando y el cielo se abre.
   const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
   const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
+  const lastY = heightAt(STOPS[STOPS.length - 1].x, STOPS[STOPS.length - 1].z);
 
   return {
     name: 'prueba',
@@ -162,14 +163,36 @@ export async function assetTerrain(): Promise<TerrainDef> {
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
     clouds,
+    // Sin el mar de nubes.
+    cloudSea: false,
+    // Todo el principio, hasta el rellano 2: viento con arena (sin que llegue
+    // a empujar: las ráfagas empujan desde 0,55).
+    weatherTune(h, w) {
+      const low = 1 - smoothstep(rainFrom * 0.75, rainFrom * 1.05, h);
+      w.wind = Math.max(w.wind, 0.52 * low);
+      w.dust = Math.max(w.dust, 0.9 * low);
+      w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
+    },
+    // Con la lluvia, el naranja se apaga hacia el gris.
+    rainGrey: 0.8,
+    // La tormenta de nieve: casi solo blanco.
+    whiteout: 1,
     obstacles: [],
     pebblesIn: () => [],
     start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
     landings,
     route: path.map((p) => ({ x: p.x, z: p.z })),
     progressAt: (h) => Math.min(1, Math.max(0, h / summitY)),
-    // El sol ya alto al pie (media mañana): de abajo las sombras eran largas y negras.
-    timeKeys: [[0, 0.3], [0.5, 0.45], [1, 0.65]],
+    // El sol ya alto al pie (media mañana): de abajo las sombras eran largas y
+    // negras. Tarde en el rellano 4, atardecer en el 5 y, llegando a la cima,
+    // noche cerrada (0,8: atardecer; 1: noche).
+    timeKeys: [
+      [0, 0.3],
+      [rainFrom / summitY, 0.42],
+      [snowFrom / summitY, 0.6],
+      [lastY / summitY, 0.78],
+      [0.93, 1],
+    ],
     fixedTime: null,
     // La cima: llegar con la piedra dispara el final.
     summit: { x: SUMMIT.x, z: SUMMIT.z, y: summitY, r: 10, entry: STOPS[STOPS.length - 1] },

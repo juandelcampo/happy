@@ -81,6 +81,20 @@ export interface Landing {
   yaw: number;
 }
 
+/** El clima de una altura, antes de suavizarlo en el tiempo (weather.ts). */
+export interface WeatherMix {
+  cloud: number;
+  rain: number;
+  snow: number;
+  storm: number;
+  wind: number;
+  heat: number;
+  shade: number;
+  dust: number;
+  sand: number;
+  clear: number;
+}
+
 export interface TerrainDef {
   name: 'rampa' | 'montaña' | 'prueba';
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
@@ -126,6 +140,14 @@ export interface TerrainDef {
   bareHeightAt?(x: number, z: number): number;
   /** Banco de nubes (zona 4): alturas de abajo y arriba. */
   clouds?: { bottom: number; top: number };
+  /** false: sin el mar de nubes arriba del banco. */
+  cloudSea?: boolean;
+  /** Retoca el clima de la altura `h` (weather.ts) después de calcularlo. */
+  weatherTune?(h: number, w: WeatherMix): void;
+  /** 0..1: cuánto se va al gris el tono general con las nubes y la lluvia. */
+  rainGrey?: number;
+  /** 0..1: la tormenta de nieve más cerrada y blanca (0: la de siempre). */
+  whiteout?: number;
   /** La cueva (mountain.ts CAVE): boca en el piso, t a lo largo, n hacia adentro; len 0 = no hay. */
   cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
   /** 0..1: cara cortada a plomo por alguien (lisa, sin relieve); los cortes de massif.ts. */

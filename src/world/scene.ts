@@ -112,7 +112,7 @@ export function buildWorld(): World3D {
   if (beams) scene.add(beams);
 
   // Mar de nubes: un volumen que se ve desde arriba (lo dibuja el posprocesado).
-  const cloudSea = T.clouds ? new CloudSea(T.clouds.top) : null;
+  const cloudSea = T.clouds && T.cloudSea !== false ? new CloudSea(T.clouds.top) : null;
 
   // El cartel
   let sign: Sign | null = null;

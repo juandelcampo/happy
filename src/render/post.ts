@@ -52,6 +52,7 @@ uniform vec3 cHaze;
 uniform float pixAng; // radianes por píxel (para elegir el nivel de la textura)
 // Grabado (como las láminas de Doré): tinta en líneas sobre papel.
 uniform float engrave; // 0..1
+uniform float gradeSat; // 0..1: cuánto color tiene el tono general (0: gris)
 uniform float ePitch;  // px entre líneas
 uniform float eDark;   // curva de tono: más alto, más oscuro y dramático
 uniform float eLines;  // 0..1: cuánto se ven las líneas sobre la imagen
@@ -380,8 +381,8 @@ void main() {
   // color de enfrente, para que no quede plano.
   if (grade.y > 0.001) {
     vec3 hue = clamp(abs(fract(grade.x + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-    vec3 tint = mix(vec3(1.0), hue, 0.8);
-    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z);
+    vec3 tint = mix(vec3(1.0), hue, 0.8 * gradeSat);
+    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * gradeSat);
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     float gl = dot(gl_FragColor.rgb, lw);
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
@@ -425,6 +426,8 @@ export class Post {
   gradeAmount = 0;
   /** Cuánto va lo oscuro hacia el color de enfrente (0: las sombras, del mismo tono). */
   gradeCold = 0.35;
+  /** Cuánto color tiene el tono general (1: todo; 0: gris). */
+  gradeSat = 1;
   doreContrast = 1.35;
   doreLift = 1.1;
   doreCool = 0.35;
@@ -490,6 +493,7 @@ export class Post {
         cHaze: { value: new THREE.Color() },
         pixAng: { value: 0.001 },
         engrave: { value: 0 },
+        gradeSat: { value: 1 },
         ePitch: { value: 3 },
         eDark: { value: 1 },
         eTexel: { value: new THREE.Vector2(1, 1) },
@@ -565,6 +569,7 @@ export class Post {
     (u.nearFar.value as THREE.Vector2).set(camera.near, camera.far);
     u.unfocus.value = this.unfocus;
     u.engrave.value = this.engrave;
+    u.gradeSat.value = this.gradeSat;
     u.dore.value = this.dore;
     (u.grade.value as THREE.Vector3).set(this.gradeHue, this.gradeAmount, this.gradeCold);
     (u.doreK.value as THREE.Vector4).set(this.doreContrast, this.doreLift, this.doreCool, this.doreMid);
