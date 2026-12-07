@@ -270,6 +270,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     restSlow: 3,
     // La piedra respira: un brillo cálido, sutil.
     rockGlow: 1,
+    rockGlowInner: true,
     // Acá no se escala.
     noClimb: true,
     // Con la lluvia, el naranja se apaga hacia el gris, en todo (el suelo del

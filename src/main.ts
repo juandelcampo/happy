@@ -73,7 +73,7 @@ import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
 import { craterSite, setCrater } from './world/crater.ts';
 import { Relics } from './world/relics.ts';
-import { buildWorld, setOutcropCulling } from './world/scene.ts';
+import { buildWorld, onRockModel, setOutcropCulling } from './world/scene.ts';
 import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 
 const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
@@ -143,8 +143,35 @@ async function main(): Promise<void> {
   const props = new Props();
   props.addColliders(ph);
   const world = buildWorld();
-  // La piedra que respira (si el terreno lo pide): brilla ella, cálida.
+  // La piedra que respira (si el terreno lo pide). Dos maneras: pareja, toda
+  // la piedra cálida; o desde adentro (rockGlowInner): brilla en lo hundido y
+  // las grietas, alumbra un poco alrededor, baja al acercarse y se apaga
+  // cuando se la empieza a mover (vuelve a estar viva cuando cae del cielo).
   const rockGlow = T.rockGlow ?? 0;
+  const rockInner = { value: T.rockGlowInner ? 1 : 0 };
+  const rockGlowLight = rockGlow > 0 && T.rockGlowInner ? new THREE.PointLight(0xff8a3d, 0, 16, 2) : null;
+  if (rockGlowLight) world.scene.add(rockGlowLight);
+  let rockGlowLevel = 1;
+  let rockGlowSpent = false;
+  if (rockGlow > 0)
+    onRockModel(({ material }) => {
+      const prev = material.onBeforeCompile;
+      material.onBeforeCompile = (sh, r) => {
+        prev.call(material, sh, r);
+        sh.uniforms.rockInner = rockInner;
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float rockInner;')
+          .replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+            // Desde adentro: en lo oscuro de la textura (lo hundido, las grietas).
+            float rl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float deep = 1.0 - smoothstep(0.0, 0.3, rl);
+            totalEmissiveRadiance *= mix(1.0, 3.0 * deep * deep, rockInner);`,
+          );
+      };
+      material.needsUpdate = true;
+    });
   // Inscripciones de otros que subieron antes (con su traducción al mirarlas).
   const inscriptions = new Inscriptions(world.scene, useRamp || useAsset ? null : (await import('./world/mountain.ts')).routePolyline());
   // El camello va parado arriba de la piedra grabada más cercana.
@@ -301,6 +328,7 @@ async function main(): Promise<void> {
         showCrater();
       },
       onRock: () => {
+        rockGlowSpent = false;
         // La física con el suelo nuevo, y la piedra apoyada como se calculó.
         ph.rock.setEnabled(true);
         ph.rock.setTranslation(rest, true);
@@ -1156,10 +1184,23 @@ async function main(): Promise<void> {
     if (rockGlow > 0) {
       // Respira: sube y baja cada ~5 s, más rato abajo que arriba.
       const b = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 5));
+      let k = rockGlow * (0.04 + 0.18 * b * b);
+      if (rockGlowLight) {
+        // Al acercarse baja (de 30 a 6 m); al moverla se apaga y no vuelve.
+        const rp = world.rock.position;
+        const d = Math.hypot(s.pos.x - rp.x, s.pos.z - rp.z);
+        if (s.phase === 'contact' && s.pushing && s.rockSpeed > 0.05) rockGlowSpent = true;
+        const want = rockGlowSpent ? 0 : 0.25 + 0.75 * smoothstep(6, 30, d);
+        rockGlowLevel += (want - rockGlowLevel) * (1 - Math.exp(-sdt / (rockGlowSpent ? 3 : 1.5)));
+        k *= rockGlowLevel;
+        rockGlowLight.position.copy(rp);
+        rockGlowLight.visible = world.rock.visible && k > 0.002;
+        rockGlowLight.intensity = 60 * k;
+      }
       const m = world.rock.material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) {
         m.emissive.setHex(0xff8a3d);
-        m.emissiveIntensity = rockGlow * (0.04 + 0.18 * b * b);
+        m.emissiveIntensity = k;
       }
     }
     post.doreContrast = P.doreContrast;

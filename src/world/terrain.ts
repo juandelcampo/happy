@@ -159,6 +159,8 @@ export interface TerrainDef {
   restSlow?: number;
   /** 0..1: la piedra brilla apenas, cálida, y respira (sube y baja despacio). */
   rockGlow?: number;
+  /** El brillo desde adentro (lo hundido, alumbra alrededor, se apaga al moverla); si no, parejo. */
+  rockGlowInner?: boolean;
   /** Sin escalar (las manos no se agarran de la ladera). */
   noClimb?: boolean;
   /** Donde aparece el personaje cuando cae la piedra (si no, cerca de ella). */
