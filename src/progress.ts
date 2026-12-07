@@ -4,6 +4,7 @@
 // a la cima y caer la piedra, se borra: se vuelve a empezar desde abajo.
 
 import { L, type Text } from './i18n.ts';
+import type { Snapshot } from './debug/devStart.ts';
 import type { SavedFall } from './world/rockfall.ts';
 import { SECTORS as MASSIF_SECTORS } from './world/massif.ts';
 
@@ -21,11 +22,22 @@ export interface Checkpoint {
   at: number; // Date.now()
 }
 
-const KEY = 'happy.progress';
+/** Antes había uno solo para todas las montañas (una pisaba a la otra). */
+const OLD_KEY = 'happy.progress';
+const keyOf = (terrain: string) => `happy.progress.${terrain}`;
 
 export function readCheckpoint(terrain: string): Checkpoint | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    let raw = localStorage.getItem(keyOf(terrain));
+    if (!raw) {
+      // El de antes, si era de esta montaña: pasa a su lugar.
+      const old = localStorage.getItem(OLD_KEY);
+      if (old && (JSON.parse(old) as Checkpoint).terrain === terrain) {
+        localStorage.setItem(keyOf(terrain), old);
+        localStorage.removeItem(OLD_KEY);
+        raw = old;
+      }
+    }
     if (!raw) return null;
     const c = JSON.parse(raw) as Checkpoint;
     const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x));
@@ -41,18 +53,62 @@ export function readCheckpoint(terrain: string): Checkpoint | null {
 
 export function saveCheckpoint(c: Omit<Checkpoint, 'v' | 'at'>): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ v: 1, at: Date.now(), ...c }));
+    localStorage.setItem(keyOf(c.terrain), JSON.stringify({ v: 1, at: Date.now(), ...c }));
   } catch {
     /* sin almacenamiento: no se guarda */
   }
 }
 
-export function clearCheckpoint(): void {
+/** Borra lo guardado de esa montaña: el rellano y la foto de en medio. */
+export function clearCheckpoint(terrain: string): void {
   try {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(keyOf(terrain));
+    localStorage.removeItem(midKey(terrain));
   } catch {
     /* nada */
   }
+}
+
+// --- A mitad de tramo ---
+// Además del rellano, cada tanto (y al cerrar) se guarda en silencio dónde
+// está todo: si se cierra entre dos rellanos no se pierde el tramo. Al
+// volver, ahí, con la piedra quieta, y el cansancio y las manos como estaban.
+
+export interface Midway {
+  v: 1;
+  at: number; // Date.now()
+  snap: Snapshot;
+  fallen?: SavedFall;
+}
+
+const midKey = (terrain: string) => `happy.progress.${terrain}.midway`;
+
+export function saveMidway(terrain: string, snap: Snapshot, fallen: SavedFall | undefined): void {
+  try {
+    localStorage.setItem(midKey(terrain), JSON.stringify({ v: 1, at: Date.now(), snap, fallen }));
+  } catch {
+    /* sin almacenamiento: no se guarda */
+  }
+}
+
+/** La foto de en medio, si es más nueva que el rellano guardado (`after`, su `at`). */
+export function readMidway(terrain: string, after: number): Midway | null {
+  try {
+    const raw = localStorage.getItem(midKey(terrain));
+    if (!raw) return null;
+    const m = JSON.parse(raw) as Midway;
+    const t = m?.snap?.rock?.t;
+    if (m.v !== 1 || !t || ![t.x, t.y, t.z].every(Number.isFinite) || !(m.at > after)) return null;
+    return m;
+  } catch {
+    return null;
+  }
+}
+
+/** Para el título: «camino al rellano n» (el próximo, 0-based), o a la cima si ya pasó el último. */
+export function midwayLabel(next: number, landings: number): Text {
+  if (next >= landings) return L('camino a la cima', 'on the way to the summit');
+  return L(`camino al rellano ${next + 1}`, `on the way to landing ${next + 1}`);
 }
 
 // Los sectores de la montaña (mountain.ts ZONES), para nombrar el rellano.

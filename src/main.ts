@@ -38,7 +38,7 @@ import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
 import { ZoneMusic } from './zoneMusic.ts';
 import { TitleScene } from './titleScene.ts';
-import { clearCheckpoint, landingLabel, readCheckpoint, saveCheckpoint } from './progress.ts';
+import { type Midway, clearCheckpoint, landingLabel, midwayLabel, readCheckpoint, readMidway, saveCheckpoint, saveMidway } from './progress.ts';
 import { SHADOW_SIZES, onSettings, settings } from './settings.ts';
 import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, stepPhysics, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
@@ -618,14 +618,43 @@ async function main(): Promise<void> {
     rockfall.restore(checkpoint.fallen, ph);
     savedLanding = checkpoint.landing;
   };
+  // Y a mitad de tramo (progress.ts, Midway): si es más nueva que el rellano,
+  // se sigue de ahí, con la piedra quieta.
+  let midway: Midway | null = null;
+  const resumeMidway = () => {
+    if (!midway) return;
+    restore(midway.snap);
+    // Quieta: que no arranque rodando (en la foto podía venir moviéndose).
+    ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    settleWear(s);
+    rockfall.restore(midway.fallen, ph);
+    savedLanding = midway.snap.ascent.lastLanding;
+  };
+  if (saveProgress) {
+    const keep = () => {
+      if (!started || titleShown || arrival || tour.on || ascent.phase !== 'climb') return;
+      const snap = takeSnapshot(s, leash, ascent, ph);
+      if (snap) saveMidway(T.name, snap, rockfall.save());
+    };
+    setInterval(keep, 5000);
+    addEventListener('pagehide', keep);
+  }
   let framesDrawn = 0;
 
   /** El título: elegir, y al juego (de cero o desde el rellano guardado). */
   const runTitle = async () => {
     checkpoint = saveProgress ? readCheckpoint(T.name) : null;
+    midway = saveProgress ? readMidway(T.name, checkpoint?.at ?? 0) : null;
     titleShown = true;
     resize();
-    screens.setContinue(checkpoint && T.landings[checkpoint.landing] ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing) : null);
+    screens.setContinue(
+      midway
+        ? midwayLabel(midway.snap.ascent.lastLanding + 1, T.landings.length)
+        : checkpoint && T.landings[checkpoint.landing]
+          ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing)
+          : null,
+    );
     screens.ready();
     // "Empezar" es el clic que prende el audio y toma el puntero; después,
     // negro, y vuelve la imagen desde los ojos.
@@ -637,8 +666,11 @@ async function main(): Promise<void> {
     worldMuted = false;
     applyVolumes();
     // En el negro: al rellano guardado, o de cero.
-    if (choice === 'continue') resumeCheckpoint();
-    else if (checkpoint) clearCheckpoint();
+    if (choice === 'continue') {
+      if (midway) resumeMidway();
+      else resumeCheckpoint();
+    }
+    else if (checkpoint || midway) clearCheckpoint(T.name);
     titleShown = false;
     resize();
     if (choice === 'new') {
@@ -777,7 +809,7 @@ async function main(): Promise<void> {
     if (resetHold > 5) {
       resetHold = 0;
       placeAt(T.start.x, T.start.z, true);
-      if (saveProgress) clearCheckpoint();
+      if (saveProgress) clearCheckpoint(T.name);
       savedLanding = -1;
     }
 
@@ -914,7 +946,7 @@ async function main(): Promise<void> {
     }
     // Llegó arriba y la piedra cae hasta el comienzo: se vuelve a empezar.
     if (saveProgress && ascent.finale && savedLanding !== -2) {
-      clearCheckpoint();
+      clearCheckpoint(T.name);
       savedLanding = -2;
     }
     // El tema de los créditos se baja llegando arriba (no al arrancar).
