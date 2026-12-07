@@ -284,6 +284,13 @@ export class TerrainMesh {
         if (Math.abs(ya - yd) < Math.abs(yb - yc)) idx.push(a, cc, d, a, d, bb);
         else idx.push(a, cc, bb, bb, cc, d);
       }
+    // De cerca, lo que se dibuja (pulido) queda a mano para lo que se apoya (meshHeightAt).
+    const key = `${c.x0},${c.z0}`;
+    if (step === 1) {
+      const ys = new Float32Array(gridCount);
+      for (let i = 0; i < gridCount; i++) ys[i] = pos[i * 3 + 1];
+      DRAWN.set(key, { x0, z0, cols, rows, dx: (x1 - x0) / nx, dz: (z1 - z0) / nz, ys });
+    } else DRAWN.delete(key);
     // Faldón: copia del borde, más abajo.
     const border: number[] = [];
     for (let ix = 0; ix < cols; ix++) border.push(ix); // borde z0
@@ -376,7 +383,21 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
  * detalle que la malla y queda por encima: lo que se apoya en el suelo se
  * apoya acá, si no flota.
  */
+/** Las alturas de los bloques de cerca tal como se dibujan (con el pulido), por bloque. */
+const DRAWN = new Map<string, { x0: number; z0: number; cols: number; rows: number; dx: number; dz: number; ys: Float32Array }>();
+
 export function meshHeightAt(x: number, z: number): number {
+  const d = DRAWN.get(`${Math.floor(x / CHUNK) * CHUNK},${Math.floor(z / CHUNK) * CHUNK}`);
+  if (d) {
+    const u = (x - d.x0) / d.dx, v = (z - d.z0) / d.dz;
+    const ix = Math.min(d.cols - 2, Math.max(0, Math.floor(u))), iz = Math.min(d.rows - 2, Math.max(0, Math.floor(v)));
+    const fx = u - ix, fz = v - iz;
+    const a = iz * d.cols + ix;
+    const ya = d.ys[a], yb = d.ys[a + 1], yc = d.ys[a + d.cols], yd = d.ys[a + d.cols + 1];
+    // La misma diagonal que la malla.
+    if (Math.abs(ya - yd) < Math.abs(yb - yc)) return fx > fz ? ya + (yb - ya) * fx + (yd - yb) * fz : ya + (yc - ya) * fz + (yd - yc) * fx;
+    return fx + fz <= 1 ? ya + (yb - ya) * fx + (yc - ya) * fz : yd + (yc - yd) * (1 - fx) + (yb - yd) * (1 - fz);
+  }
   const T = terrain();
   // La que se dibuja (con las crestas redondeadas), no la que se pisa.
   const H = T.renderHeightAt ?? T.heightAt;

@@ -14,6 +14,7 @@
 
 import { P } from '../config.ts';
 import { groundSlope, heightAt } from '../world/terrain.ts';
+import { meshHeightAt } from '../world/terrainMesh.ts';
 import { weather } from '../world/weather.ts';
 import { advanceSteps } from './body.ts';
 import { type ClimbHand, type Intent, type PlayerState, type SimEvent, clamp, smoothstep } from './state.ts';
@@ -264,7 +265,7 @@ export function updateClimb(
           const ex = climbEye(s, { x: 0, y: 0, z: 0 });
           return { x: ex.x - f.n.x * 0.15 + f.r.x * side * 0.2 - f.t.x * 0.3, y: ex.y - f.n.y * 0.15 - 0.3, z: ex.z - f.n.z * 0.15 + f.r.z * side * 0.2 - f.t.z * 0.3 };
         })();
-    h.at = { x: tx, y: heightAt(tx, tz), z: tz };
+    h.at = { x: tx, y: meshHeightAt(tx, tz), z: tz };
     const dist = Math.hypot(h.at.x - h.from.x, h.at.y - h.from.y, h.at.z - h.from.z);
     // Cansado, la mano va más lenta.
     h.dur = clamp(dist / P.climbHandSpeed, 0.22, 0.7) * (1 + 0.6 * s.fatigue + 0.5 * s.weak);

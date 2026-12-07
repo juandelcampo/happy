@@ -63,9 +63,9 @@ interface Hand {
   offY: number;
 }
 
-/** El suelo como se dibuja (el más alto entre la malla y el terreno): lo que se apoya, se apoya acá. */
+/** El suelo como se dibuja (con los cantos pulidos): lo que se apoya, se apoya acá. */
 function drawnGround(x: number, z: number): number {
-  return Math.max(heightAt(x, z), meshHeightAt(x, z));
+  return meshHeightAt(x, z);
 }
 
 export class Hands {
