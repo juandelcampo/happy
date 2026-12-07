@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
@@ -302,10 +303,6 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
       }
     }
   }
-  // Pelo desprolijo: mechones de tamaños distintos sobre el cráneo (arriba,
-  // costados, nuca; la cara libre), algunos parados o caídos hacia afuera,
-  // más largos atrás y sobre las orejas. Repartidos en espiral, con un
-  // desorden fijo (no cambia de una partida a otra).
   const rnd = (i: number) => {
     const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
     return x - Math.floor(x);
@@ -322,31 +319,73 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
     m.layers.set(BODY_LAYER);
     bones[bone].add(m);
   };
-  const skull = new THREE.Vector3(0, 0.15, -0.012);
-  const n = 52;
-  for (let i = 0; i < n; i++) {
-    const y = 1 - ((i + 0.5) / n) * 1.6; // de la coronilla a la nuca
-    const rr = Math.sqrt(Math.max(0, 1 - y * y));
-    const a = i * 2.39996;
-    const d = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
-    if (d.z > 0.35 && d.y < 0.55) continue; // frente y cara
-    const k = 0.022 + 0.018 * rnd(i);
-    const out = 0.002 + 0.016 * rnd(i + 99) + (d.z < 0 ? 0.008 : 0); // atrás, más largo
-    const p = d.clone().multiply(new THREE.Vector3(0.088, 0.1, 0.1)).add(skull).addScaledVector(d, out);
-    // Hacia afuera y un poco hacia abajo (el peso), cada uno torcido distinto.
-    const dir = d.clone().add(new THREE.Vector3(rnd(i + 7) - 0.5, -0.35, rnd(i + 13) - 0.5)).normalize();
-    tuft('Head', p, dir, k, 1.2 + 0.9 * rnd(i + 31));
+  // Pelo y barba: no bolas (el contorno quedaba redondo, de peluca) sino
+  // mechones de hebras largas y finas que caen con su peso, se abren un poco
+  // en la punta y rompen el borde; abajo, una capa pegada al cráneo para que
+  // entre mechones no se vea la cabeza pelada. Todo en una sola malla pegada
+  // a la cabeza (barata para la sombra). Desorden fijo (igual cada partida).
+  {
+    const strand = new THREE.SphereGeometry(1, 6, 5);
+    const parts: THREE.BufferGeometry[] = [];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    const put = (center: THREE.Vector3, dir: THREE.Vector3, r: number, half: number, geo = strand) => {
+      q.setFromUnitVectors(up, dir);
+      m4.compose(center, q, sc.set(r, half, r));
+      parts.push(geo.clone().applyMatrix4(m4));
+    };
+    const skull = new THREE.Vector3(0, 0.15, -0.012);
+    const R = new THREE.Vector3(0.088, 0.1, 0.1);
+    // La capa pegada al cráneo (arriba, costados y nuca; la cara libre).
+    put(skull.clone().add(new THREE.Vector3(0, 0.012, -0.012)), up, 0.094, 0.1, new THREE.SphereGeometry(1, 16, 12));
+    const down = new THREE.Vector3(0, -1, 0);
+    const locks = 78;
+    let seed = 0;
+    for (let i = 0; i < locks; i++) {
+      const y = 1 - ((i + 0.5) / locks) * 1.65;
+      const rr = Math.sqrt(Math.max(0, 1 - y * y));
+      const a = i * 2.39996;
+      const n = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
+      if (n.z > 0.3 && n.y < 0.6) continue; // frente y cara
+      const root = n.clone().multiply(R).add(skull);
+      // Cae: hacia abajo a lo largo del cráneo, apenas despegado; atrás y a
+      // los costados, más largo.
+      const gt = down.clone().addScaledVector(n, -down.dot(n));
+      const back = n.z < 0 ? 1 : 0;
+      const len = 0.05 + 0.06 * rnd(i + 3) + 0.04 * back + 0.03 * Math.max(0, -n.y);
+      const base = n.clone().multiplyScalar(0.55).addScaledVector(gt, 1).add(new THREE.Vector3(rnd(i + 7) - 0.5, rnd(i + 11) * 0.2, rnd(i + 13) - 0.5).multiplyScalar(0.7)).normalize();
+      // Cada mechón, 2 a 4 hebras desde la misma raíz, abriéndose.
+      const k = 2 + Math.floor(rnd(i + 17) * 3);
+      for (let j = 0; j < k; j++) {
+        seed++;
+        const d = base.clone().add(new THREE.Vector3(rnd(seed + 101) - 0.5, rnd(seed + 103) - 0.5, rnd(seed + 107) - 0.5).multiplyScalar(0.45)).normalize();
+        const l = len * (0.6 + 0.6 * rnd(seed + 109));
+        const r = 0.006 + 0.007 * rnd(seed + 113);
+        put(root.clone().addScaledVector(d, l * 0.5), d, r, l * 0.5);
+      }
+    }
+    // Barba: mechones por la mandíbula y el mentón, colgando, desparejos.
+    const beard: [number, number, number][] = [
+      [0, 0.0, 0.08], [0, -0.02, 0.072], [0.03, 0.005, 0.075], [-0.03, 0.005, 0.075],
+      [0.055, 0.03, 0.055], [-0.055, 0.03, 0.055], [0.075, 0.065, 0.03], [-0.075, 0.065, 0.03],
+      [0.015, -0.035, 0.062], [-0.02, -0.03, 0.064], [0.045, 0.0, 0.065], [-0.045, 0.0, 0.065],
+    ];
+    put(new THREE.Vector3(0, 0.015, 0.06), new THREE.Vector3(0, 1, 0.2).normalize(), 0.06, 0.045, new THREE.SphereGeometry(1, 12, 8));
+    beard.forEach(([x, y, z], i) => {
+      const root = new THREE.Vector3(x, y, z);
+      for (let j = 0; j < 3; j++) {
+        seed++;
+        const d = new THREE.Vector3(x * 1.5 + (rnd(seed + 201) - 0.5) * 0.5, -1, 0.35 + rnd(i + 50) * 0.4 + (rnd(seed + 203) - 0.5) * 0.3).normalize();
+        const l = 0.04 + 0.05 * rnd(seed + 207);
+        put(root.clone().addScaledVector(d, l * 0.5), d, 0.007 + 0.006 * rnd(seed + 211), l * 0.5);
+      }
+    });
+    const hair = new THREE.Mesh(mergeGeometries(parts), ghost);
+    hair.castShadow = true;
+    hair.receiveShadow = false;
+    hair.frustumCulled = false;
+    hair.layers.set(BODY_LAYER);
+    bones.Head.add(hair);
   }
-  // Barba desprolija: mechones por la mandíbula y el mentón, algunos colgando.
-  const beard: [number, number, number][] = [
-    [0, 0.0, 0.08], [0, -0.025, 0.07], [0.03, 0.005, 0.075], [-0.03, 0.005, 0.075],
-    [0.055, 0.03, 0.055], [-0.055, 0.03, 0.055], [0.075, 0.065, 0.03], [-0.075, 0.065, 0.03],
-    [0.015, -0.04, 0.06], [-0.02, -0.035, 0.062],
-  ];
-  beard.forEach(([x, y, z], i) => {
-    const dir = new THREE.Vector3(x * 2, -1, 0.6 + rnd(i + 50) * 0.4).normalize();
-    tuft('Head', new THREE.Vector3(x, y, z), dir, 0.026 + 0.012 * rnd(i + 60), 1.3 + 0.6 * rnd(i + 70));
-  });
   // Desnudo, como en el cuadro: el sexo, que se lee de perfil. Ubicado en
   // coordenadas del modelo en reposo (pies en 0, mira a +Z) y pasado a la
   // pelvis.
