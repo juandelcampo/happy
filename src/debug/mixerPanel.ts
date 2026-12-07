@@ -3,7 +3,7 @@
 // está (o todos). Doble clic en un fader lo vuelve a 0 dB. Los niveles
 // cambiados se ven abajo, como texto, y se copian con un botón.
 
-import { type ChannelId, currentSector, report, setLevel, view } from '../audio/mixer.ts';
+import { type ChannelId, currentSector, report, setLevel, setMetering, view } from '../audio/mixer.ts';
 
 const MIN_DB = -30;
 const MAX_DB = 12;
@@ -102,6 +102,7 @@ export class MixerPanel {
   setVisible(v: boolean): void {
     this.root.style.display = v ? '' : 'none';
     if (v) this.shown = '';
+    setMetering(v);
   }
 
   private strip(id: ChannelId, label: string): Strip {

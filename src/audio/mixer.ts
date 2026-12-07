@@ -81,13 +81,28 @@ export function bus(ctx: BaseAudioContext, id: ChannelId, dest: AudioNode): Gain
   g.connect(dest);
   const tap = ctx.createAnalyser();
   tap.fftSize = 512;
-  g.connect(tap);
+  // Los medidores, solo con el panel del mezclador abierto: cada uno procesa
+  // todo lo que pasa por su canal, y son una veintena (pesaban en el hilo
+  // de audio).
+  if (metering) g.connect(tap);
   c.gains.push(g);
   c.taps.push(tap);
   return g;
 }
 
 /** Cuánto multiplica el canal (para los <audio>, que no pasan por Web Audio). */
+let metering = false;
+/** Prende o apaga los medidores (el panel del mezclador). */
+export function setMetering(on: boolean): void {
+  if (on === metering) return;
+  metering = on;
+  for (const c of channels.values())
+    c.gains.forEach((g, i) => {
+      if (on) g.connect(c.taps[i]);
+      else g.disconnect(c.taps[i]);
+    });
+}
+
 export function trim(id: ChannelId): number {
   return toGain(channels.get(id)!.db);
 }

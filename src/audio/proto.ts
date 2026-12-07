@@ -146,6 +146,10 @@ export class ProtoAudio {
   private nextWolf = 0;
   /** Eco de montaña para lo que suena lejos (los lobos). */
   private farEcho: ConvolverNode;
+  /** El eco de la piedra y si le está llegando sonido (ver setSpace). */
+  private rockEcho!: ConvolverNode;
+  private rockEchoOn = true;
+  private rockEchoOffAt = 0;
   // Canales de la mezcla (mixer.ts): el ripio y los golpes van al canal de
   // la piedra; lo demás, directo a la salida o al filtro del ambiente.
   private rockGrit: GainNode;
@@ -221,6 +225,7 @@ export class ProtoAudio {
     const echo = this.ctx.createConvolver();
     echo.buffer = this.makeMountainEcho();
     this.rockAir.connect(this.rockWet).connect(echo).connect(this.master);
+    this.rockEcho = echo;
     this.gritLp = this.ctx.createBiquadFilter();
     this.gritLp.type = 'lowpass';
     this.gritLp.frequency.value = 16000;
@@ -1077,7 +1082,23 @@ export class ProtoAudio {
     const d = Math.hypot(rock.x - ear.x, rock.y - ear.y, rock.z - ear.z);
     this.rockAir.frequency.setTargetAtTime(clamp(20000 / (1 + d / 7), 700, 20000), t, 0.1);
     // De cerca, nada de eco: con los golpes graves sonaba a trueno.
-    this.rockWet.gain.setTargetAtTime(clamp((d - 12) / 80, 0, 0.4), t, 0.1);
+    const wet = clamp((d - 12) / 80, 0, 0.4);
+    this.rockWet.gain.setTargetAtTime(wet, t, 0.1);
+    // Una reverb es lo que más pesa en el hilo de audio, y procesa mientras
+    // le llegue sonido aunque sea con volumen 0: empujando (de cerca, sin
+    // eco) era la mayor parte de la carga y el sonido se cortaba. Se
+    // desconecta cuando no se oye (después de que se apague la cola) y se
+    // vuelve a conectar al hacer falta.
+    if (wet > 0) {
+      this.rockEchoOffAt = t + 2;
+      if (!this.rockEchoOn) {
+        this.rockWet.connect(this.rockEcho);
+        this.rockEchoOn = true;
+      }
+    } else if (this.rockEchoOn && t > this.rockEchoOffAt) {
+      this.rockWet.disconnect(this.rockEcho);
+      this.rockEchoOn = false;
+    }
   }
 
   private placed = new Map<HTMLAudioElement, PannerNode>();
@@ -1162,7 +1183,7 @@ export class ProtoAudio {
   /** Eco de montaña: algunos rebotes sueltos y una cola difusa y oscura. */
   private makeMountainEcho(): AudioBuffer {
     const sr = this.ctx.sampleRate;
-    const len = Math.floor(sr * 1.6);
+    const len = Math.floor(sr * 1.25); // el último rebote, a ~1,1 s; la cola ya se apagó
     const b = this.ctx.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
       const d = b.getChannelData(ch);
