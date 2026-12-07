@@ -532,7 +532,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 }, uWristBend: { value: new THREE.Vector2() } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -569,6 +569,8 @@ export class ArmRig {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform vec3 uBoneRegion[${region.length}];
+uniform vec2 uWristBend;
+uniform float uPerMm;
 attribute float aPalm;
 attribute vec2 aNail;
 varying vec3 vRegion;
@@ -580,7 +582,15 @@ vRest = position;
 vPalm = aPalm;
 vNail = aNail;
 vRegion = uBoneRegion[int(skinIndex.x)] * skinWeight.x + uBoneRegion[int(skinIndex.y)] * skinWeight.y
-        + uBoneRegion[int(skinIndex.z)] * skinWeight.z + uBoneRegion[int(skinIndex.w)] * skinWeight.w;`);
+        + uBoneRegion[int(skinIndex.z)] * skinWeight.z + uBoneRegion[int(skinIndex.w)] * skinWeight.w;
+// La muñeca doblada no se afina: los vértices que reparten peso entre el
+// antebrazo y la mano (el pliegue) se hinchan hacia afuera, hasta ~5 mm.
+{
+  float wz = clamp(vRegion.x, 0.0, 1.0);
+  float zone = 4.0 * wz * (1.0 - wz) * (1.0 - clamp(vRegion.y, 0.0, 1.0));
+  float bendW = mix(uWristBend.x, uWristBend.y, clamp(vRegion.z, 0.0, 1.0));
+  transformed += objectNormal * (5.0 / max(uPerMm, 1e-6)) * zone * bendW;
+}`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
 uniform vec2 uDirt;
@@ -782,6 +792,11 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
       pos(a.lower, out[i * 3 + 1]);
       pos(a.hand, out[i * 3 + 2]);
     });
+  }
+
+  /** Cuánto se dobla cada muñeca hacia atrás (0..1): se rellena el pliegue. */
+  setWristBend(l: number, r: number): void {
+    this.wear.uWristBend.value.set(l, r);
   }
 
   /** Cuánto vello se ve en los brazos (0..1). */

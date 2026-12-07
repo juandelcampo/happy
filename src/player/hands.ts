@@ -25,6 +25,12 @@ function groundNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
  * la palma no se acuesta y apoya de canto.
  */
 const WRIST_MAX = (65 * Math.PI) / 180;
+/**
+ * Hacia atrás, la muñeca se dobla como mucho ~65° (90° − esto): la palma no
+ * queda del todo pegada si la piedra pide más; se levanta apenas el talón de
+ * la mano y apoyan los dedos y la parte alta de la palma.
+ */
+const WRIST_MIN = (25 * Math.PI) / 180;
 
 /** Del centro de la palma a la punta de los dedos (m). */
 const FINGER_REACH = 0.09;
@@ -139,6 +145,9 @@ export class Hands {
   elbows = [180, 180];
   /** Para depurar: cuánto se corrigió la muñeca (°) de cada mano. */
   wristClamp = [0, 0];
+  /** 0..1: cuánto se dobla cada muñeca hacia atrás (apoyada). */
+  private wristBend = [0, 0];
+  private wristPuff = [0, 0];
   private tmpP = new THREE.Vector3();
   private tmpD = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
@@ -642,7 +651,15 @@ export class Hands {
         if (tilt > WRIST_MAX && !(climbing && s.climb[i].shown)) {
           this.tmpQ.setFromUnitVectors(this.tmpD, this.tmpN);
           this.tmpN.copy(this.tmpD).applyQuaternion(this.qId.identity().slerp(this.tmpQ, WRIST_MAX / tilt));
+        } else if (tilt < WRIST_MIN && !(climbing && s.climb[i].shown)) {
+          // Del lado hacia donde ya se apartaba; si apunta justo al hombro, hacia abajo (sube el talón).
+          this.tmpF.copy(this.tmpN).addScaledVector(this.tmpD, -this.tmpN.dot(this.tmpD));
+          if (this.tmpF.lengthSq() < 1e-6) this.tmpF.set(0, -1, 0).addScaledVector(this.tmpD, this.tmpD.y);
+          this.tmpF.normalize();
+          this.tmpN.copy(this.tmpD).multiplyScalar(Math.cos(WRIST_MIN)).addScaledVector(this.tmpF, Math.sin(WRIST_MIN));
         }
+        // Cuánto se dobla hacia atrás (para rellenar el pliegue: armRig).
+        this.wristBend[i] = smoothstep(25, 65, 90 - Math.max(WRIST_MIN, Math.min(tilt, WRIST_MAX)) * THREE.MathUtils.RAD2DEG);
         h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
         const gp = this.gesture(h);
         if (gp.out || gp.down || gp.dy) {
@@ -684,6 +701,12 @@ export class Hands {
     // Empujando al límite, las yemas se ponen blancas (la sangre se va de la punta).
     this.rig?.setPress(this.hands[0].press, this.hands[1].press);
     this.rig?.setHair(P.armHair);
+    // El pliegue de la muñeca, relleno según cuánto se dobla (apoyada); suave.
+    for (let i = 0; i < 2; i++) {
+      const want = this.hands[i].touching ? this.wristBend[i] : 0;
+      this.wristPuff[i] += (want - this.wristPuff[i]) * (1 - Math.exp(-dt * 8));
+    }
+    this.rig?.setWristBend(this.wristPuff[0], this.wristPuff[1]);
 
     if (this.rig) {
       this.group.updateMatrixWorld(true);
