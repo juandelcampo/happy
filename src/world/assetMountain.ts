@@ -174,6 +174,8 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const COLS = [
     { x: -447.3 * BIG, z: -72.2 * BIG },
     { x: -403.7 * BIG, z: 108.7 * BIG },
+    { x: -271.6 * BIG, z: 112.8 * BIG },
+    { x: -241.3 * BIG, z: -149.5 * BIG },
   ];
   const auto = STOPS.slice(COLS.length).map((l, j) => {
     const i = j + COLS.length;
@@ -237,7 +239,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     aerobicScale: 0.5,
     // Acá no se escala.
     noClimb: true,
-    // Con la lluvia, el naranja se apaga hacia el gris.
+    // Con la lluvia, el naranja del cielo se apaga hacia el gris.
     rainGrey: 0.8,
     // La tormenta de nieve: casi solo blanco.
     whiteout: 1,

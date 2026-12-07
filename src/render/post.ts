@@ -52,7 +52,7 @@ uniform vec3 cHaze;
 uniform float pixAng; // radianes por píxel (para elegir el nivel de la textura)
 // Grabado (como las láminas de Doré): tinta en líneas sobre papel.
 uniform float engrave; // 0..1
-uniform float gradeSat; // 0..1: cuánto color tiene el tono general (0: gris)
+uniform float gradeSat; // 0..1: cuánto color tiene el tono general en el cielo (0: gris)
 uniform float ePitch;  // px entre líneas
 uniform float eDark;   // curva de tono: más alto, más oscuro y dramático
 uniform float eLines;  // 0..1: cuánto se ven las líneas sobre la imagen
@@ -381,8 +381,17 @@ void main() {
   // color de enfrente, para que no quede plano.
   if (grade.y > 0.001) {
     vec3 hue = clamp(abs(fract(grade.x + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-    vec3 tint = mix(vec3(1.0), hue, 0.8 * gradeSat);
-    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * gradeSat);
+    // El gris (gradeSat < 1) solo en el cielo y en lo lejano que ya es niebla:
+    // en todo, la imagen quedaba en blanco y negro.
+    float sat = 1.0;
+    if (gradeSat < 0.999) {
+      float dz = texture2D(tSceneDepth, uv).x;
+      float zn = dz * 2.0 - 1.0;
+      float m = 2.0 * nearFar.x * nearFar.y / (nearFar.y + nearFar.x - zn * (nearFar.y - nearFar.x));
+      sat = mix(1.0, gradeSat, max(step(0.99999, dz), smoothstep(120.0, 400.0, m)));
+    }
+    vec3 tint = mix(vec3(1.0), hue, 0.8 * sat);
+    vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * sat);
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     float gl = dot(gl_FragColor.rgb, lw);
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
