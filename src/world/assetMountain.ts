@@ -85,14 +85,12 @@ export async function assetTerrain(): Promise<TerrainDef> {
     }
   });
   // Afuera de la malla, el llano con dunas bajas; la malla se funde en él.
-  let top = 0, topX = 0, topZ = 0;
   for (let iz = 0; iz < N; iz++)
     for (let ix = 0; ix < N; ix++) {
       const i = iz * N + ix;
       const x = ix * CELL - EXT, z = iz * CELL - EXT;
       const plain = (fbm(x / 90, z / 90, 3) - 0.5) * 3;
       H[i] = H[i] === -Infinity ? plain : Math.max(H[i], plain);
-      if (H[i] > top) { top = H[i]; topX = x; topZ = z; }
     }
 
   const heightAt = (x: number, z: number): number => {
@@ -105,15 +103,36 @@ export async function assetTerrain(): Promise<TerrainDef> {
     return (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
   };
 
-  // Para ir rápido (panel F2): el pie, la ladera y la cima.
-  // Donde arranca la piedra (Juan, 2026-12-07), mirando a la montaña.
-  const foot = { x: -424.5, z: -28.7 };
-  const footYaw = Math.atan2(foot.x, foot.z);
-  const landings: Landing[] = [
-    { name: 'El pie', x: foot.x, z: foot.z, yaw: footYaw },
-    { name: 'La ladera', x: topX * 0.5, z: (topZ + foot.z) * 0.5, yaw: Math.atan2(-(topX - foot.x), -(topZ - foot.z)) },
-    { name: 'La cima', x: topX, z: topZ, yaw: 0 },
+  // El recorrido (Juan, 2026-12-07): donde cae la piedra, los rellanos y la cima.
+  const START = { x: -423.2, z: -201.8 };
+  const STOPS = [
+    { name: 'Rellano 1', x: -422.4, z: -58.6 },
+    { name: 'Rellano 2', x: -339.7, z: 219.4 },
+    { name: 'Rellano 3', x: -221.7, z: 36.3 },
+    { name: 'Rellano 4', x: -157.1, z: -203.7 },
+    { name: 'Rellano 5', x: 11.4, z: 163.1 },
   ];
+  const SUMMIT = { x: 63.9, z: -122.2 };
+  // Donde se deja la piedra, un piso apenas aplanado (r: plano; más allá, se funde).
+  const pad = (px: number, pz: number, r: number, blend: number) => {
+    const y = heightAt(px, pz);
+    const c = Math.ceil((r + blend) / CELL);
+    const cx = Math.round((px + EXT) / CELL), cz = Math.round((pz + EXT) / CELL);
+    for (let iz = cz - c; iz <= cz + c; iz++)
+      for (let ix = cx - c; ix <= cx + c; ix++) {
+        if (ix < 0 || iz < 0 || ix >= N || iz >= N) continue;
+        const d = Math.hypot(ix * CELL - EXT - px, iz * CELL - EXT - pz);
+        const k = 1 - smoothstep(r, r + blend, d);
+        if (k > 0) H[iz * N + ix] += (y - H[iz * N + ix]) * k;
+      }
+  };
+  pad(START.x, START.z, 5, 6);
+  for (const l of STOPS) pad(l.x, l.z, 5, 6);
+  pad(SUMMIT.x, SUMMIT.z, 9, 8);
+  const towards = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
+  const path = [START, ...STOPS, SUMMIT];
+  const landings: Landing[] = STOPS.map((l, i) => ({ name: l.name, x: l.x, z: l.z, yaw: towards(l, path[i + 2]) }));
+  const summitY = heightAt(SUMMIT.x, SUMMIT.z);
 
   return {
     name: 'prueba',
@@ -129,16 +148,18 @@ export async function assetTerrain(): Promise<TerrainDef> {
       }
     },
     // Arriba, la nieve gris (la cima), donde no es a pique.
-    snowAt: (x, z, slopeDeg) => smoothstep(HEIGHT * 0.78, HEIGHT * 0.9, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
+    snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
     obstacles: [],
     pebblesIn: () => [],
-    start: { x: foot.x, z: foot.z, yaw: footYaw },
+    start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
     landings,
-    progressAt: (h) => Math.min(1, Math.max(0, h / HEIGHT)),
+    route: path.map((p) => ({ x: p.x, z: p.z })),
+    progressAt: (h) => Math.min(1, Math.max(0, h / summitY)),
     // El sol ya alto al pie (media mañana): de abajo las sombras eran largas y negras.
     timeKeys: [[0, 0.3], [0.5, 0.45], [1, 0.65]],
     fixedTime: null,
-    summit: null,
+    // La cima: llegar con la piedra dispara el final.
+    summit: { x: SUMMIT.x, z: SUMMIT.z, y: summitY, r: 10, entry: STOPS[STOPS.length - 1] },
     reachable: () => true,
   };
 }
