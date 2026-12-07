@@ -70,6 +70,11 @@ export class Options {
       { v: 'en', label: 'English' },
     ]);
     this.fullscreen(panel);
+    this.choice(panel, L('dificultad', 'difficulty'), 'difficulty', [
+      { v: 'facil', label: L('fácil', 'easy') },
+      { v: 'normal', label: L('normal', 'normal') },
+      { v: 'dificil', label: L('difícil', 'hard') },
+    ]);
 
     section(L('sonido', 'sound'));
     this.slider(panel, L('general', 'master'), 'volume', 0, 1, 0.05, pct);

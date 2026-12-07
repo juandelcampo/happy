@@ -10,6 +10,7 @@
 // acompaña, y algo mayor que la máxima si la piedra viene hacia el jugador
 // (aguantar cuesta menos que empujar).
 
+import { difficulty } from '../settings.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from '../config.ts';
 import { PHYSICS_DT, type Physics } from '../physics.ts';
@@ -81,7 +82,8 @@ export function handForceMax(s: PlayerState): number {
   const footing = SURFACE_FOOTING[s.surface as keyof typeof SURFACE_FOOTING] ?? 1;
   // Mojado o sobre nieve, los pies resbalan: se empuja con menos fuerza.
   const wet = (1 - P.wetFooting * weather().wet) * (1 - P.snowFooting * snowUnder(s.pos.x, s.pos.z));
-  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak) * (1 - P.footSlipLoss * s.footSlip);
+  const d = difficulty();
+  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak) * (1 - Math.min(1, P.footSlipLoss * d.slip) * s.footSlip);
 }
 
 /**
@@ -90,7 +92,11 @@ export function handForceMax(s: PlayerState): number {
  */
 export function hill(v: number): number {
   const vmax = P.handMaxSpeed;
-  if (v >= 0) return Math.max(0, (1 - v / vmax) / (1 + v / (0.25 * vmax)));
+  // La dificultad da más fuerza solo con la piedra casi quieta (sostenerla,
+  // arrancarla, lo empinado): andando, la velocidad es la misma (si no, se
+  // aceleraba de más y al soltarla se escapaba).
+  const boost = 1 + (difficulty().force - 1) * (1 - smoothstep(0.1, 0.45, v));
+  if (v >= 0) return boost * Math.max(0, (1 - v / vmax) / (1 + v / (0.25 * vmax)));
   return Math.min(P.handEccentric, 1 + (P.handEccentric - 1) * (-v / 0.2));
 }
 
@@ -619,7 +625,7 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
   // Arriba, las ráfagas empujan la piedra de costado: hay que corregir.
   const gust = weather().gust;
   if (holding && gust > 0.01) {
-    const F = P.windRock * gust * dt;
+    const F = P.windRock * difficulty().wind * gust * dt;
     const wd = weather();
     rock.applyImpulse({ x: wd.windX * F, y: 0, z: wd.windZ * F }, true);
   }

@@ -1,5 +1,6 @@
 // El cuerpo: cansancio y cómo se traduce en la cámara. Nunca en números.
 
+import { difficulty } from '../settings.ts';
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import { heightAt, terrainOrNull } from '../world/terrain.ts';
@@ -15,7 +16,7 @@ import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from '.
  */
 /** Lo que se aguanta sin cansarse ahora (× la fuerza máxima): menos al sol y donde el terreno lo pide. */
 export function aerobicNow(heat = weather().heat): number {
-  return P.aerobic * (terrainOrNull()?.aerobicScale ?? 1) * (1 - P.heatAerobic * heat);
+  return P.aerobic * difficulty().aerobic * (terrainOrNull()?.aerobicScale ?? 1) * (1 - P.heatAerobic * heat);
 }
 
 export function updateFatigue(s: PlayerState, dt: number): void {

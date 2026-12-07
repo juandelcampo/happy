@@ -23,6 +23,25 @@ export interface Settings {
   /** Multiplica la sensibilidad del mouse. */
   sensitivity: number;
   invertY: boolean;
+  /** Cuánto cuesta subir. */
+  difficulty: 'facil' | 'normal' | 'dificil';
+}
+
+/**
+ * Lo que cambia cada dificultad (× los valores de diseño): la fuerza de las
+ * manos, cuánto aguanta el cuerpo antes de cansarse, cuánto empuja el viento
+ * a la piedra y cuánta fuerza se pierde cuando resbala un pie. Difícil es
+ * como lo dejó Juan el 2026-12-07.
+ */
+export const DIFFICULTY: Record<Settings['difficulty'], { force: number; aerobic: number; wind: number; slip: number }> = {
+  facil: { force: 1.25, aerobic: 1.6, wind: 0.4, slip: 0.3 },
+  normal: { force: 1.15, aerobic: 1.25, wind: 0.7, slip: 0.6 },
+  dificil: { force: 1, aerobic: 1, wind: 1, slip: 1 },
+};
+
+/** Los multiplicadores de la dificultad elegida. */
+export function difficulty(): (typeof DIFFICULTY)['normal'] {
+  return DIFFICULTY[settings.difficulty] ?? DIFFICULTY.normal;
 }
 
 /** El del navegador: español si lo pide, si no inglés. */
@@ -48,6 +67,7 @@ export const DEFAULTS: Settings = {
   visionFx: true,
   sensitivity: 1,
   invertY: false,
+  difficulty: 'normal',
 };
 
 export const SHADOW_SIZES: Record<Settings['shadows'], number> = { low: 1024, medium: 2048, high: 4096 };
@@ -65,6 +85,7 @@ function load(): Settings {
       if (k in saved && typeof saved[k] === typeof DEFAULTS[k]) (s as Record<string, unknown>)[k] = saved[k];
     }
     if (s.lang !== 'es' && s.lang !== 'en') s.lang = DEFAULTS.lang;
+    if (!(s.difficulty in DIFFICULTY)) s.difficulty = DEFAULTS.difficulty;
   } catch {
     /* sin almacenamiento: los de fábrica */
   }
