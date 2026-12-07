@@ -641,7 +641,9 @@ export class ShadowBody {
       const parent = e.bone.parent!;
       parent.getWorldQuaternion(_q4);
       e.bone.quaternion.copy(_q4.invert().multiply(want));
-      e.bone.updateMatrixWorld(true);
+      // Solo este hueso (los padres ya están): recalcular todo el subárbol
+      // por cada hueso eran miles de matrices por cuadro.
+      e.bone.updateWorldMatrix(false, false);
     }
     // La cadera: se mueve como la del maniquí (agacharse, el vaivén del paso).
     const p = b.pelvis;
