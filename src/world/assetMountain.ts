@@ -101,6 +101,21 @@ export async function assetTerrain(): Promise<TerrainDef> {
       const plain = (fbm(x / 90, z / 90, 3) - 0.5) * 3;
       H[i] = H[i] === -Infinity ? plain : Math.max(H[i], plain);
     }
+  // Lo que no es la montaña (el piso del asset, a 1-3 m): dunas redondeadas.
+  // Se apagan al subir por el pie (de 3 a 14 m), así la montaña queda igual.
+  for (let iz = 0; iz < N; iz++)
+    for (let ix = 0; ix < N; ix++) {
+      const i = iz * N + ix;
+      const x = ix * CELL - EXT, z = iz * CELL - EXT;
+      const w = 1 - smoothstep(3, 14, H[i]);
+      if (w <= 0) continue;
+      // Lomos largos, de través al viento (alargados en x), con el borde torcido.
+      const wx = x + 40 * (fbm(x / 260 + 3.1, z / 260 - 1.7, 2) - 0.5);
+      const wz = z + 40 * (fbm(x / 260 - 4.3, z / 260 + 2.2, 2) - 0.5);
+      const big = smoothstep(0.32, 0.78, fbm(wx / 150, wz / 95, 3));
+      const small = smoothstep(0.3, 0.8, fbm(wx / 55 + 7, wz / 40 - 3, 2));
+      H[i] += w * (7 * big + 2 * small);
+    }
 
   const heightAt = (x: number, z: number): number => {
     const fx = Math.min(N - 1.001, Math.max(0, (x + EXT) / CELL)), fz = Math.min(N - 1.001, Math.max(0, (z + EXT) / CELL));
@@ -229,6 +244,8 @@ export async function assetTerrain(): Promise<TerrainDef> {
     obstacles: [],
     pebblesIn: () => [],
     start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
+    // El personaje arranca lejos, en el llano (Juan, 2026-12-07).
+    arrivalSpawn: { x: -481.9 * BIG, z: -336.1 * BIG },
     landings,
     route: path.map((p) => ({ x: p.x, z: p.z })),
     progressAt: (h) => Math.min(1, Math.max(0, h / summitY)),

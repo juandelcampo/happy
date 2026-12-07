@@ -269,7 +269,9 @@ async function main(): Promise<void> {
     const th = Math.atan2(u.z, u.x) - (75 * Math.PI) / 180;
     // En la montaña, un lugar elegido: en la arena, sin piedras abajo (en el
     // de antes podía quedar parado sobre un bloque y arrancar rodando).
-    const spawn = T.name === 'montaña'
+    const spawn = T.arrivalSpawn
+      ? new THREE.Vector3(T.arrivalSpawn.x, 0, T.arrivalSpawn.z)
+      : T.name === 'montaña'
       ? new THREE.Vector3(22.2, 0, 524.7)
       : rest.clone().add(new THREE.Vector3(Math.cos(th), 0, Math.sin(th)).multiplyScalar(T.name === 'prueba' ? 12 : 34));
     s.phase = 'walking';
