@@ -1019,6 +1019,8 @@ async function main(): Promise<void> {
         rockHeight: rh,
         rockRise: rockLift.rise,
         rockSurface: surfaceAt(t.x, t.z),
+        rockWet: weather().wet,
+        rockSnow: terrain().snowAt?.(t.x, t.z, 0) ?? 0,
         rockGrounded: fin ? finGround > 0 : rockFeel.contact > 0,
         rockDistance: fin ? fin.pos.distanceTo(camera.position) : Math.hypot(t.x - s.pos.x, t.z - s.pos.z),
         // Escalando, tirar es hacer fuerza como empujando.
@@ -1047,7 +1049,7 @@ async function main(): Promise<void> {
     const earY = fin ? fin.pos.y - 0.8 : heightAt(s.pos.x, s.pos.z);
     audio?.setWorld(ascent.timeOfDay(), terrain().progressAt(earY - heightAt(T.start.x, T.start.z)), weather().rain);
     audio?.setCloud(world.inCloud);
-    audio?.setListener(s.pos.x, s.pos.z, s.lookYaw);
+    audio?.setListener(s.pos.x, s.pos.z, s.lookYaw, weather().windX, weather().windZ, weather().wind);
     audio?.setHum(world.sign?.hum ?? 0);
     screens.updateHint(s.pushedDistance);
   };
@@ -1177,7 +1179,7 @@ async function main(): Promise<void> {
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
-    weatherAudio?.update(weather());
+    weatherAudio?.update(weather(), s.lookYaw, audio?.quiet ?? 0);
     // El sol a la vista encandila: el resplandor (post.ts) y el ojo que se
     // cierra (baja la exposición: lo que está a contraluz queda en silueta).
     {

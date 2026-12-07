@@ -28,6 +28,9 @@ export class WeatherAudio {
   private rainHiss: GainNode;
   private windGain: GainNode;
   private windFilter: BiquadFilterNode;
+  private windPan: StereoPannerNode;
+  private quietGain: GainNode;
+  private windQuiet: GainNode;
   private out: GainNode;
   private thunderOut: GainNode;
   private noise: AudioBuffer;
@@ -43,9 +46,14 @@ export class WeatherAudio {
     out.connect(ctx.destination);
     this.out = out;
     // Canales de la mezcla (mixer.ts).
-    const rain = bus(ctx, 'lluvia', out);
-    const wind = bus(ctx, 'rafagas', out);
-    this.thunderOut = bus(ctx, 'truenos', out);
+    // Cerca de la cima se apaga todo menos el viento (update).
+    this.quietGain = ctx.createGain();
+    this.quietGain.connect(out);
+    this.windQuiet = ctx.createGain();
+    this.windQuiet.connect(out);
+    const rain = bus(ctx, 'lluvia', this.quietGain);
+    const wind = bus(ctx, 'rafagas', this.windQuiet);
+    this.thunderOut = bus(ctx, 'truenos', this.quietGain);
     const loop = (buf: AudioBuffer) => {
       const s = ctx.createBufferSource();
       s.buffer = buf;
@@ -104,7 +112,8 @@ export class WeatherAudio {
     this.windFilter.Q.value = 0.8;
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
-    loop(buf).connect(this.windFilter).connect(this.windGain).connect(wind);
+    this.windPan = ctx.createStereoPanner();
+    loop(buf).connect(this.windFilter).connect(this.windGain).connect(this.windPan).connect(wind);
   }
 
   resume(): Promise<void> {
@@ -159,8 +168,14 @@ export class WeatherAudio {
   }
 
   /** Por cuadro. */
-  update(w: WeatherState): void {
+  update(w: WeatherState, yaw = 0, quiet = 0): void {
     const now = this.ctx.currentTime;
+    // Las ráfagas, del lado de donde vienen.
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    this.windPan.pan.setTargetAtTime(-0.65 * (w.windX * rx + w.windZ * rz), now, 0.3);
+    // Cerca de la cima, el mundo se apaga: la lluvia y los truenos casi no se oyen; el viento, un poco menos.
+    this.quietGain.gain.setTargetAtTime(1 - 0.9 * quiet, now, 1.5);
+    this.windQuiet.gain.setTargetAtTime(1 - 0.35 * quiet, now, 1.5);
     // Los truenos que llegan ahora.
     while (w.thunders.length && w.thunders[0].at <= w.time) this.thunder(w.thunders.shift()!.distance);
     const synth = this.rainRec ? 0 : 1;

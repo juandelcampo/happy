@@ -16,6 +16,9 @@ export interface AudioFrame {
   rockHeight: number; // m del centro sobre el suelo (más alto = más parada)
   rockRise: number; // m/s que sube el centro respecto del suelo
   rockSurface: string;
+  /** 0..1: el suelo bajo la piedra, mojado (barro) y con nieve. */
+  rockWet: number;
+  rockSnow: number;
   rockGrounded: boolean;
   rockDistance: number; // m desde el jugador
   strain: number; // 0..1+: cuánta fuerza se hace (fracción de la máxima)
@@ -112,6 +115,11 @@ export class ProtoAudio {
   private pantEnv = new Map<AudioBuffer, Float32Array>();
   // Ambiente: capas de vida que dependen de la hora y la altura.
   private windAlt: GainNode;
+  private windPan!: StereoPannerNode;
+  /** El ripio, más sordo en el barro y en la nieve. */
+  private gritLp!: BiquadFilterNode;
+  /** Cerca de la cima: cuánto se apagó el mundo (0..1). */
+  quiet = 0;
   private cicadaBus: GainNode;
   private cricketBus: GainNode;
   private birdBus: GainNode;
@@ -213,7 +221,11 @@ export class ProtoAudio {
     const echo = this.ctx.createConvolver();
     echo.buffer = this.makeMountainEcho();
     this.rockAir.connect(this.rockWet).connect(echo).connect(this.master);
-    this.rockGrit = ch('ripio', this.rockIn);
+    this.gritLp = this.ctx.createBiquadFilter();
+    this.gritLp.type = 'lowpass';
+    this.gritLp.frequency.value = 16000;
+    this.gritLp.connect(this.rockIn);
+    this.rockGrit = ch('ripio', this.gritLp);
     this.rockHits = ch('golpes', this.rockIn);
     this.farEcho = this.ctx.createConvolver();
     this.farEcho.buffer = echo.buffer;
@@ -247,7 +259,9 @@ export class ProtoAudio {
     this.windGain.gain.value = 0.05;
     this.windSynthGain = this.ctx.createGain();
     this.windAlt = this.ctx.createGain();
-    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.windAlt).connect(ch('viento', this.ambient));
+    // De donde sopla (setListener lo gira con la vista).
+    this.windPan = this.ctx.createStereoPanner();
+    wind.connect(wf).connect(this.windSynthGain).connect(this.windGain).connect(this.windAlt).connect(this.windPan).connect(ch('viento', this.ambient));
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.07;
     const lfoGain = this.ctx.createGain();
@@ -371,7 +385,10 @@ export class ProtoAudio {
     const pressed = f.pushing ? clamp((f.strain - 0.4) / 0.5, 0, 1) * still : 0;
 
     // Cuánto ripio hay para crujir: mucho en el pedregal, poco en roca pelada.
-    const K = gravel ? 1 : hard ? 0.25 : 0.6;
+    // En el barro y en la nieve, mucho menos y más sordo (se hunde, no cruje).
+    const soft = Math.max(hard ? 0 : 0.8 * f.rockWet, f.rockSnow);
+    const K = (gravel ? 1 : hard ? 0.25 : 0.6) * (1 - 0.6 * soft);
+    this.gritLp.frequency.setTargetAtTime(16000 - 14500 * soft, this.ctx.currentTime, 0.3);
     const rate = weight * K * (
       70 * clamp(rollSpeed, 0, 2.5) + // rodar
       (hard ? 160 : 120) * clamp(slip, 0, 2) + // raspar: más denso
@@ -384,7 +401,8 @@ export class ProtoAudio {
 
     // Arenilla opaca de fondo: muchos granos sordos y bajitos, parejos, que
     // rellenan entre los cascotes. Sigue a la misma energía.
-    this.sandTrickle(Math.min(rate * 1.6, 400), amp * 0.22, dt + 0.03);
+    // En el barro y la nieve, lo que se oye es más el arrastre sordo.
+    this.sandTrickle(Math.min(rate * (1.6 + 2 * soft), 400), amp * (0.22 + 0.25 * soft), dt + 0.03);
   }
 
   /** Programa los chasquidos de un proceso de Poisson hasta `horizon` s
@@ -826,10 +844,12 @@ export class ProtoAudio {
    * (−sen, −cos)). Cada lugar suma según la distancia; el paneo sale de
    * dónde queda cada uno respecto de la vista. Por cuadro.
    */
-  setListener(x: number, z: number, yaw: number): void {
-    if (!this.cicadaSpots.length) return;
+  setListener(x: number, z: number, yaw: number, windX = 0, windZ = 0, wind = 0): void {
     const now = this.ctx.currentTime;
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    // El viento se oye del lado de donde viene (no del todo: envuelve).
+    this.windPan.pan.setTargetAtTime(-0.55 * Math.min(1, wind * 2) * (windX * rx + windZ * rz), now, 0.4);
+    if (!this.cicadaSpots.length) return;
     let sum = 0, pan = 0, near = 0;
     for (const p of this.cicadaSpots) {
       const dx = p.x - x, dz = p.z - z;
@@ -917,8 +937,10 @@ export class ProtoAudio {
       this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
     }
     this.cicadaBus.gain.setTargetAtTime(cicadas * dry * this.cicadaNear * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
-    this.cricketBus.gain.setTargetAtTime(crickets, now, 1);
-    this.birdBus.gain.setTargetAtTime(0.5, now, 1);
+    // Cerca de la cima el mundo se apaga: queda la respiración y el viento.
+    this.quiet = smoothstep(0.88, 0.98, progress);
+    this.cricketBus.gain.setTargetAtTime(crickets * (1 - this.quiet), now, 1);
+    this.birdBus.gain.setTargetAtTime(0.5 * (1 - this.quiet), now, 1);
     this.windAlt.gain.setTargetAtTime(1 + 1.3 * smoothstep(0.2, 1, progress), now, 2);
 
     // Grillos: programa los cri-cri con un poco de anticipación.
