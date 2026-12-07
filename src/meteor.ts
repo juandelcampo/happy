@@ -279,17 +279,19 @@ export class Meteor {
       // tibio que se abre en bollos, y una envoltura más clara y ancha que
       // dura más (la estela que se queda y se la lleva el viento).
       const sq = Math.sqrt(big);
+      // El humo aparece de a poco: que no se note dónde empieza la estela.
+      const emerge = THREE.MathUtils.smoothstep(this.t / this.o.flight, 0, 0.3);
       fx.smoke.add({
         x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, z: z + (r() - 0.5) * 0.8,
         vx: back.x * 3 + (r() - 0.5) * 2.5, vy: back.y * 3 + (r() - 0.5) * 2.5, vz: back.z * 3 + (r() - 0.5) * 2.5,
-        life: 9 + r() * 6, size0: 2.4 * big, size1: (12 + r() * 8) * sq, alpha: 0.45,
+        life: 9 + r() * 6, size0: 2.4 * big, size1: (12 + r() * 8) * sq, alpha: 0.45 * emerge,
         r: 0.2, g: 0.18, b: 0.17, heat: 1.1 * k, heatLife: 1.2, drag: 0.9,
       });
       if (r() < 0.6)
         fx.smoke.add({
           x: x + (r() - 0.5) * 2, y: y + (r() - 0.5) * 2, z: z + (r() - 0.5) * 2,
           vx: (r() - 0.5) * 9, vy: (r() - 0.2) * 5, vz: (r() - 0.5) * 9,
-          life: 28 + r() * 16, size0: 4 * big, size1: (30 + r() * 20) * sq, alpha: 0.3,
+          life: 28 + r() * 16, size0: 4 * big, size1: (30 + r() * 20) * sq, alpha: 0.3 * emerge,
           r: 0.42, g: 0.4, b: 0.38, heat: 0.35 * k, heatLife: 0.8, drag: 0.35,
         });
     }

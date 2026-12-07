@@ -357,6 +357,9 @@ void main() {
   vec3 p = wrap(seed * box + vec3(windOff.x, 0.0, windOff.y) * sp, center, box);
   float g = ground(p.xz);
   float lift = puff ? (0.3 + h1 * 2.0) * (1.0 + violent) : (0.04 + h1 * h1 * 1.4) * (1.0 + 0.6 * violent);
+  // Una bocanada no baja más que su tamaño: si no, el suelo la corta en seco.
+  float puffR = 0.5 * (0.6 + 1.0 * h1) * (1.0 + 0.9 * violent);
+  if (puff) lift = max(lift, puffR * 0.9);
   p.y = g + lift + sin(time * (1.3 + h3) + h2 * 30.0) * (puff ? 0.25 : 0.1);
   // Las cortinas: frentes de través al viento, ondulados, que corren con él.
   vec2 wd = normalize(wind + vec2(1e-4, 0.0));
@@ -414,6 +417,8 @@ void main() {
     float d = length(c);
     float n = vn(c * 4.0 + vSeed) * 0.6 + vn(c * 9.0 - vSeed) * 0.4;
     a = smoothstep(0.5, 0.05, d) * smoothstep(0.35, 0.75, n + 0.35 - d);
+    // La panza, esfumada: donde toca el suelo no queda un borde.
+    a *= smoothstep(0.5, 0.05, c.y);
   } else {
     // Grano: una rayita en la dirección en que corre.
     float along = dot(c, vDir), side = dot(c, vec2(-vDir.y, vDir.x));

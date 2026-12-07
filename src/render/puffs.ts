@@ -26,6 +26,8 @@ export interface Puff {
   /** Ángulo de la textura y cuánto gira (rad/s): que no se vean iguales. */
   rot: number;
   spin: number;
+  /** Cuánto la lleva el viento (cada una distinto: la estela se deshace en vez de viajar entera). */
+  wk?: number;
 }
 
 const VERT = /* glsl */ `
@@ -199,7 +201,7 @@ export class Puffs {
     // Lleno: se reemplaza la más vieja (sin correr toda la lista).
     const q: Puff = {
       vx: 0, vy: 0, vz: 0, age: 0, size1: p.size0, alpha: 1, r: 1, g: 1, b: 1, heat: 0, heatLife: 1, drag: 0, grav: 0,
-      rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.5, ...p,
+      rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.5, wk: 0.45 + 1.1 * Math.random(), ...p,
     };
     if (this.list.length >= this.max) {
       let old = 0;
@@ -231,8 +233,11 @@ export class Puffs {
       if (p.age >= p.life) continue;
       p.rot += p.spin * dt;
       const k = Math.exp(-p.drag * dt);
-      p.vx = wind.x + (p.vx - wind.x) * k;
-      p.vz = wind.z + (p.vz - wind.z) * k;
+      // Cada una a su viento, y más arriba sopla más (la estela se tuerce y
+      // se deshilacha); un poco de remolino.
+      const wk = (p.wk ?? 1) * (1 + Math.max(0, p.y) / 300);
+      p.vx = wind.x * wk + (p.vx - wind.x * wk) * k + (Math.random() - 0.5) * 3 * dt * Math.hypot(wind.x, wind.z);
+      p.vz = wind.z * wk + (p.vz - wind.z * wk) * k + (Math.random() - 0.5) * 3 * dt * Math.hypot(wind.x, wind.z);
       p.vy = p.vy * k - 9.81 * p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
