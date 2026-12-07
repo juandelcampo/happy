@@ -31,6 +31,8 @@ const WRIST_MAX = (65 * Math.PI) / 180;
  * la mano y apoyan los dedos y la parte alta de la palma.
  */
 const WRIST_MIN = (35 * Math.PI) / 180;
+/** De costado, la muñeca se aparta como mucho esto de la línea del antebrazo. */
+const WRIST_SIDE = (25 * Math.PI) / 180;
 
 /** Del centro de la palma a la punta de los dedos (m). */
 const FINGER_REACH = 0.09;
@@ -148,6 +150,9 @@ export class Hands {
   /** 0..1: cuánto se dobla cada muñeca hacia atrás (apoyada). */
   private wristBend = [0, 0];
   private wristPuff = [0, 0];
+  /** Hombro, codo y muñeca de cada brazo, del cuadro anterior (para la torsión de costado). */
+  private armPts = Array.from({ length: 6 }, () => new THREE.Vector3());
+  private armOk = false;
   private tmpP = new THREE.Vector3();
   private tmpD = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
@@ -714,6 +719,8 @@ export class Hands {
       // Dedos: casi rectos apoyados al empujar, flojos al descansar,
       // estirados de golpe cuando se escapa.
       const curl = lerp(0.4, -0.03, tension) - this.open * 0.1;
+      this.rig.armPoints(this.armPts);
+      this.armOk = true;
       for (let i = 0; i < 2; i++) {
         const h = this.hands[i];
         const t = this.targets[i];
@@ -727,6 +734,22 @@ export class Hands {
         this.tmpF.copy(h.normal).negate().applyQuaternion(q);
         t.facing.lerp(this.tmpF, press).normalize();
         t.fingers.addScaledVector(t.facing, -t.fingers.dot(t.facing)).normalize();
+        // De costado, la muñeca se tuerce poco (~25°): los dedos no se apartan
+        // más que eso de la línea del antebrazo (del codo a la palma), vista
+        // sobre el plano de la palma. Si no, quedaba un quiebre de costado.
+        if (press > 0.5 && this.armOk) {
+          const a = this.tmpW.copy(t.palm).sub(this.armPts[i * 3 + 1]);
+          a.addScaledVector(t.facing, -a.dot(t.facing));
+          if (a.lengthSq() > 1e-6) {
+            a.normalize();
+            const ang = Math.atan2(this.tmpD.crossVectors(a, t.fingers).dot(t.facing), a.dot(t.fingers));
+            const lim = WRIST_SIDE * press;
+            if (Math.abs(ang) > lim) {
+              this.tmpQ.setFromAxisAngle(t.facing, Math.sign(ang) * lim);
+              t.fingers.copy(a).applyQuaternion(this.tmpQ);
+            }
+          }
+        }
         // Cuánto se curva la piedra bajo los dedos: un rayo bajo la punta
         // mide cuánto baja (o sube) la superficie respecto del plano de la
         // palma. Con eso cada falange se acuesta sobre ella.
