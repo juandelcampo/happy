@@ -117,25 +117,25 @@ export const P = {
   // Clima (world/weather.ts): la lluvia moja el suelo.
   weatherForce: -1, // panel: forzar lluvia 0..1 (-1 = según la zona)
   // El aire (render/haze.ts): niebla exponencial y por altura.
-  hazeK: 3.0, // cuánto aire: a fog.far queda cerrado 1 − e^(−k) (3: 95 %)
-  hazeLow: 0.016, // 1/m: la capa baja de polvo, al pie de la montaña
-  hazeLowH: 22, // m: cada cuánto se afina por e al subir
-  hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
+  hazeK: 1.5, // cuánto aire: a fog.far queda cerrado 1 − e^(−k) (3: 95 %)
+  hazeLow: 0, // 1/m: la capa baja de polvo, al pie de la montaña
+  hazeLowH: 80, // m: cada cuánto se afina por e al subir
+  hazeSun: 0, // cuánto se aclara el aire hacia el sol (× su color)
   armHair: 1, // vello de los brazos (0..1, solo se dibuja)
-  hazeMass: 1, // lo que se levanta sobre el llano termina en masa oscura, no en el color del cielo (0..1)
-  hazeMassDark: 0.7, // cuánto más oscura que el aire queda esa masa
+  hazeMass: 0, // lo que se levanta sobre el llano termina en masa oscura, no en el color del cielo (0..1)
+  hazeMassDark: 0.9, // cuánto más oscura que el aire queda esa masa
   sandstormFx: 1, // tormenta de arena: cuánto se mueve el aire en cortinas de polvo (0..1)
-  sandstormClose: 0.5, // y cuánto más se cierra
-  hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
-  sandDiffuse: 0.75, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)
-  airNight: 0.7, // abajo, de noche (la llegada): cuánto del aire de arena hay (bruma)
-  airDawn: 0.3, // abajo, al amanecer: el aire limpio (después el día levanta el polvo)
-  sunSize: 2.4, // grados: el radio del sol que se ve en el polvo (enorme; el de verdad mide 0,27)
-  sunGlare: 2.4, // cuánto encandila el sol a la vista (el resplandor)
-  glareDim: 0.6, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
-  skyWhite: 0.6, // cuánto tira a blanco grisáceo el cielo velado (de día)
+  sandstormClose: 0, // y cuánto más se cierra
+  hazeSand: 1, // abajo, cuánto se tiñe el aire de ocre
+  sandDiffuse: 1, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)
+  airNight: 1, // abajo, de noche (la llegada): cuánto del aire de arena hay (bruma)
+  airDawn: 1, // abajo, al amanecer: el aire limpio (después el día levanta el polvo)
+  sunSize: 8, // grados: el radio del sol que se ve en el polvo (enorme; el de verdad mide 0,27)
+  sunGlare: 0, // cuánto encandila el sol a la vista (el resplandor)
+  glareDim: 0.3, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
+  skyWhite: 0, // cuánto tira a blanco grisáceo el cielo velado (de día)
   skyClouds: 0, // las vetas de nubes del cielo (0: sin nubes; el mar de nubes de la mitad sigue)
-  skyVeil: 0.95, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
+  skyVeil: 1, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo
   wetGrip: 0.3, // empapado, la piedra agarra el suelo esto menos (×)
