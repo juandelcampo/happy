@@ -47,7 +47,6 @@ import { ShadowBody } from './player/shadowBody.ts';
 import { WeatherAudio } from './audio/weatherAudio.ts';
 import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
-import { GroundMarks } from './world/marks.ts';
 import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
 import { Rockfall } from './world/rockfall.ts';
@@ -257,10 +256,7 @@ async function main(): Promise<void> {
     rockDry.color.copy(material.color);
     rockDry.roughness = material.roughness;
   });
-  // Lo que queda en el suelo: las pisadas y el surco de la piedra.
-  const marks = new GroundMarks();
-  world.scene.add(marks.group);
-  let rockRadius = 0;
+
   weatherFx.armPoints = (out) => hands.armPoints(out);
   weatherFx.wetArms = (k) => hands.setWet(k);
   let weatherAudio: WeatherAudio | null = null;
@@ -982,7 +978,6 @@ async function main(): Promise<void> {
     if (fin && audio)
       for (const h of fin.takeHits()) audio.rockHit(h.strength, h.air, fin.pos.distanceTo(camera.position), h.surface);
 
-    for (const e of events) if (e.type === 'step' && s.climbT < 0.5) marks.step(s.pos.x, s.pos.z, s.bodyYaw);
     for (const e of events) {
       if (!audio) break;
       if (e.type === 'escape') audio.escape();
@@ -1177,14 +1172,6 @@ async function main(): Promise<void> {
         rockMat.color.copy(rockDry.color).multiplyScalar(1 - 0.4 * rockWet);
         rockMat.roughness = rockDry.roughness * (1 - 0.6 * rockWet);
       }
-      // El surco de la piedra y el paso del tiempo de las marcas.
-      if (!rockRadius && world.rock.geometry) {
-        world.rock.geometry.computeBoundingSphere();
-        rockRadius = (world.rock.geometry.boundingSphere?.radius ?? 0.8) * world.rock.scale.x;
-      }
-      const rp = ph.rock.translation();
-      if (ascent.phase === 'climb') marks.rock(rp.x, rp.y, rp.z, Math.min(1.2, rockRadius * 0.8));
-      marks.update(sdt);
     }
     props.update(camera.position, world.scene.fog?.color);
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
