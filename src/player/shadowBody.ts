@@ -319,11 +319,9 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
     m.layers.set(BODY_LAYER);
     bones[bone].add(m);
   };
-  // Pelo y barba: no bolas (el contorno quedaba redondo, de peluca) sino
-  // mechones de hebras largas y finas que caen con su peso, se abren un poco
-  // en la punta y rompen el borde; abajo, una capa pegada al cráneo para que
-  // entre mechones no se vea la cabeza pelada. Todo en una sola malla pegada
-  // a la cabeza (barata para la sombra). Desorden fijo (igual cada partida).
+  // Pelado (Juan, 2026-12-07: el pelo, de bolas o de hebras, parecía
+  // peluca). Solo la barba: mechones de hebras finas colgando, en una sola
+  // malla pegada a la cabeza. Desorden fijo (igual cada partida).
   {
     const strand = new THREE.SphereGeometry(1, 6, 5);
     const parts: THREE.BufferGeometry[] = [];
@@ -333,36 +331,7 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
       m4.compose(center, q, sc.set(r, half, r));
       parts.push(geo.clone().applyMatrix4(m4));
     };
-    const skull = new THREE.Vector3(0, 0.15, -0.012);
-    const R = new THREE.Vector3(0.088, 0.1, 0.1);
-    // La capa pegada al cráneo (arriba, costados y nuca; la cara libre).
-    put(skull.clone().add(new THREE.Vector3(0, 0.012, -0.012)), up, 0.094, 0.1, new THREE.SphereGeometry(1, 16, 12));
-    const down = new THREE.Vector3(0, -1, 0);
-    const locks = 78;
     let seed = 0;
-    for (let i = 0; i < locks; i++) {
-      const y = 1 - ((i + 0.5) / locks) * 1.65;
-      const rr = Math.sqrt(Math.max(0, 1 - y * y));
-      const a = i * 2.39996;
-      const n = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
-      if (n.z > 0.3 && n.y < 0.6) continue; // frente y cara
-      const root = n.clone().multiply(R).add(skull);
-      // Cae: hacia abajo a lo largo del cráneo, apenas despegado; atrás y a
-      // los costados, más largo.
-      const gt = down.clone().addScaledVector(n, -down.dot(n));
-      const back = n.z < 0 ? 1 : 0;
-      const len = 0.05 + 0.06 * rnd(i + 3) + 0.04 * back + 0.03 * Math.max(0, -n.y);
-      const base = n.clone().multiplyScalar(0.55).addScaledVector(gt, 1).add(new THREE.Vector3(rnd(i + 7) - 0.5, rnd(i + 11) * 0.2, rnd(i + 13) - 0.5).multiplyScalar(0.7)).normalize();
-      // Cada mechón, 2 a 4 hebras desde la misma raíz, abriéndose.
-      const k = 2 + Math.floor(rnd(i + 17) * 3);
-      for (let j = 0; j < k; j++) {
-        seed++;
-        const d = base.clone().add(new THREE.Vector3(rnd(seed + 101) - 0.5, rnd(seed + 103) - 0.5, rnd(seed + 107) - 0.5).multiplyScalar(0.45)).normalize();
-        const l = len * (0.6 + 0.6 * rnd(seed + 109));
-        const r = 0.006 + 0.007 * rnd(seed + 113);
-        put(root.clone().addScaledVector(d, l * 0.5), d, r, l * 0.5);
-      }
-    }
     // Barba: mechones por la mandíbula y el mentón, colgando, desparejos.
     const beard: [number, number, number][] = [
       [0, 0.0, 0.08], [0, -0.02, 0.072], [0.03, 0.005, 0.075], [-0.03, 0.005, 0.075],
@@ -380,7 +349,7 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
       }
     });
     const hair = new THREE.Mesh(mergeGeometries(parts), ghost);
-    hair.name = 'pelo';
+    hair.name = 'barba';
     hair.castShadow = true;
     hair.receiveShadow = false;
     hair.frustumCulled = false;

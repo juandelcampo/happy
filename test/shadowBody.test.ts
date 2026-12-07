@@ -103,10 +103,10 @@ test('el cuerpo solo está en su capa: ni se ve ni entra al mapa del sol', () =>
     tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
     assert.equal(o.layers.mask, 1 << BODY_LAYER, `${o.name || o.type} en otra capa`);
   });
-  // El pelo y la barba van en una sola malla de muchas hebras: se cuenta lo
+  // La barba va en una sola malla de muchas hebras: se cuenta lo
   // que dibujan, no cuántas mallas son.
-  assert.ok(sb.group.getObjectByName('pelo'), 'falta el pelo');
-  assert.ok(n > 10 && tris > 15000, `poca silueta (${n} mallas, ${tris} triángulos): falta el pelo, la barba o los volúmenes`);
+  assert.ok(sb.group.getObjectByName('barba'), 'falta la barba');
+  assert.ok(n > 10 && tris > 5000, `poca silueta (${n} mallas, ${tris} triángulos): falta la barba o los volúmenes`);
   assert.equal(sb.light.shadow.camera.layers.mask, 1 << BODY_LAYER);
 });
 
