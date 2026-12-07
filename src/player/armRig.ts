@@ -554,12 +554,18 @@ export class ArmRig {
       const m = new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
       return new THREE.Vector3().setFromMatrixPosition(m);
     };
+    // Y cuántas unidades de la malla mide un milímetro: el antebrazo (del
+    // codo a la muñeca) mide unos 26 cm.
+    let mmUnits = 0;
     const armAxis = (['l', 'r'] as const).map((s) => {
       const a = bindPos(`lowerarm_${s}`), b = bindPos(`hand_${s}`);
-      return a && b && b.distanceToSquared(a) > 1e-10 ? b.sub(a).normalize() : new THREE.Vector3(0, 1, 0);
+      if (!a || !b || b.distanceToSquared(a) < 1e-10) return new THREE.Vector3(0, 1, 0);
+      mmUnits = Math.max(mmUnits, b.distanceTo(a) / 260);
+      return b.sub(a).normalize();
     });
+    const perMm = mmUnits > 0 ? 1 / mmUnits : 1;
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region }, uArmAxis: { value: armAxis } });
+      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region }, uArmAxis: { value: armAxis }, uPerMm: { value: perMm } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform vec3 uBoneRegion[${region.length}];
@@ -584,6 +590,7 @@ uniform float uDirtFloor;
 uniform vec2 uPress;
 uniform float uHair;
 uniform vec3 uArmAxis[2];
+uniform float uPerMm;
 varying float vPalm;
 varying vec2 vNail;
 varying vec3 vRegion;
@@ -616,18 +623,19 @@ float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0
   vec3 ax = normalize(mix(uArmAxis[0], uArmAxis[1], step(0.5, wSide)));
   vec3 s1 = normalize(cross(ax, abs(ax.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
   vec3 s2 = cross(ax, s1);
-  vec3 hq = vec3(dot(q, s1), dot(q, s2), dot(q, ax));
+  vec3 mm = vRest * uPerMm; // en milímetros
+  vec3 hq = vec3(dot(mm, s1), dot(mm, s2), dot(mm, ax));
   hq.z += 0.35 * (hq.x + hq.y); // apenas en diagonal
-  vec3 cell = floor(vec3(hq.x * 0.55, hq.y * 0.55, hq.z * 0.12));
+  vec3 cell = floor(vec3(hq.x * 0.45, hq.y * 0.45, hq.z * 0.11));
   float hr = wHash(cell + 41.0);
-  vec3 f = vec3(fract(hq.x * 0.55), fract(hq.y * 0.55), fract(hq.z * 0.12));
+  vec3 f = vec3(fract(hq.x * 0.45), fract(hq.y * 0.45), fract(hq.z * 0.11));
   float cx = 0.25 + 0.5 * wHash(cell + 7.0);
-  float strand = (1.0 - smoothstep(0.05, 0.16, abs(f.x - cx) + abs(f.y - cx) * 0.5)) * smoothstep(0.05, 0.25, f.z) * (1.0 - smoothstep(0.7, 0.95, f.z));
+  float strand = (1.0 - smoothstep(0.08, 0.2, abs(f.x - cx) + abs(f.y - cx) * 0.5)) * smoothstep(0.05, 0.25, f.z) * (1.0 - smoothstep(0.7, 0.95, f.z));
   float hMask = (1.0 - clamp(vRegion.y, 0.0, 1.0)) * (1.0 - vPalm) * mix(1.0, 0.4, wHand) * (0.6 + 0.4 * wNoise(q * 0.03 + 5.0));
   // Lejos (celdas de menos de ~2 píxeles), en vez de pelos que titilan, un tono parejo.
-  float aa = smoothstep(0.25, 0.6, fwidth(hq.x * 0.55) + fwidth(hq.z * 0.12));
+  float aa = smoothstep(0.35, 0.8, fwidth(hq.x * 0.45) + fwidth(hq.z * 0.11));
   float hair = mix(strand * step(0.45, hr), 0.06, aa) * hMask * uHair;
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.34, 0.28), hair * 0.55);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.3, 0.25), clamp(hair * 0.7, 0.0, 0.9));
 }
 // La palma es la que toca la piedra; el reverso se ensucia como el brazo.
 float dReach = max(wDirt * mix(0.5, 1.2, wHand * vPalm), uDirtFloor);
