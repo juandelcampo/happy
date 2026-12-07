@@ -95,13 +95,18 @@ test('el shader combina la sombra del cuerpo con la del sol (si three cambia el 
 
 test('el cuerpo solo está en su capa: ni se ve ni entra al mapa del sol', () => {
   const { sb } = setup();
-  let n = 0;
+  let n = 0, tris = 0;
   sb.group.traverse((o) => {
     if (!(o as THREE.Mesh).isMesh) return;
     n++;
+    const g = (o as THREE.Mesh).geometry;
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
     assert.equal(o.layers.mask, 1 << BODY_LAYER, `${o.name || o.type} en otra capa`);
   });
-  assert.ok(n > 40, `pocas mallas (${n}): falta la silueta (pelo, barba, volúmenes)`);
+  // El pelo y la barba van en una sola malla de muchas hebras: se cuenta lo
+  // que dibujan, no cuántas mallas son.
+  assert.ok(sb.group.getObjectByName('pelo'), 'falta el pelo');
+  assert.ok(n > 10 && tris > 15000, `poca silueta (${n} mallas, ${tris} triángulos): falta el pelo, la barba o los volúmenes`);
   assert.equal(sb.light.shadow.camera.layers.mask, 1 << BODY_LAYER);
 });
 

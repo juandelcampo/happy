@@ -380,6 +380,7 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
       }
     });
     const hair = new THREE.Mesh(mergeGeometries(parts), ghost);
+    hair.name = 'pelo';
     hair.castShadow = true;
     hair.receiveShadow = false;
     hair.frustumCulled = false;
