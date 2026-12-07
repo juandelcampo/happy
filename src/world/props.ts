@@ -528,6 +528,8 @@ export class Props {
   private items: { r: Resolved; obj: THREE.Object3D | null }[] = [];
   /** Las que van apoyadas sobre algo (no sobre el suelo): dónde. */
   private perched = new Map<string, { x: number; y: number; z: number }>();
+  /** Los que llevan una frase tallada, cuando ya están puestos (inscriptions.ts). */
+  private carvedOnes: Promise<{ r: Resolved; obj: THREE.Object3D }>[] = [];
 
   constructor() {
     const list = resolvePlaces();
@@ -541,12 +543,13 @@ export class Props {
         this.group.add(item.obj);
         continue;
       }
-      loadProp(key)
-        .then((model) => {
-          item.obj = this.place(r, model);
-          this.group.add(item.obj);
-        })
-        .catch((e) => console.warn(`objeto ${r.place.key}:`, e));
+      const ready = loadProp(key).then((model) => {
+        item.obj = this.place(r, model);
+        this.group.add(item.obj);
+        return { r, obj: item.obj };
+      });
+      ready.catch((e) => console.warn(`objeto ${r.place.key}:`, e));
+      if (r.place.carve) this.carvedOnes.push(ready);
     }
   }
 
@@ -668,6 +671,11 @@ export class Props {
       it.obj = this.place(it.r, model);
       this.group.add(it.obj);
     }
+  }
+
+  /** Cada objeto con una frase tallada, a medida que queda puesto. */
+  onCarved(cb: (r: Resolved, obj: THREE.Object3D) => void): void {
+    for (const p of this.carvedOnes) p.then(({ r, obj }) => cb(r, obj)).catch(() => {});
   }
 
   /** Cuerpos fijos para que la piedra no los atraviese. */

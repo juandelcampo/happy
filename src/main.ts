@@ -184,6 +184,8 @@ async function main(): Promise<void> {
   inscriptions.group.name = 'inscripciones';
   world.scene.add(inscriptions.group);
   inscriptions.addColliders(ph);
+  // Las frases talladas en las columnas (la montaña del juego).
+  props.onCarved((r, obj) => inscriptions.carveOn(obj, r.place.carve!.phrase, r.place.carve!.from));
   // Las piedras de los que subieron antes, en la cima.
   world.scene.add(Object.assign(new Relics().group, { name: 'cima:piedras' }));
   // La piedra que cae del cielo (al empezar y en el final): fuego, humo,

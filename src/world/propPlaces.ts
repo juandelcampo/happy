@@ -53,6 +53,8 @@ export interface Place {
   carved?: boolean;
   /** Sólo una de las piezas del modelo (la i-ésima malla): las columnas vienen cuatro en un archivo. */
   part?: number;
+  /** Una frase tallada en el objeto (la clave, en CARVED de inscriptions.ts), en la cara que mira hacia `from` (x, z: donde se para el que lee). */
+  carve?: { phrase: string; from: { x: number; z: number } };
 }
 
 const OUT = -Math.PI / 2;

@@ -157,6 +157,26 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
   },
 ];
 
+/**
+ * Las frases talladas en las columnas de la montaña del juego (Juan,
+ * 2026-12-07): la clave es la de `carve` en propPlaces.ts.
+ */
+const CARVED: Record<string, { greek: string[]; sub: Text; wear: number }> = {
+  hope: { greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'], sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'), wear: 0.42 },
+  alone: { greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'], sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'), wear: 0.38 },
+  notYours: { greek: ['ΟΥΤΟΣ Ο ΛΙΘΟΣ', 'ΟΥ ΣΟΣ ΕΣΤΙΝ'], sub: L('Esta no es tu piedra.', 'This is not your stone.'), wear: 0.36 },
+  doing: {
+    greek: ['ΟΥ ΠΟΙ ΒΑΔΙΖΕΙΣ', 'ΑΛΛΑ ΤΙ ΠΡΑΤΤΕΙΣ'],
+    sub: L('No vas a ningún lado. Estás haciendo algo.', 'You are not going somewhere. You are doing something.'),
+    wear: 0.33,
+  },
+  space: {
+    greek: ['ΟΙ ΛΙΘΟΙ ΧΩΡΑ ΕΙΣΙΝ', 'Η ΔΕ ΧΩΡΑ ΑΠΑΤΗ'],
+    sub: L('Las piedras son espacio, y el espacio es ilusión.', 'Rocks are space, and space is illusion.'),
+    wear: 0.4,
+  },
+};
+
 /** Sobre las nubes: la firma de uno que llegó alto. */
 const SUMMIT = {
   greek: ['ΘΟΡΦΙΝΝΟΣ Ο ΚΟΛΒΕΙΝΟΥ', 'ΕΓΛΥΨΕ ΤΑΥΤΑ ΕΝ ΥΨΕΙ'],
@@ -209,10 +229,10 @@ const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xa08c70, roughness:
  * la orientación `rot` (x: a lo ancho del texto, y: hacia arriba del texto,
  * z: saliendo de la piedra), de `w` × `h` m.
  */
-function engrave(mesh: THREE.Mesh, at: THREE.Vector3, rot: THREE.Euler, w: number, h: number, map: THREE.Texture, paint = false): THREE.Mesh {
+function engrave(mesh: THREE.Mesh, at: THREE.Vector3, rot: THREE.Euler, w: number, h: number, map: THREE.Texture, paint = false, depth = 0.35): THREE.Mesh {
   mesh.updateMatrixWorld(true);
   // Poca profundidad: que no se meta en la cara de atrás ni en los bordes.
-  const geo = new DecalGeometry(mesh, at, rot, new THREE.Vector3(w, h, 0.35));
+  const geo = new DecalGeometry(mesh, at, rot, new THREE.Vector3(w, h, depth));
   const mat = new THREE.MeshStandardMaterial({
     map,
     transparent: true,
@@ -251,6 +271,8 @@ interface Face {
   maxW: number;
   map: THREE.Texture;
   paint: boolean;
+  /** Hondo de la proyección (m): en una columna, que alcance la curva de los costados. */
+  depth?: number;
   decal: THREE.Mesh | null;
   entry: Inscription | null;
 }
@@ -480,6 +502,49 @@ export class Inscriptions {
     BLOCKERS.push({ x, z, r: Math.max(half[0], half[2], face === 'z' && pose !== 'fallen' ? 0 : half[1]) * 0.8 + 0.35 });
   }
 
+  /**
+   * Una frase tallada en un objeto ya puesto (las columnas de la montaña del
+   * juego): en la cara que mira hacia `from` (donde se para el que lee), a la
+   * altura de los ojos si está en pie y en el medio si está acostada.
+   */
+  carveOn(obj: THREE.Object3D, phrase: string, from: { x: number; z: number }): void {
+    const ph = CARVED[phrase];
+    let mesh: THREE.Mesh | null = null;
+    obj.traverse((o) => {
+      // La primera malla es la columna (la sombra de contacto, un círculo, va después).
+      if (!mesh && (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.type !== 'CircleGeometry') mesh = o as THREE.Mesh;
+    });
+    if (!ph || !mesh) return;
+    const m: THREE.Mesh = mesh;
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m, true);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    const standing = size.y > Math.max(size.x, size.z);
+    // Radio del fuste: la mitad de lo más angosto.
+    const radius = Math.min(size.x, size.y, size.z) / 2;
+    const center = new THREE.Vector3(c.x, standing ? Math.min(box.max.y - 0.5, heightAt(c.x, c.z) + 1.7) : c.y + radius * 0.25, c.z);
+    const toReader = new THREE.Vector3(from.x - c.x, 0, from.z - c.z).normalize();
+    // Que no se doble demasiado sobre la curva: a lo sumo ~1,3 radios de ancho
+    // si el texto corre alrededor (en pie); acostada, corre a lo largo.
+    const maxW = standing ? Math.min(1.5, radius * 1.3) : Math.min(1.7, radius * 2.2);
+    this.faces.push({
+      mesh: m,
+      geometry: null,
+      from: center.clone().addScaledVector(toReader, radius * 3 + 2),
+      center,
+      away: toReader.clone().negate(),
+      roll: 0,
+      minW: maxW,
+      maxW,
+      map: greekTexture(ph.greek, ph.wear),
+      paint: false,
+      depth: radius * 1.2,
+      decal: null,
+      entry: this.entry(ph.sub),
+    });
+  }
+
   /** Las rocas también frenan a la piedra (y no se atraviesan). */
   addColliders(ph: Physics): void {
     for (const st of this.stones) {
@@ -530,7 +595,7 @@ export class Inscriptions {
     const at = sp.at.clone().addScaledVector(side, (wr - wl) / 2).addScaledVector(up, (hu - hd) / 2);
     const w = Math.min(f.maxW, Math.max(f.minW, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2)));
     const rot = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, n));
-    f.decal = engrave(f.mesh, at, rot, w, w / 2, f.map, f.paint);
+    f.decal = engrave(f.mesh, at, rot, w, w / 2, f.map, f.paint, f.depth);
     this.group.add(f.decal);
     if (f.entry) {
       f.entry.at.copy(at);

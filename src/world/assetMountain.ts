@@ -200,9 +200,13 @@ export async function assetTerrain(): Promise<TerrainDef> {
     const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
     return sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
   });
+  // Frases talladas en las columnas de los rellanos (Juan, 2026-12-07), del
+  // lado del rellano. El 4 no: no se llega.
+  const CARVE: Record<number, string> = { 0: 'alone', 1: 'notYours', 2: 'doing', 4: 'space' };
   const marks: Place[] = [...COLS, ...auto].map((c: { x: number; z: number; size?: number }, i) => {
     const size = c.size ?? 10;
     return {
+      carve: CARVE[i] ? { phrase: CARVE[i], from: { x: STOPS[i].x, z: STOPS[i].z } } : undefined,
       key: 'columns',
       at: { x: c.x, z: c.z },
       size,
@@ -226,6 +230,10 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // La segunda pieza del set trae la piedra en mosaico (se le nota la
   // repetición): en su lugar, la primera o la tercera (para que no se repitan).
   for (const p of ring) if (p.part === 1) p.part = p.size > 10 ? 0 : 2;
+  // La columna caída hace mucho (acostada en la ronda, medio enterrada): la
+  // primera frase, del lado de adentro del anillo.
+  const fallen = ring.find((p) => p.tilt?.[0] === Math.PI / 2 && p.size === 9.1);
+  if (fallen) fallen.carve = { phrase: 'hope', from: { x: START.x, z: START.z } };
   const places: Place[] = [...ring, ...marks];
 
   return {
