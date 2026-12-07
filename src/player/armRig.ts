@@ -532,7 +532,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -546,8 +546,20 @@ export class ArmRig {
       const tip = finger ? (knuckle ? 0.55 : 1) : 0;
       return new THREE.Vector3(hand, tip, side);
     });
+    // El largo de cada antebrazo en la malla en reposo (del codo a la
+    // muñeca): para que los pelos vayan a lo largo del brazo.
+    const bindPos = (name: string) => {
+      const i = bones.findIndex((b) => b.name === name || b.name.startsWith(name + '_'));
+      if (i < 0) return null;
+      const m = new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
+      return new THREE.Vector3().setFromMatrixPosition(m);
+    };
+    const armAxis = (['l', 'r'] as const).map((s) => {
+      const a = bindPos(`lowerarm_${s}`), b = bindPos(`hand_${s}`);
+      return a && b && b.distanceToSquared(a) > 1e-10 ? b.sub(a).normalize() : new THREE.Vector3(0, 1, 0);
+    });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region } });
+      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region }, uArmAxis: { value: armAxis } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform vec3 uBoneRegion[${region.length}];
@@ -570,6 +582,8 @@ uniform vec2 uWound;
 uniform float uPale;
 uniform float uDirtFloor;
 uniform vec2 uPress;
+uniform float uHair;
+uniform vec3 uArmAxis[2];
 varying float vPalm;
 varying vec2 vNail;
 varying vec3 vRegion;
@@ -595,6 +609,26 @@ float wSide = clamp(vRegion.z, 0.0, 1.0);
 float wDirt = mix(uDirt.x, uDirt.y, wSide);
 float wWound = mix(uWound.x, uWound.y, wSide);
 float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0.15;
+// Vello: pelitos finos y oscuros, cortos, a lo largo del brazo, apenas
+// torcidos. En el antebrazo y el dorso de la mano (menos); nunca en la
+// palma ni en los dedos. Celdas de ~3 mm: en cada una, a veces, un pelo.
+{
+  vec3 ax = normalize(mix(uArmAxis[0], uArmAxis[1], step(0.5, wSide)));
+  vec3 s1 = normalize(cross(ax, abs(ax.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 s2 = cross(ax, s1);
+  vec3 hq = vec3(dot(q, s1), dot(q, s2), dot(q, ax));
+  hq.z += 0.35 * (hq.x + hq.y); // apenas en diagonal
+  vec3 cell = floor(vec3(hq.x * 0.55, hq.y * 0.55, hq.z * 0.12));
+  float hr = wHash(cell + 41.0);
+  vec3 f = vec3(fract(hq.x * 0.55), fract(hq.y * 0.55), fract(hq.z * 0.12));
+  float cx = 0.25 + 0.5 * wHash(cell + 7.0);
+  float strand = (1.0 - smoothstep(0.05, 0.16, abs(f.x - cx) + abs(f.y - cx) * 0.5)) * smoothstep(0.05, 0.25, f.z) * (1.0 - smoothstep(0.7, 0.95, f.z));
+  float hMask = (1.0 - clamp(vRegion.y, 0.0, 1.0)) * (1.0 - vPalm) * mix(1.0, 0.4, wHand) * (0.6 + 0.4 * wNoise(q * 0.03 + 5.0));
+  // Lejos (celdas de menos de ~2 píxeles), en vez de pelos que titilan, un tono parejo.
+  float aa = smoothstep(0.25, 0.6, fwidth(hq.x * 0.55) + fwidth(hq.z * 0.12));
+  float hair = mix(strand * step(0.45, hr), 0.06, aa) * hMask * uHair;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.34, 0.28), hair * 0.55);
+}
 // La palma es la que toca la piedra; el reverso se ensucia como el brazo.
 float dReach = max(wDirt * mix(0.5, 1.2, wHand * vPalm), uDirtFloor);
 float dMask = smoothstep(1.0 - dReach - 0.1, 1.0 - dReach + 0.4, dn);
@@ -740,6 +774,11 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
       pos(a.lower, out[i * 3 + 1]);
       pos(a.hand, out[i * 3 + 2]);
     });
+  }
+
+  /** Cuánto vello se ve en los brazos (0..1). */
+  setHair(k: number): void {
+    this.wear.uHair.value = k;
   }
 
   /** Cuánta fuerza hace cada mano (0..1): al límite, las yemas se ponen blancas. */

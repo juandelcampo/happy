@@ -683,6 +683,7 @@ export class Hands {
     this.skin.color.setRGB(lerp(0.6, 0.72, red), lerp(0.42, 0.36, red), lerp(0.3, 0.28, red));
     // Empujando al límite, las yemas se ponen blancas (la sangre se va de la punta).
     this.rig?.setPress(this.hands[0].press, this.hands[1].press);
+    this.rig?.setHair(P.armHair);
 
     if (this.rig) {
       this.group.updateMatrixWorld(true);

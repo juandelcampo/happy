@@ -179,6 +179,7 @@ export class DebugPanel {
     wx.add(P, 'hazeLowH', 4, 80, 1).name('aire: capa baja, espesor (m)');
     wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
     wx.add(P, 'hazeMass', 0, 1, 0.05).name('aire: montaña como masa');
+    wx.add(P, 'armHair', 0, 2, 0.05).name('brazos: vello');
     wx.add(P, 'hazeMassDark', 0, 0.9, 0.05).name('aire: masa, cuán oscura');
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
