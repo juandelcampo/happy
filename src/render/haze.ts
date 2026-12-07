@@ -34,10 +34,14 @@ export const haze = {
   sunPow: 6,
   /** El color del aire cerrado del todo: el del cielo en el horizonte. Lo lejano termina ahí, sin borde. */
   farCol: new THREE.Color(0.5, 0.5, 0.5),
+  /** Lo que se levanta sobre el llano (la montaña) no termina en el color del
+   * cielo sino en una masa más oscura: cuánto (0..1) y cuánto más oscura. */
+  mass: 0,
+  massDark: 0.45,
 };
 
 const GLSL_STRUCT = /* glsl */ `
-struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; };
+struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; float mass; float massDark; };
 uniform HazeFog haze;
 `;
 
@@ -86,9 +90,14 @@ export function installHaze(): void {
 			float tau = d * ( haze.dens + lowAt * lin );
 			fogFactor = 1.0 - exp( - tau );
 			// Cuanto más cerrado, más del color del cielo: donde termina el
-			// terreno no queda un borde contra él.
-			fogTint = mix( fogColor, haze.farCol, smoothstep( 0.5, 1.0, fogFactor ) );
-			fogTint += haze.sunCol * pow( max( dot( dir, haze.sunDir ), 0.0 ), haze.sunPow );
+			// terreno no queda un borde contra él. Salvo lo que se levanta
+			// sobre el llano: la montaña queda como una masa oscura entre el
+			// aire (el llano lejano sí se funde con el cielo).
+			float m = haze.mass * smoothstep( haze.lowY + 12.0, haze.lowY + 70.0, vFogWorld.y );
+			fogTint = mix( fogColor, haze.farCol, smoothstep( 0.5, 1.0, fogFactor ) * ( 1.0 - m ) );
+			fogTint *= 1.0 - haze.massDark * m * smoothstep( 0.2, 1.0, fogFactor );
+			fogFactor = min( fogFactor, 1.0 - 0.06 * m );
+			fogTint += haze.sunCol * ( 1.0 - 0.7 * m ) * pow( max( dot( dir, haze.sunDir ), 0.0 ), haze.sunPow );
 		} else {
 			fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
 		}

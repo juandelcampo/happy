@@ -121,6 +121,8 @@ export const P = {
   hazeLow: 0.016, // 1/m: la capa baja de polvo, al pie de la montaña
   hazeLowH: 22, // m: cada cuánto se afina por e al subir
   hazeSun: 0.8, // cuánto se aclara el aire hacia el sol (× su color)
+  hazeMass: 1, // lo que se levanta sobre el llano termina en masa oscura, no en el color del cielo (0..1)
+  hazeMassDark: 0.45, // cuánto más oscura que el aire queda esa masa
   hazeSand: 0.75, // abajo, cuánto se tiñe el aire de ocre
   sandDiffuse: 0.75, // abajo, cuánto difumina el polvo la luz del sol (menos directa, más de todos lados)
   airNight: 0.7, // abajo, de noche (la llegada): cuánto del aire de arena hay (bruma)

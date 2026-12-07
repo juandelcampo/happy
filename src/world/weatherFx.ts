@@ -172,6 +172,11 @@ export class WeatherFx {
       const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm);
       haze.sunCol.copy(sun.color).multiply(fog.color).multiplyScalar(glow);
       haze.sunPow = 8 - 4 * sandK;
+      // La montaña, masa oscura contra el cielo; con lluvia, la mitad (el
+      // aire cerrado la tapa más); en la tormenta de nieve y adentro de la
+      // nube, no (ahí todo es blanco).
+      haze.mass = P.hazeMass * (1 - 0.5 * w.rain) * (1 - w.storm) * (1 - world.inCloud);
+      haze.massDark = P.hazeMassDark;
       world.sky.setHaze(haze.sunCol, haze.sunPow);
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
