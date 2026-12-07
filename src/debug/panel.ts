@@ -35,7 +35,7 @@ export interface DebugHooks {
   toggleFreeCam: () => void;
   /** Rearma la malla del terreno (cambió algo de cómo se dibuja). */
   rebuildGround?: () => void;
-  /** La prueba (?prueba): sus valores se guardan aparte, y arrancan de los del juego con estos encima. */
+  /** La montaña del asset (la del juego): sus valores se guardan aparte de los de la legacy, y arrancan de los de ella con estos encima. */
   preset?: Partial<typeof P>;
 }
 

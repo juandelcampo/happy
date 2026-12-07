@@ -1,8 +1,11 @@
-// Prueba (2026-12-07): la montaña de un asset (snow_mountain, de
-// AbsoluteWitchCreations, CC BY 4.0) como terreno del juego (?prueba). La
-// forma se pasa a una grilla de alturas cada 2 m; encima va lo del juego (el
-// cuerpo, la arena y la roca del suelo, la niebla, el cielo, la hora). Sin
-// camino tallado ni objetos: la montaña sola, para ver si la forma vale la pena.
+// La montaña del juego (desde el 2026-12-07; empezó como prueba, ?prueba): la
+// de un asset (snow_mountain, de AbsoluteWitchCreations, CC BY 4.0). La forma
+// se pasa a una grilla de alturas cada 2 m; encima va lo del juego (el
+// cuerpo, la arena y la roca del suelo, la niebla, el cielo, la hora). El
+// camino ya viene en el asset: acá van la caída, los rellanos, la cima, el
+// clima por altura y las columnas. (Internamente se sigue llamando 'prueba':
+// con ese nombre están guardados los valores del panel y las partidas.)
+// Las de antes, legacy: ?legacy (mountain.ts) y ?rampa (course.ts).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';

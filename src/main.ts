@@ -117,11 +117,15 @@ async function main(): Promise<void> {
   // Que la pre-pantalla se vea antes de generar la montaña (tarda un momento).
   screens.bootProgress(0.03);
   await nextFrame();
+  // La montaña del juego: la del asset (assetMountain.ts; desde el 2026-12-07).
+  // Las de antes quedan como legacy: ?legacy, la procedural (mountain.ts), y
+  // ?rampa, la rampa de pruebas (course.ts). (?prueba, de cuando era una
+  // prueba, sigue andando: es la misma.)
   const useRamp = new URLSearchParams(location.search).has('rampa');
+  const useLegacy = new URLSearchParams(location.search).has('legacy');
   // ?grabado: arranca con el filtro de grabado (prueba).
   if (new URLSearchParams(location.search).has('grabado')) P.engrave = 1;
-  // ?prueba: la montaña de un asset (assetMountain.ts), sola, para probar la forma.
-  const useAsset = new URLSearchParams(location.search).has('prueba');
+  const useAsset = !useRamp && !useLegacy;
   let pruebaLook: Partial<typeof P> | undefined;
   if (useRamp) setTerrain(rampTerrain());
   else if (useAsset) {

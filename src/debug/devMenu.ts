@@ -94,8 +94,9 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       ? btn(box, 'Seguir donde estaba', '↵', { kind: 'resume' }, 'main')
       : btn(box, 'Desde la base', '↵', { kind: 'start' }, 'main');
     // Como el público: carga, título, opciones (recarga con ?intro).
-    // En la prueba (?prueba), sin salir de ella.
-    const keep = new URLSearchParams(location.search).has('prueba') ? 'prueba&' : '';
+    // En una montaña legacy, sin salir de ella.
+    const q = new URLSearchParams(location.search);
+    const keep = q.has('legacy') ? 'legacy&' : q.has('rampa') ? 'rampa&' : '';
     const toIntro = () => location.assign(`${location.pathname}?${keep}intro`);
     const toArrival = () => location.assign(`${location.pathname}?${keep}llegada`);
     const intro = document.createElement('button');
@@ -114,6 +115,24 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
     arr.innerHTML = '<kbd>L</kbd><span>La llegada (la piedra cae del cielo; después, a empujarla)</span>';
     arr.onclick = toArrival;
     box.appendChild(arr);
+    // Las otras montañas (legacy): la procedural y la rampa de pruebas.
+    const other = document.createElement('p');
+    other.className = 'foot';
+    other.style.marginTop = '8px';
+    const link = (label: string, query: string) => {
+      const a = document.createElement('a');
+      a.href = `${location.pathname}${query}`;
+      a.textContent = label;
+      a.style.color = 'inherit';
+      return a;
+    };
+    other.append(
+      keep ? 'Estás en una montaña legacy · ' : 'Legacy: ',
+      ...(keep
+        ? [link('volver a la del juego', '')]
+        : [link('la montaña procedural', '?legacy'), ' · ', link('la rampa', '?rampa')]),
+    );
+    box.appendChild(other);
 
     h('h3', 'Ir a');
     const sectors = document.createElement('div');
