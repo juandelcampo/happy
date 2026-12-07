@@ -139,6 +139,24 @@ const RING: Place[] = (() => {
   ];
 })();
 
+/** Donde cae la piedra en la montaña (ROUTE_START) y hacia dónde sale el camino (yaw): el anillo está armado alrededor. */
+const RING_AT = { x: 43.716, z: 486.01, yaw: 0.0714 };
+
+/**
+ * El mismo anillo en otro lugar: alrededor de (x, z), con el hueco de la
+ * montaña hacia donde sale el camino (yaw, como lookYaw: 0 hacia −Z) y el
+ * del llano del lado de enfrente.
+ */
+export function ringAround(x: number, z: number, yaw: number): Place[] {
+  const phi = RING_AT.yaw - yaw;
+  const c = Math.cos(phi), sn = Math.sin(phi);
+  return RING.map((p) => {
+    const at = p.at as { x: number; z: number };
+    const dx = at.x - RING_AT.x, dz = at.z - RING_AT.z;
+    return { ...p, at: { x: x + dx * c - dz * sn, z: z + dx * sn + dz * c }, worldYaw: (p.worldYaw ?? 0) - phi };
+  });
+}
+
 // Los rellanos: 1-3 en la base, 4 y 5 (el oasis) en la ladera; desde ahí,
 // los del macizo (massif.ts): el pueblo, las agujas, la escalera (tres), la
 // cornisa, la hondonada, los túneles, el agua quieta, el gran muro (tres),

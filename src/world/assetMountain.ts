@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
-import type { Place } from './propPlaces.ts';
+import { type Place, ringAround } from './propPlaces.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
@@ -184,7 +184,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
     return sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
   });
-  const places: Place[] = [...COLS, ...auto].map((c: { x: number; z: number; size?: number }, i) => {
+  const marks: Place[] = [...COLS, ...auto].map((c: { x: number; z: number; size?: number }, i) => {
     const size = c.size ?? 10;
     return {
       key: 'columns',
@@ -201,6 +201,10 @@ export async function assetTerrain(): Promise<TerrainDef> {
       block: 0.1 * size,
     };
   });
+  // Donde cae la piedra, el anillo de columnas del cráter (el del juego),
+  // con el hueco de la montaña hacia el rellano 1 y el del llano hacia donde
+  // se llega.
+  const places: Place[] = [...ringAround(START.x, START.z, towards(START, STOPS[0])), ...marks];
 
   return {
     name: 'prueba',
