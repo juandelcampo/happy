@@ -268,6 +268,8 @@ export class Inscriptions {
    * apoyar algo encima: props.ts perch). Cuando cargó la forma de las rocas.
    */
   tops(): Promise<{ x: number; y: number; z: number }[]> {
+    // Sin rocas grabadas (la montaña del asset), sin bajar la laja.
+    if (!this.faces.length) return Promise.resolve([]);
     return slabModel()
       .then(() => new Promise<void>((r) => setTimeout(r, 0)))
       .then(() => {

@@ -915,6 +915,8 @@ async function main(): Promise<void> {
       clearCheckpoint();
       savedLanding = -2;
     }
+    // El tema de los créditos se baja llegando arriba (no al arrancar).
+    if (terrain().progressAt(ascent.maxHeight) > 0.8) credits.preload();
     // El corte al espacio: arranca el tema con los créditos, y el mundo se calla.
     if (ascent.finale) {
       credits.start();

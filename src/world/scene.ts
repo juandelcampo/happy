@@ -591,6 +591,7 @@ function rockVariants() {
 
 /** Cambia la forma provisoria de las lajas por el modelo. */
 function loadSlab(meshes: THREE.InstancedMesh[]): void {
+  if (!meshes.length) return;
   slabModel()
     .then(({ geometry, material }) => {
       for (const m of meshes) {

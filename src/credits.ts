@@ -91,13 +91,16 @@ export class Credits {
     }
     parent.appendChild(this.root);
     this.music = new Audio(SONG);
-    this.music.preload = 'auto';
+    // Se baja cerca de la cima (preload), no al arrancar: son ~0,8 MB.
+    this.music.preload = 'none';
     onMix(() => this.setVolume(this.volume));
     element('musicaFinal', () => (this.music.paused ? 0 : this.music.volume));
   }
 
   /** Que el tema ya esté cargado cuando haga falta. */
   preload(): void {
+    if (this.music.preload === 'auto') return;
+    this.music.preload = 'auto';
     this.music.load();
   }
 

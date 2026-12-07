@@ -11,9 +11,15 @@ import { groundSlope, terrain } from './terrain.ts';
 // Mientras carga la roca escaneada (o si falla), una forma procedural.
 const GEOS = [3, 7, 11, 17].map((seed) => craggyGeometry(1, seed, false));
 let slab: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial } | null = null;
-slabModel()
-  .then((m) => (slab = m as typeof slab))
-  .catch(() => {});
+// La laja se baja con la primera roca que cae (donde no hay desprendimientos, nunca).
+let slabAsked = false;
+const askSlab = () => {
+  if (slabAsked) return;
+  slabAsked = true;
+  slabModel()
+    .then((m) => (slab = m as typeof slab))
+    .catch(() => {});
+};
 
 export class RockfallView {
   readonly group = new THREE.Group();
@@ -28,6 +34,7 @@ export class RockfallView {
   /** Por cuadro, después de rockfall.update. */
   sync(rf: Rockfall, dt: number, cam: THREE.PerspectiveCamera, viewHeight: number, light: THREE.Color): void {
     const seen = new Set<number>();
+    if (rf.rocks.length) askSlab();
     for (const r of rf.rocks) {
       if (r.delay > 0) continue;
       seen.add(r.id);
