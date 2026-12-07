@@ -64,15 +64,29 @@ interface Hand {
   normal: THREE.Vector3;
   offX: number;
   offY: number;
-  /** Un gesto, solo del dibujo (la física no cambia): 0 ninguno, 1 resbala en la piedra mojada, 2 se abre y se cierra (desentumecerse). */
-  anim: 0 | 1 | 2;
+  /**
+   * Un gesto, solo del dibujo (la física no cambia): 0 ninguno, 1 resbala en
+   * la piedra mojada, 2 se abre y se cierra (desentumecerse), 3 se corre a
+   * otro lugar de la piedra, 4 las dos juntas frente a la cara (calentarlas).
+   */
+  anim: 0 | 1 | 2 | 3 | 4;
   /** 0..1: por dónde va el gesto. */
   animT: number;
+  /** El resbalón termina secándose la mano en la ropa (abajo, fuera de cuadro). */
+  wipe: boolean;
+  /** Corrida sobre la piedra (m, en la vista): de dónde viene, a dónde va y dónde está. */
+  shiftFrom: THREE.Vector2;
+  shiftTo: THREE.Vector2;
+  shift: THREE.Vector2;
+  wasPlanted: boolean;
 }
 
 /** Cuánto dura cada gesto (s): el resbalón y desentumecerse. */
 const SLIP_S = 1.0;
+const WIPE_S = 2.6;
 const FLEX_S = 2.8;
+const SHIFT_S = 1.3;
+const WARM_S = 3.4;
 
 /** El suelo como se dibuja (con los cantos pulidos): lo que se apoya, se apoya acá. */
 function drawnGround(x: number, z: number): number {
@@ -94,6 +108,11 @@ export class Hands {
   private restT = 0;
   private flexIn = 0;
   private flexSide = 0;
+  /** Con nieve, quieto: cuánto falta para calentarse las manos. */
+  private warmIn = 8;
+  /** La piedra se trabó: el tirón hacia adelante (m, lo aplica la cámara) y la velocidad de antes. */
+  jolt = 0;
+  private prevSpeed = 0;
   private lookOn = false;
   private lookForce = false;
   private lookT = 0;
@@ -199,7 +218,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0 };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false };
   }
 
   /**
@@ -336,13 +355,28 @@ export class Hands {
    * largo de la piedra (down, m), los dedos (curl, flat y cuánto pesan: k) y
    * cuánto deja de apoyar (lift, 0..1).
    */
-  private gesture(h: Hand): { out: number; down: number; curl: number; flat: number; k: number; lift: number; fist: number } {
+  private gesture(h: Hand): { out: number; down: number; curl: number; flat: number; k: number; lift: number; fist: number; dy: number; cup: number } {
     const u = h.animT;
+    const none = { out: 0, down: 0, curl: 0, flat: 0, k: 0, lift: 0, fist: 0, dy: 0, cup: 0 };
     if (h.anim === 1) {
       // Resbala: se va de golpe unos centímetros para abajo, los dedos se
-      // abren y arrastran, y vuelve a subir a su lugar.
-      const e = smoothstep(0, 0.16, u) * (1 - smoothstep(0.4, 1, u));
-      return { out: 0.015 * Math.sin(Math.PI * u), down: 0.1 * e, curl: -0.12, flat: 1, k: 0.8 * e, lift: 0, fist: 0 };
+      // abren y arrastran, y vuelve a subir a su lugar. A veces, antes de
+      // volver, baja a secarse en la ropa (fuera de cuadro).
+      const v = h.wipe ? Math.min(1, u * (WIPE_S / SLIP_S)) : u;
+      const e = smoothstep(0, 0.16, v) * (1 - smoothstep(0.4, 1, v));
+      const wp = h.wipe ? smoothstep(0.3, 0.48, u) * (1 - smoothstep(0.8, 1, u)) : 0;
+      return { ...none, out: 0.015 * Math.sin(Math.PI * v) + 0.06 * wp, down: 0.1 * e, curl: lerp(-0.12, 0.3, wp), flat: 1 - wp, k: Math.max(0.8 * e, wp), lift: wp, dy: -0.55 * wp };
+    }
+    if (h.anim === 3) {
+      // Se corre: apenas se despega, va unos centímetros a otro lugar de la
+      // piedra y se vuelve a apoyar (queda ahí).
+      const e = Math.sin(Math.PI * u);
+      return { ...none, out: 0.022 * e, curl: 0.25, flat: 0.4, k: 0.6 * e, lift: 0.25 * e };
+    }
+    if (h.anim === 4) {
+      // Las dos juntas frente a la boca, ahuecadas, y vuelven.
+      const c = smoothstep(0, 0.22, u) * (1 - smoothstep(0.8, 1, u));
+      return { ...none, curl: 0.45, flat: 0.35, k: c, lift: c, cup: c };
     }
     if (h.anim === 2) {
       // Se despega, cierra el puño entero (el pulgar encima), lo aprieta un
@@ -353,9 +387,9 @@ export class Hands {
       const f = v - Math.floor(v);
       const c = v >= 3 ? 0 : smoothstep(0, 0.3, f) * (1 - smoothstep(0.55, 0.85, f));
       // Abierto, los dedos bien estirados (un poco para atrás).
-      return { out: 0.08 * e, down: 0.03 * e, curl: -0.2 * (1 - c), flat: 1 - c, k: e, lift: e, fist: c * e };
+      return { ...none, out: 0.08 * e, down: 0.03 * e, curl: -0.2 * (1 - c), flat: 1 - c, k: e, lift: e, fist: c * e };
     }
-    return { out: 0, down: 0, curl: 0, flat: 0, k: 0, lift: 0, fist: 0 };
+    return none;
   }
 
   private gripStyle(h: Hand, t: HandTarget, dt: number): void {
@@ -445,6 +479,8 @@ export class Hands {
       const i = Math.random() < 0.5 ? 0 : 1;
       this.hands[i].anim = 1;
       this.hands[i].animT = 0;
+      // Muy mojada, la mitad de las veces se la seca en la ropa antes de volver.
+      this.hands[i].wipe = wet > 0.5 && Math.random() < 0.5;
       this.onSlip(i);
     }
     // Quieto sosteniéndola, para recuperarse: cada tanto una mano (una y
@@ -455,23 +491,51 @@ export class Hands {
     else if (this.restT > 2.5 && !busy) {
       this.flexIn -= dt;
       if (this.flexIn <= 0) {
+        // Desentumecerse o correrse a otro lugar de la piedra (buscando dónde apoyar mejor).
         const h = this.hands[this.flexSide];
-        h.anim = 2;
         h.animT = 0;
+        if (Math.random() < 0.35) {
+          h.anim = 3;
+          h.shiftFrom.copy(h.shift);
+          h.shiftTo.set(h.side * (0.01 + Math.random() * 0.04), (Math.random() - 0.4) * 0.07);
+        } else h.anim = 2;
         this.flexSide = 1 - this.flexSide;
         this.flexIn = 2 + Math.random() * 3;
       }
     }
+    // Con nieve, quieto un rato: las dos juntas frente a la cara, a calentarlas.
+    const snowy = weather().snow;
+    if (resting && snowy > 0.35 && this.restT > 4 && !busy) {
+      this.warmIn -= dt;
+      if (this.warmIn <= 0) {
+        for (const h of this.hands) {
+          h.anim = 4;
+          h.animT = 0;
+        }
+        this.warmIn = 22 + Math.random() * 25;
+      }
+    }
     for (const h of this.hands) {
       if (!h.anim) continue;
-      // Si se suelta o empieza a empujar, el gesto se corta (desentumecerse).
-      if (!both || (h.anim === 2 && s.pushing)) h.animT = Math.max(h.animT, 0.85);
-      h.animT += dt / (h.anim === 1 ? SLIP_S : FLEX_S);
+      // Si se suelta o empieza a empujar, el gesto se corta (desentumecerse, calentarlas).
+      if (!both || ((h.anim === 2 || h.anim === 4) && s.pushing)) h.animT = Math.max(h.animT, 0.85);
+      h.animT += dt / (h.anim === 1 ? (h.wipe ? WIPE_S : SLIP_S) : h.anim === 3 ? SHIFT_S : h.anim === 4 ? WARM_S : FLEX_S);
+      if (h.anim === 3) h.shift.lerpVectors(h.shiftFrom, h.shiftTo, smoothstep(0.2, 0.8, h.animT));
       if (h.animT >= 1) {
         h.anim = 0;
         h.animT = 0;
+        h.wipe = false;
       }
     }
+    // La piedra se trabó empujando (frenó de golpe): un tirón que llega a los brazos y a la vista.
+    const decel = (this.prevSpeed - s.rockSpeed) / Math.max(dt, 1e-3);
+    if (contact && s.pushing && this.prevSpeed > 0.2 && decel > 2.5) {
+      const k = clamp((decel - 2.5) / 6, 0.2, 1);
+      this.jolt = Math.max(this.jolt, 0.045 * k);
+      s.shake = Math.max(s.shake, 0.35 * k);
+    }
+    this.prevSpeed = s.rockSpeed;
+    this.jolt *= Math.exp(-dt * 7);
 
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
@@ -521,9 +585,15 @@ export class Hands {
         h.touching = ch.planted;
         placed = true;
       } else if (contact && this.lowered < 0.5) {
+        // Una mano recién apoyada empieza sin corrida.
+        if (g.planted && !h.wasPlanted) h.shift.set(0, 0);
+        h.wasPlanted = g.planted;
         if (g.planted) {
           this.tmpW.set(g.local.x, g.local.y, g.local.z);
           rock.localToWorld(this.tmpW);
+          // Corrida a otro lugar de la piedra (solo se ve): se mueve en la
+          // vista y se vuelve a apoyar sobre la superficie.
+          if (h.shift.x || h.shift.y) this.tmpW.add(this.tmpD.set(h.shift.x, h.shift.y, 0).applyQuaternion(cam.quaternion));
           this.tmpN.set(g.normal.x, g.normal.y, g.normal.z).transformDirection(rock.matrixWorld);
           this.onSurface(this.tmpW, this.tmpN, rock);
           h.touching = placed = true;
@@ -557,12 +627,19 @@ export class Hands {
         }
         h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
         const gp = this.gesture(h);
-        if (gp.out || gp.down) {
+        if (gp.out || gp.down || gp.dy) {
           // Afuera, despegándose de la piedra; y abajo, a lo largo de ella.
           this.tmpD.set(0, -1, 0).addScaledVector(h.normal, h.normal.y).normalize();
           this.tmpP.addScaledVector(h.normal, gp.out).addScaledVector(this.tmpD, gp.down);
-          if (gp.lift > 0.3) h.touching = false;
+          this.tmpP.y += gp.dy;
+          this.tmpP.x += h.side * 0.12 * (gp.dy / -0.55);
         }
+        if (gp.cup > 0) {
+          // Frente a la boca, ahuecadas, las palmas hacia adentro.
+          this.tmpP.lerp(this.tmpD.set(h.side * 0.04, -0.12, -0.26), gp.cup);
+          h.normal.lerp(this.tmpD.set(h.side * 0.75, -0.15, -0.6).normalize(), gp.cup).normalize();
+        }
+        if (gp.lift > 0.3) h.touching = false;
         // Apoyada sigue a la piedra sin demora (si no, se metería en ella).
         if (h.touching) h.at.copy(this.tmpP);
         else h.at.lerp(this.tmpP, 1 - Math.exp(-dt * 30));
@@ -586,6 +663,8 @@ export class Hands {
     // Enrojecimiento con el cansancio (efecto de material, sin animar).
     const red = smoothstep(0.5, 1, s.fatigue);
     this.skin.color.setRGB(lerp(0.6, 0.72, red), lerp(0.42, 0.36, red), lerp(0.3, 0.28, red));
+    // Empujando al límite, las yemas se ponen blancas (la sangre se va de la punta).
+    this.rig?.setPress(this.hands[0].press, this.hands[1].press);
 
     if (this.rig) {
       this.group.updateMatrixWorld(true);

@@ -532,7 +532,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -569,6 +569,7 @@ uniform vec2 uDirt;
 uniform vec2 uWound;
 uniform float uPale;
 uniform float uDirtFloor;
+uniform vec2 uPress;
 varying float vPalm;
 varying vec2 vNail;
 varying vec3 vRegion;
@@ -583,6 +584,9 @@ float wNoise(vec3 x) {
 // Piel: más pálida (menos saturada y un poco más clara, apenas fría).
 float wLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
 diffuseColor.rgb = mix(diffuseColor.rgb, wLum * vec3(1.1, 1.04, 1.02), uPale);
+// Haciendo toda la fuerza, las yemas blancas (y un poco los nudillos).
+float wBlanch = smoothstep(0.7, 1.0, mix(uPress.x, uPress.y, clamp(vRegion.z, 0.0, 1.0))) * smoothstep(0.5, 1.0, clamp(vRegion.y, 0.0, 1.0));
+diffuseColor.rgb = mix(diffuseColor.rgb, wLum * vec3(1.32, 1.22, 1.1) + 0.03, wBlanch * 0.6);
 // La malla viene ×100: q queda en unidades de ~1,3 mm. Manchas de tierra de
 // 2-3 cm, heridas más finas.
 vec3 q = vRest * 100.0;
@@ -736,6 +740,11 @@ roughnessFactor = mix(roughnessFactor, 0.5, gBone);`);
       pos(a.lower, out[i * 3 + 1]);
       pos(a.hand, out[i * 3 + 2]);
     });
+  }
+
+  /** Cuánta fuerza hace cada mano (0..1): al límite, las yemas se ponen blancas. */
+  setPress(l: number, r: number): void {
+    this.wear.uPress.value.set(l, r);
   }
 
   /** Mojada por la lluvia (0..1): la piel brilla un poco. */

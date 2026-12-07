@@ -131,9 +131,12 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   // que se oye (audio). Sin audio todavía, una onda más rápida y profunda
   // con el cansancio.
   const breathRate = 0.25 + s.fatigue * 0.6;
+  // Agitado, el pecho se llena más: sube más y va un poco hacia adelante
+  // (con las manos en la piedra, los brazos lo acompañan).
   const breath = s.breathLift >= 0
-    ? (s.breathLift - 0.3) * 0.03
-    : Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.012);
+    ? (s.breathLift - 0.3) * (0.022 + 0.03 * s.fatigue)
+    : Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.016);
+  const breathFwd = breath * 0.45;
 
   // Temblor de la vista con cansancio alto.
   // Temblor de la vista: cansancio alto, la correa, o empujar con toda la fuerza.
@@ -183,7 +186,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inRise = s.phase === 'contact' || s.phase === 'engaging' ? rise : 0;
   const ct = smoothstep(0, 1, s.climbT);
   // Contra lo que no se sube caminando, el cuerpo se agacha hacia la ladera.
-  const fwd = lunge + inLean + s.balk * 0.1;
+  const fwd = lunge + inLean + s.balk * 0.1 + breathFwd;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),

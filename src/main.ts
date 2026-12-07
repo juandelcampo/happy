@@ -1106,7 +1106,7 @@ async function main(): Promise<void> {
     // El pecho sigue a las respiraciones que se oyen.
     s.breathLift = audio ? audio.breathLift() : -1;
     profiler.cpu('s:camera', true);
-    placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean, hands.dip, hands.climbLean, hands.rise);
+    placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean + hands.jolt, hands.dip, hands.climbLean, hands.rise);
     profiler.cpu('s:camera', false);
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
