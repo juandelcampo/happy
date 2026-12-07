@@ -107,6 +107,13 @@ const ANIM_SPEED = { push: 0.28 };
 const SPRINT_FROM = 2.9, SPRINT_TO = 3.8;
 /** Caminar, trotar y correr: su paso lo marca el del juego (stepPhase). */
 const GAITS = ['walk', 'jog', 'sprint'] as const;
+/**
+ * Caminando de costado o en diagonal, el cuerpo gira hacia donde va hasta
+ * este ángulo (rad, ~70°) y la cabeza sigue mirando adonde mira la cámara.
+ * Hacia atrás (más de BACK_FROM del frente) camina de espaldas: la
+ * caminata al revés.
+ */
+const TURN_MAX = 1.22, BACK_FROM = 1.75;
 type Gait = (typeof GAITS)[number];
 /** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
 const ANKLE = 0.1 * SCALE;
@@ -387,11 +394,13 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
 }
 
 /**
- * En qué momento de la animación (0..1) apoya cada pie: el cuadro en que
- * baja al 5 % más bajo de su recorrido (toca el suelo). Las animaciones
- * son en el lugar y traen dos pasos por vuelta.
+ * En qué momento de la animación (0..1) apoya cada pie (izquierdo,
+ * derecho): el cuadro en que baja al 5 % más bajo de su recorrido (toca el
+ * suelo). Con `lift`, en cuál se despega la punta (el talón sube antes):
+ * reproducida al revés, es donde apoya, de punta. Las animaciones son en el lugar y traen dos pasos
+ * por vuelta.
  */
-function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, root: THREE.Object3D, feet: THREE.Object3D[]): [number, number] {
+function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, root: THREE.Object3D, feet: THREE.Object3D[], lift = false): [number, number] {
   const N = 240;
   const dur = action.getClip().duration;
   const ys = feet.map(() => new Float32Array(N));
@@ -406,10 +415,10 @@ function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, r
   return ys.map((y) => {
     let lo = Infinity, hi = -Infinity;
     for (const v of y) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
-    const thr = lo + 0.05 * (hi - lo);
+    const thr = lo + (lift ? 0.25 : 0.05) * (hi - lo); // despegarse: la punta, no el talón
     for (let i = 0; i < N; i++) {
       const prev = y[(i + N - 1) % N];
-      if (prev >= thr && y[i] < thr) return (i - 1 + (prev - thr) / (prev - y[i])) / N;
+      if (lift ? prev < thr && y[i] >= thr : prev >= thr && y[i] < thr) return (i - 1 + (prev - thr) / (prev - y[i])) / N;
     }
     return 0;
   }) as [number, number];
@@ -418,12 +427,14 @@ function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, r
 /**
  * El momento de la animación (0..1) para un paso del juego: en stepPhase
  * 0, 2π, 4π… apoya el pie izquierdo; en π, 3π… el derecho (ahí suena la
- * pisada y baja la cámara). Entre uno y otro, a ritmo parejo.
+ * pisada y baja la cámara). Entre uno y otro, a ritmo parejo. `back`: la
+ * animación al revés (`[l, r]`, donde se despega cada pie).
  */
-function gaitTime(stepPhase: number, [l, r]: [number, number]): number {
+function gaitTime(stepPhase: number, [l, r]: [number, number], back = false): number {
   const p = (((stepPhase / Math.PI) % 2) + 2) % 2; // 0..2
-  const half = (a: number, b: number) => (((b - a) % 1) + 1) % 1;
-  const u = p < 1 ? l + p * half(l, r) : r + (p - 1) * half(r, l);
+  // De un pie al otro, hacia adelante en la animación (o hacia atrás).
+  const span = (a: number, b: number) => ((((back ? a - b : b - a) % 1) + 1) % 1) * (back ? -1 : 1);
+  const u = p < 1 ? l + p * span(l, r) : r + (p - 1) * span(r, l);
   return u - Math.floor(u);
 }
 
@@ -498,6 +509,11 @@ export class ShadowBody {
   private speed = 0; // m/s del cuerpo, suavizada
   /** Dónde apoya cada pie (izquierdo, derecho) en caminar, trotar y correr. */
   private falls = {} as Record<Gait, [number, number]>;
+  /** Lo mismo para caminar de espaldas: donde se despega cada pie. */
+  private fallsBack: [number, number] = [0, 0.5];
+  private vel = { x: 0, z: 0 }; // m/s, suavizada
+  private turn = 0; // cuánto se gira el cuerpo respecto de la mirada (rad)
+  private back = false; // caminando de espaldas
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
@@ -790,6 +806,7 @@ export class ShadowBody {
     actions.idle.setEffectiveWeight(0); // que no se mezcle al medir
     for (const g of GAITS) {
       this.falls[g] = footfalls(mixer, actions[g], root, [bones.foot_l, bones.foot_r]);
+      if (g === 'walk') this.fallsBack = footfalls(mixer, actions[g], root, [bones.foot_l, bones.foot_r], true);
       actions[g].timeScale = 0; // su tiempo lo pone el paso (update)
     }
     actions.idle.setEffectiveWeight(1);
@@ -820,14 +837,32 @@ export class ShadowBody {
       return;
     }
     const contact = s.phase === 'contact' || s.phase === 'engaging';
-    const yaw = contact ? s.bodyYaw : s.lookYaw;
 
     // Velocidad real del cuerpo.
     if (this.lastPos && dt > 0) {
-      const v = Math.hypot(s.pos.x - this.lastPos.x, s.pos.z - this.lastPos.z) / dt;
-      this.speed += (Math.min(v, 6) - this.speed) * (1 - Math.exp(-dt * 5));
+      const ks = 1 - Math.exp(-dt * 5);
+      const vx = (s.pos.x - this.lastPos.x) / dt, vz = (s.pos.z - this.lastPos.z) / dt;
+      const v = Math.hypot(vx, vz);
+      this.speed += (Math.min(v, 6) - this.speed) * ks;
+      this.vel.x += (vx - this.vel.x) * ks;
+      this.vel.z += (vz - this.vel.z) * ks;
     }
     this.lastPos = { x: s.pos.x, z: s.pos.z };
+
+    // Hacia dónde mira el cuerpo. Caminando, hacia donde va (de costado se
+    // gira, de espaldas camina al revés) y la cabeza mira con la cámara.
+    let turnTo = 0;
+    const vlen = Math.hypot(this.vel.x, this.vel.z);
+    if (!contact && s.phase === 'walking' && vlen > 0.15) {
+      let rel = Math.atan2(-this.vel.x, -this.vel.z) - s.lookYaw; // adelante es -sin, -cos
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      // Con un margen para no ir y venir entre las dos cerca de lo lateral.
+      this.back = Math.abs(rel) > (this.back ? BACK_FROM - 0.2 : BACK_FROM);
+      if (this.back) rel = Math.atan2(Math.sin(rel - Math.PI), Math.cos(rel - Math.PI));
+      turnTo = THREE.MathUtils.clamp(rel, -TURN_MAX, TURN_MAX) * THREE.MathUtils.smoothstep(vlen, 0.15, 0.5);
+    } else if (vlen < 0.1) this.back = false;
+    this.turn += (turnTo - this.turn) * (1 - Math.exp(-dt * 6));
+    const yaw = contact ? s.bodyYaw : s.lookYaw + this.turn;
 
     // Qué animación: con la piedra, la de empujar (también sosteniendo);
     // caminando, según la velocidad; si no, quieto.
@@ -858,7 +893,10 @@ export class ShadowBody {
     // la pisada, baja la cámara): el pie no patina y quieto no sigue andando.
     // Empujando, al paso de la piedra; sosteniendo sin empujar, casi quieta
     // (la pose de hacer fuerza).
-    for (const g of GAITS) rig.actions[g].time = gaitTime(s.stepPhase, this.falls[g]) * rig.actions[g].getClip().duration;
+    for (const g of GAITS) {
+      const back = this.back && g === 'walk'; // de espaldas no se corre
+      rig.actions[g].time = gaitTime(s.stepPhase, back ? this.fallsBack : this.falls[g], back) * rig.actions[g].getClip().duration;
+    }
     rig.actions.push.timeScale = s.pushing
       ? THREE.MathUtils.clamp(Math.max(0, s.rockSpeedAlong) / ANIM_SPEED.push, 0.25, 1.6)
       : 0.05;

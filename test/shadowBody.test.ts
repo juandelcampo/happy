@@ -355,3 +355,41 @@ test('caminando y corriendo, el pie apoya cuando el juego da el paso (suena la p
     assert.ok(checked > 4);
   }
 });
+
+test('de costado el cuerpo se gira hacia donde va; de espaldas camina al revés, al paso', () => {
+  const w = setup();
+  const rig = () => (w.sb as unknown as { rig: { root: THREE.Object3D; bones: Record<string, THREE.Bone> } }).rig;
+  // Mira a -Z; derecha es +X, atrás es +Z. De espaldas hacia atrás a la
+  // izquierda, la espalda va hacia allá: el frente, adelante a la derecha.
+  for (const [dx, dz, want] of [[1, 0, 70], [0, 1, 0], [-0.7, 0.7, 45]] as const) {
+    const s = standing(0, 0);
+    const hist: number[][] = [];
+    let checked = 0;
+    for (let i = 0; i < 300; i++) {
+      const dt = 1 / 60, moved = 1.4 * dt;
+      const before = Math.floor(s.stepPhase / Math.PI);
+      s.pos.x += dx * moved;
+      s.pos.z += dz * moved;
+      s.stepPhase += (moved / 0.7) * Math.PI;
+      w.cam.position.set(s.pos.x, EYE, s.pos.z);
+      w.cam.rotation.set(s.pitch, s.lookYaw, 0, 'YXZ');
+      w.cam.updateMatrixWorld();
+      w.sb.update(s, w.cam, w.rock, dt);
+      w.sb.group.updateMatrixWorld(true);
+      const B = rig().bones;
+      hist.push([B.foot_l.getWorldPosition(new THREE.Vector3()).y, B.foot_r.getWorldPosition(new THREE.Vector3()).y]);
+      const step = Math.floor(s.stepPhase / Math.PI);
+      if (i < 90 || step === before) continue;
+      const f = step % 2 === 0 ? 0 : 1;
+      const now = hist[hist.length - 1][f], earlier = hist[hist.length - 5][f];
+      // De espaldas apoya de punta: el tobillo, algo más alto.
+      assert.ok(now < (dz > 0.5 ? 0.2 : 0.16) && earlier > now + 0.02, `(${dx}, ${dz}): el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
+      checked++;
+    }
+    assert.ok(checked > 4);
+    // El modelo mira a +Z local; girado a la derecha, su frente va hacia +X.
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rig().root.quaternion);
+    const deg = (Math.atan2(fwd.x, -fwd.z) * 180) / Math.PI;
+    assert.ok(Math.abs(deg - want) < 8, `(${dx}, ${dz}): el cuerpo mira a ${deg.toFixed(0)}°, se esperaba ${want}°`);
+  }
+});
