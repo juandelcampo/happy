@@ -1132,6 +1132,8 @@ async function main(): Promise<void> {
     post.engraveDark = P.engraveDark;
     post.engraveLines = P.engraveLines;
     post.dore = P.dore;
+    post.gradeHue = P.gradeHue / 360;
+    post.gradeAmount = P.gradeAmount;
     post.doreContrast = P.doreContrast;
     post.doreLift = P.doreLift;
     post.doreCool = P.doreCool;

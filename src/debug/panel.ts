@@ -248,6 +248,8 @@ export class DebugPanel {
     ren.add(P, 'engraveLines', 0, 1, 0.05).name('grabado: cuánta línea');
     ren.add(P, 'engravePitch', 1.5, 6, 0.25).name('grabado: líneas (px)');
     ren.add(P, 'engraveDark', 0.6, 2.5, 0.05).name('grabado: oscuridad');
+    ren.add(P, 'gradeAmount', 0, 1, 0.01).name('color: tono general (cuánto)');
+    ren.add(P, 'gradeHue', 0, 360, 1).name('color: tono general (cuál)');
     ren.add(P, 'dore', 0, 1, 0.05).name('Doré: tono');
     ren.add(P, 'doreContrast', 1, 2, 0.05).name('Doré: sombras hondas');
     ren.add(P, 'doreLift', 0.8, 1.6, 0.05).name('Doré: luces abiertas');

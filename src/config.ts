@@ -12,6 +12,8 @@ export const P = {
   engravePitch: 2.5, // px de pantalla entre líneas
   engraveDark: 1.15, // cuánto se oscurece (1 = igual)
   // Luz de Doré a color (post.ts y sky.ts) y paredes de roca (terrainMesh.ts).
+  gradeHue: 32, // el tono general: hacia qué color (grados; 32: ámbar, el polvo de Blade Runner 2049)
+  gradeAmount: 0, // ... y cuánto (0: la imagen como sale; 1: toda de ese color)
   dore: 0, // 0 apaga el ajuste de tono (Juan lo prefirió apagado, 2026-12-05)
   doreContrast: 1.35, // contraste debajo del tono medio: sombras más hondas
   doreLift: 1.1, // contraste arriba del tono medio: las luces se abren
