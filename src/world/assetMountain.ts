@@ -9,7 +9,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
 
-/** Alto (m): el de la nuestra. */
+/** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
+const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
 const HEIGHT = 320;
 const CELL = 2;
 const EXT = 640;
@@ -47,7 +48,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // A la escala de la nuestra, centrada, con el pie en 0.
   const box = new THREE.Box3().setFromObject(root);
   const k = HEIGHT / (box.max.y - box.min.y);
-  root.scale.setScalar(k);
+  root.scale.set(k, k * TALL, k);
   root.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(root);
   root.position.set(-(b2.min.x + b2.max.x) / 2, -b2.min.y, -(b2.min.z + b2.max.z) / 2);
@@ -133,6 +134,11 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const path = [START, ...STOPS, SUMMIT];
   const landings: Landing[] = STOPS.map((l, i) => ({ name: l.name, x: l.x, z: l.z, yaw: towards(l, path[i + 2]) }));
   const summitY = heightAt(SUMMIT.x, SUMMIT.z);
+  // El clima (weather.ts va por la altura de las nubes): la lluvia entra
+  // despacio desde el rellano 2 (bottom × 0,55); la tormenta de nieve, desde
+  // el 4 (top + 12). Más arriba queda nevando y el cielo se abre.
+  const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
+  const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
 
   return {
     name: 'prueba',
@@ -149,6 +155,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     },
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
+    clouds,
     obstacles: [],
     pebblesIn: () => [],
     start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
