@@ -44,6 +44,7 @@ import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockCon
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
 import { Hands } from './player/hands.ts';
 import { ShadowBody } from './player/shadowBody.ts';
+import { BreathVapor } from './render/breathVapor.ts';
 import { WeatherAudio } from './audio/weatherAudio.ts';
 import { resetWeather, updateWeather, weather } from './world/weather.ts';
 import { WeatherFx } from './world/weatherFx.ts';
@@ -244,6 +245,9 @@ async function main(): Promise<void> {
   // El cuerpo no se ve, pero proyecta sombra.
   const shadowBody = new ShadowBody();
   world.scene.add(shadowBody.group);
+  const vapor = new BreathVapor();
+  world.scene.add(vapor.group);
+  const vaporTint = new THREE.Color();
   // El clima: lluvia, nieve, nubes y el suelo mojado. Los brazos y el cuerpo
   // de la sombra no se mojan (sus colores los maneja cada uno).
   // La piedra se moja aparte (abajo): le llueve encima, se moja antes que el suelo y tarda en secarse.
@@ -1122,6 +1126,18 @@ async function main(): Promise<void> {
     profiler.cpu('s:camera', true);
     placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean + hands.jolt, hands.dip, hands.climbLean, hands.rise);
     profiler.cpu('s:camera', false);
+    {
+      // El vaho, en el frío: del color del aire del lugar, un poco más claro.
+      const w = weather();
+      const fog = world.scene.fog as THREE.Fog | null;
+      if (fog) {
+        // Gris claro con la luz del lugar (el vaho es blanco): del aire, el brillo; del color, un poco.
+        const lum = 0.2126 * fog.color.r + 0.7152 * fog.color.g + 0.0722 * fog.color.b;
+        vaporTint.setScalar(Math.min(1, lum * 1.25)).lerp(fog.color, 0.25);
+      }
+      camera.updateMatrixWorld();
+      vapor.update(camera, paused ? 0 : sdt, smoothstep(0.05, 0.35, w.snow) * (s.tumble > 0 ? 0 : 1), s.breathLift, Math.max(s.fatigue, s.pushing ? s.effort : 0), w.windX * w.wind * 6, w.windZ * w.wind * 6, vaporTint);
+    }
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.
       camera.getWorldPosition(earPos);
