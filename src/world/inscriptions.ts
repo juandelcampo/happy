@@ -162,7 +162,8 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
  * 2026-12-07): la clave es la de `carve` en propPlaces.ts.
  */
 const CARVED: Record<string, { greek: string[]; sub: Text; wear: number }> = {
-  hope: { greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'], sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'), wear: 0.42 },
+  // Menos gastada: sobre la piedra manchada de la columna casi no se veía.
+  hope: { greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'], sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'), wear: 0.2 },
   alone: { greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'], sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'), wear: 0.38 },
   notYours: { greek: ['ΟΥΤΟΣ Ο ΛΙΘΟΣ', 'ΟΥ ΣΟΣ ΕΣΤΙΝ'], sub: L('Esta no es tu piedra.', 'This is not your stone.'), wear: 0.36 },
   doing: {
@@ -273,6 +274,8 @@ interface Face {
   paint: boolean;
   /** Hondo de la proyección (m): en una columna, que alcance la curva de los costados. */
   depth?: number;
+  /** El arriba del texto, si es otro (una columna: hacia su punta, aunque esté acostada). */
+  up?: THREE.Vector3;
   decal: THREE.Mesh | null;
   entry: Inscription | null;
 }
@@ -505,7 +508,9 @@ export class Inscriptions {
   /**
    * Una frase tallada en un objeto ya puesto (las columnas de la montaña del
    * juego): en la cara que mira hacia `from` (donde se para el que lee), a la
-   * altura de los ojos si está en pie y en el medio si está acostada.
+   * altura de los ojos si está en pie y en el medio si está acostada. Siempre
+   * como si estuviera en pie: los renglones dan la vuelta al fuste y las
+   * letras miran hacia la punta.
    */
   carveOn(obj: THREE.Object3D, phrase: string, from: { x: number; z: number }): void {
     const ph = CARVED[phrase];
@@ -523,11 +528,12 @@ export class Inscriptions {
     const standing = size.y > Math.max(size.x, size.z);
     // Radio del fuste: la mitad de lo más angosto.
     const radius = Math.min(size.x, size.y, size.z) / 2;
-    const center = new THREE.Vector3(c.x, standing ? Math.min(box.max.y - 0.5, heightAt(c.x, c.z) + 1.7) : c.y + radius * 0.25, c.z);
+    const center = new THREE.Vector3(c.x, standing ? Math.min(box.max.y - 0.5, heightAt(c.x, c.z) + 1.7) : c.y + radius * 0.4, c.z);
     const toReader = new THREE.Vector3(from.x - c.x, 0, from.z - c.z).normalize();
-    // Que no se doble demasiado sobre la curva: a lo sumo ~1,3 radios de ancho
-    // si el texto corre alrededor (en pie); acostada, corre a lo largo.
-    const maxW = standing ? Math.min(1.5, radius * 1.3) : Math.min(1.7, radius * 2.2);
+    // Hacia la punta de la columna (lo de adentro del volcado está en pie).
+    const axis = new THREE.Vector3(0, 1, 0).transformDirection((obj.children[0] ?? obj).matrixWorld);
+    // Que no se doble demasiado sobre la curva: el texto da la vuelta al fuste.
+    const maxW = Math.min(1.6, radius * 1.5);
     this.faces.push({
       mesh: m,
       geometry: null,
@@ -540,6 +546,7 @@ export class Inscriptions {
       map: greekTexture(ph.greek, ph.wear),
       paint: false,
       depth: radius * 1.2,
+      up: axis,
       decal: null,
       entry: this.entry(ph.sub),
     });
@@ -572,7 +579,7 @@ export class Inscriptions {
     if (!sp) return;
     const n = sp.normal;
     // Arriba del texto: hacia el cielo; en una cara que mira al cielo, lejos de quien lee.
-    const want = Math.abs(n.y) < 0.75 ? WORLD_UP : f.away;
+    const want = f.up ?? (Math.abs(n.y) < 0.75 ? WORLD_UP : f.away);
     const up = want.clone().addScaledVector(n, -want.dot(n)).normalize();
     const side = new THREE.Vector3().crossVectors(up, n).normalize();
     side.applyAxisAngle(n, f.roll);
