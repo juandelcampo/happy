@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
+import type { Place } from './propPlaces.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
@@ -146,6 +147,28 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
   const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
   const lastY = heightAt(STOPS[STOPS.length - 1].x, STOPS[STOPS.length - 1].z);
+  // Para ubicarse (con la niebla no se sabe dónde está el rellano): una
+  // columna en pie al costado de cada uno, del lado más parejo, a 8 m.
+  const places: Place[] = STOPS.map((l, i) => {
+    const n = path[i + 2], dx = n.x - l.x, dz = n.z - l.z, d = Math.hypot(dx, dz) || 1;
+    const y = heightAt(l.x, l.z);
+    const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
+    const at = sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
+    return {
+      key: 'columns',
+      at,
+      size: 10,
+      byHeight: true,
+      part: 0,
+      sink: 0.4,
+      worldYaw: i * 1.7,
+      scale3: [0.8, 1, 0.8],
+      color: 0xe2d4bc,
+      bright: 5.5,
+      dirt: 0.35,
+      block: 1.0,
+    };
+  });
 
   return {
     name: 'prueba',
@@ -163,6 +186,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
     clouds,
+    places,
     // Sin el mar de nubes.
     cloudSea: false,
     // Todo el principio, hasta el rellano 2: viento con arena (sin que llegue

@@ -279,6 +279,8 @@ function frame(x: number, z: number, tx: number, tz: number, cx: number, cz: num
 
 /** Dónde queda cada cosa (los rellanos y la ruta de la montaña). */
 export function resolvePlaces(): Resolved[] {
+  const own = terrain().places;
+  if (own) return own.flatMap((place) => ('x' in place.at ? [{ place, x: place.at.x, z: place.at.z, yaw: place.worldYaw ?? 0 }] : []));
   const d = routeData();
   if (!d) return [];
   const { route, cum, summit } = d;

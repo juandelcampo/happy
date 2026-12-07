@@ -148,6 +148,8 @@ export interface TerrainDef {
   rainGrey?: number;
   /** 0..1: la tormenta de nieve más cerrada y blanca (0: la de siempre). */
   whiteout?: number;
+  /** Objetos propios de este terreno, puestos en x/z (en vez de los de la montaña). */
+  places?: import('./propPlaces.ts').Place[];
   /** La cueva (mountain.ts CAVE): boca en el piso, t a lo largo, n hacia adentro; len 0 = no hay. */
   cave?: { landing: number; halfW: number; height: number; len: number; lip: number; cut: number; x: number; z: number; y: number; tx: number; tz: number; nx: number; nz: number };
   /** 0..1: cara cortada a plomo por alguien (lisa, sin relieve); los cortes de massif.ts. */
