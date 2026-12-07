@@ -145,6 +145,7 @@ export class TerrainMesh {
 
   /** Rearma ya los bloques de alrededor (el terreno cambió ahí). */
   rebuildNear(x: number, z: number, r: number): void {
+    forgetHeights();
     for (const c of this.near(x, z, r)) this.build(c);
     this.regroup();
   }
@@ -156,6 +157,7 @@ export class TerrainMesh {
    * cambió de detalle, se rearma.
    */
   bakeNear(x: number, z: number, r: number): () => void {
+    forgetHeights();
     const baked = this.near(x, z, r).map((c) => ({ c, step: c.step, geo: this.geometry(c) }));
     return () => {
       for (const { c, step, geo } of baked) {
@@ -216,11 +218,22 @@ export class TerrainMesh {
     const cliffW = new Float32Array(gridCount + skirtCount);
     const water = runoffReady();
     const rgb: [number, number, number] = [0, 0, 0];
-    const e = Math.max(0.5, step * 0.5);
-    // La que se ve (la cueva no se cava en el dibujo).
-    const H = T.renderHeightAt ?? T.heightAt;
+    // La que se ve (la cueva no se cava en el dibujo), guardada por metro:
+    // los bloques vecinos y los otros detalles comparten los puntos.
+    const H = cachedHeight(T);
     // Los cantos, pulidos (de cerca): la grilla de este bloque y un margen.
     const pol = polish(T, H, x0, z0, (x1 - x0) / nx, (z1 - z0) / nz, cols, rows, step);
+    // Las alturas de la grilla y un borde (de ahí salen las pendientes: no
+    // se vuelve a medir el terreno). Con el pulido, ya están (sin pulir).
+    const gm = pol ? pol.m : 1, gW = cols + 2 * gm;
+    let G: Float32Array;
+    if (pol) G = pol.base;
+    else {
+      G = new Float32Array(gW * (rows + 2 * gm));
+      for (let j = 0; j < rows + 2 * gm; j++)
+        for (let i = 0; i < gW; i++) G[j * gW + i] = H(x0 + ((x1 - x0) * (i - gm)) / nx, z0 + ((z1 - z0) * (j - gm)) / nz);
+    }
+    const gdx = (x1 - x0) / nx, gdz = (z1 - z0) / nz;
     for (let iz = 0; iz < rows; iz++) {
       const z = z0 + ((z1 - z0) * iz) / nz;
       for (let ix = 0; ix < cols; ix++) {
@@ -230,7 +243,8 @@ export class TerrainMesh {
         // de un solo punto, una pared que corre en diagonal a la grilla cae
         // arriba o abajo de vértice en vértice, y el borde contra el cielo
         // sale en escalones.
-        let y = pol ? pol.h[(iz + pol.m) * pol.w + ix + pol.m] : H(x, z);
+        const gk = (iz + gm) * gW + ix + gm;
+        let y = pol ? pol.h[gk] : G[gk];
         if (step >= 4 && !pol) {
           const q = step * 0.3;
           y = (2 * y + H(x - q, z - q) + H(x + q, z - q) + H(x - q, z + q) + H(x + q, z + q)) / 6;
@@ -242,15 +256,15 @@ export class TerrainMesh {
           gx = (pol.h[k + 1] - pol.h[k - 1]) / (2 * pol.dx);
           gz = (pol.h[k + pol.w] - pol.h[k - pol.w]) / (2 * pol.dz);
         } else {
-          gx = (H(x + e, z) - H(x - e, z)) / (2 * e);
-          gz = (H(x, z + e) - H(x, z - e)) / (2 * e);
+          gx = (G[gk + 1] - G[gk - 1]) / (2 * gdx);
+          gz = (G[gk + gW] - G[gk - gW]) / (2 * gdz);
         }
         // Al pie o en el borde de una pared, la pendiente de cerca es la del
         // suelo, pero la malla une este punto con el de al lado, ya en la
         // pared: con esa normal la pared se iluminaba como si fuera llana
         // (manchas claras). Si la de la malla es más empinada, vale esa.
-        const gx2 = (H(x + step, z) - H(x - step, z)) / (2 * step);
-        const gz2 = (H(x, z + step) - H(x, z - step)) / (2 * step);
+        const gx2 = (G[gk + 1] - G[gk - 1]) / (2 * gdx);
+        const gz2 = (G[gk + gW] - G[gk - gW]) / (2 * gdz);
         if (!pol && gx2 * gx2 + gz2 * gz2 > (gx * gx + gz * gz) * 1.5 + 0.5) { gx = gx2; gz = gz2; }
         // Pared (0..1) a la escala de la malla: la cara de cada triángulo
         // sola, en una pared en diagonal, alterna empinado y llano (dientes).
@@ -383,6 +397,35 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
  * detalle que la malla y queda por encima: lo que se apoya en el suelo se
  * apoya acá, si no flota.
  */
+/**
+ * Alturas del dibujo ya medidas, una por metro (NaN: todavía no). Se
+ * borran cuando el terreno cambia (rebuildNear, bakeNear).
+ */
+let HCACHE: Float32Array | null = null;
+let hcX0 = 0, hcZ0 = 0, hcW = 0, hcH = 0;
+function cachedHeight(T: ReturnType<typeof terrain>): (x: number, z: number) => number {
+  const H = T.renderHeightAt ?? T.heightAt;
+  if (!HCACHE) {
+    const b = T.bounds;
+    hcX0 = Math.floor(b.xMin) - 16; hcZ0 = Math.floor(b.zMin) - 16;
+    hcW = Math.ceil(b.xMax) + 16 - hcX0 + 1; hcH = Math.ceil(b.zMax) + 16 - hcZ0 + 1;
+    HCACHE = new Float32Array(hcW * hcH).fill(NaN);
+  }
+  const C = HCACHE;
+  return (x, z) => {
+    const i = x - hcX0, j = z - hcZ0;
+    if (!Number.isInteger(i) || !Number.isInteger(j) || i < 0 || j < 0 || i >= hcW || j >= hcH) return H(x, z);
+    const k = j * hcW + i;
+    let v = C[k];
+    if (v !== v) C[k] = v = H(x, z);
+    return v;
+  };
+}
+/** El terreno cambió: las alturas guardadas no valen. */
+function forgetHeights(): void {
+  HCACHE?.fill(NaN);
+}
+
 /** Las alturas de los bloques de cerca tal como se dibujan (con el pulido), por bloque. */
 const DRAWN = new Map<string, { x0: number; z0: number; cols: number; rows: number; dx: number; dz: number; ys: Float32Array }>();
 
@@ -702,13 +745,13 @@ function groundMaterial(): THREE.MeshStandardMaterial {
  * (c: el paso). Cuánto, en cada lugar, lo dice el terreno (polishAt: donde
  * se pisa, nada). R = 3,5 m × P.terrainRound.
  */
-const POLISH_DROP = 2.5; // m: lo más que baja un canto
-const POLISH_FILL = 1.5; // m: lo más que se llena un rincón
+const POLISH_DROP = 4; // m: lo más que baja un canto
+const POLISH_FILL = 3; // m: lo más que se llena un rincón
 const POLISH_REACH = 12; // m de margen alrededor del bloque
 function polish(
   T: ReturnType<typeof terrain>, H: (x: number, z: number) => number,
   x0: number, z0: number, dx: number, dz: number, cols: number, rows: number, step: number,
-): { h: Float32Array; w: number; m: number; dx: number; dz: number } | null {
+): { h: Float32Array; base: Float32Array; w: number; m: number; dx: number; dz: number } | null {
   if (!(P.terrainRound > 0) || !T.polishAt || step > 4) return null;
   const R = 3.5 * P.terrainRound;
   const m = Math.ceil(POLISH_REACH / step) + 1;
@@ -746,5 +789,5 @@ function polish(
       }
     if (!active) break;
   }
-  return { h, w, m, dx, dz };
+  return { h, base, w, m, dx, dz };
 }

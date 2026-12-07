@@ -544,6 +544,16 @@ const CREST = new Float32Array(STRIDE * STRIDE);
 /** Distancia a la ruta (m) y la altura de su punto más cercano (sculptRock): para no pulir donde se pisa. */
 const ROUTE_DIST = new Float32Array(STRIDE * STRIDE);
 const ROUTE_H = new Float32Array(STRIDE * STRIDE);
+/**
+ * Los escalones de las paredes, para el dibujo (sculptRock, 2): la forma de
+ * antes de escalonar, cuánto se escalona cada celda y la grilla ya
+ * escalonada. El dibujo talla los escalones sobre la forma suave en cada
+ * punto (no los lee de la grilla de 2 m: en una pared en diagonal, el
+ * frente quedaba en dientes).
+ */
+const PRE_TERRACE = new Float32Array(STRIDE * STRIDE);
+const TERRACE_K = new Float32Array(STRIDE * STRIDE);
+const TERRACED = new Float32Array(STRIDE * STRIDE);
 const SCREE_CELL = new Uint8Array(STRIDE * STRIDE); // 1: pedrero suelto (la ladera)
 const GULLY_CELL = new Uint8Array(STRIDE * STRIDE); // hondura de la cárcava (cm)
 
@@ -869,7 +879,10 @@ function sculptRock(): void {
       const g = Math.hypot(tmp[i + 1] - tmp[i - 1], tmp[i + STRIDE] - tmp[i - STRIDE]) / (2 * CELL);
       const k = smoothstep(0.7, 1.15, g) * w * TERRACE_AMT;
       if (k > 0) HMAP[i] = keep(i, tmp[i], tmp[i] + (terrace(tmp[i]) - tmp[i]) * k);
+      TERRACE_K[i] = k;
     }
+  PRE_TERRACE.set(tmp);
+  TERRACED.set(HMAP);
   // 3. El borde de arriba de las paredes, redondeado: subía a pique y se
   // aplanaba en un metro, y la malla (un vértice por metro, la grilla de 2 m)
   // partía esa arista en diagonal en dientes. Lo que sobresale de sus
@@ -1143,8 +1156,14 @@ function mountainPolish(x: number, z: number, out: [number, number]): void {
   if (inBase(x, z)) return basePolish(x, z, out);
   const d = sample(ROUTE_DIST, x, z);
   const above = sample(HMAP, x, z) - sample(ROUTE_H, x, z);
-  out[0] = smoothstep(0.5, 3, d) * Math.max(smoothstep(1.5, 4, above), smoothstep(12, 25, d));
-  out[1] = smoothstep(8, 16, d);
+  // Pegado a la ruta también, lo que ya está por encima de donde se pisa:
+  // el lomo angosto entre dos tramos del zigzag corre en diagonal a la
+  // grilla y quedaba en dientes.
+  const near = smoothstep(0.3, 1.5, d);
+  out[0] = near * Math.max(smoothstep(1.5, 3, above), smoothstep(12, 25, d));
+  // Los huecos se llenan lejos de la ruta, y también arriba de donde se
+  // pisa (entre los dientes de una cresta o de un lomo: nadie llega ahí).
+  out[1] = Math.max(smoothstep(8, 16, d), near * smoothstep(2.5, 4, above));
 }
 
 /** La montaña como se ve: la forma, con las crestas redondeadas (sculptRock, 3). */
@@ -1153,9 +1172,21 @@ function mountainRenderHeight(x: number, z: number): number {
   if (inBase(x, z)) return mountainShape(x, z);
   // La grilla con la curva, donde se puede: lo que baja (puntas, crestas),
   // lejos de donde se pisa; lo que sube (el pie de las paredes), más lejos.
-  let dg = sampleSmooth(HMAP, x, z) - sample(HMAP, x, z);
+  const smooth = sampleSmooth(HMAP, x, z), grid = sample(HMAP, x, z);
+  let dg = smooth - grid;
   mountainPolish(x, z, POL);
   dg *= dg < 0 ? POL[0] : POL[1];
+  // En las paredes escalonadas: los escalones tallados acá, sobre la forma
+  // suave (y lo que se tocó después de escalonar, la cueva y los rellanos).
+  const tk = sampleSmooth(TERRACE_K, x, z);
+  if (tk > 0.001) {
+    const pre = sampleSmooth(PRE_TERRACE, x, z);
+    let t = pre + (terrace(pre) - pre) * tk;
+    // Cerca de la ruta, la pared no baja de 6,6 m sobre ella (como en sculptRock).
+    if (t < pre && sample(ROUTE_DIST, x, z) < 22) t = Math.max(t, Math.min(pre, sample(ROUTE_H, x, z) + 6.6));
+    const carved = t + smooth - sampleSmooth(TERRACED, x, z);
+    dg += (carved - grid - dg) * smoothstep(0, 0.15, tk);
+  }
   return mountainShape(x, z, dg) + sample(CREST, x, z);
 }
 
