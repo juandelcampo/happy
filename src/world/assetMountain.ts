@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
 import { type Place, ringAround } from './propPlaces.ts';
+import { craterHeight, craterTint, setCraterSite } from './crater.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
@@ -24,6 +25,9 @@ const lin = (c: number[]) => c.map((v) => v ** 2.2) as [number, number, number];
 const SAND = lin([0.8, 0.63, 0.44]);
 const SAND_DARK = lin([0.66, 0.49, 0.33]);
 const ROCK = lin([0.6, 0.44, 0.32]);
+/** El cráter: los rayos de polvo claro y la tierra quemada (los de la montaña). */
+const CRATER_DUST = [0.86, 0.77, 0.6];
+const CRATER_BURN = [0.2, 0.16, 0.13];
 
 /** La onda de la prueba (Juan, 2026-12-07): el aire, el sol y la luz. */
 export const PRUEBA_LOOK = {
@@ -117,11 +121,12 @@ export async function assetTerrain(): Promise<TerrainDef> {
       H[i] += w * (7 * big + 2 * small);
     }
 
-  const heightAt = (x: number, z: number): number => {
+  const gridAt = (x: number, z: number): number => {
     const fx = Math.min(N - 1.001, Math.max(0, (x + EXT) / CELL)), fz = Math.min(N - 1.001, Math.max(0, (z + EXT) / CELL));
     const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, i = iz * N + ix;
     return (H[i] * (1 - ax) + H[i + 1] * ax) * (1 - az) + (H[i + N] * (1 - ax) + H[i + N + 1] * ax) * az;
   };
+  let heightAt = gridAt;
   const slopeAt = (x: number, z: number): number => {
     const gx = (heightAt(x + 1, z) - heightAt(x - 1, z)) / 2, gz = (heightAt(x, z + 1) - heightAt(x, z - 1)) / 2;
     return (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
@@ -161,6 +166,14 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const path = [START, ...STOPS, SUMMIT];
   const landings: Landing[] = STOPS.map((l, i) => ({ name: l.name, x: l.x, z: l.z, yaw: towards(l, path[i + 2]) }));
   const summitY = heightAt(SUMMIT.x, SUMMIT.z);
+  // El cráter donde cae la piedra (crater.ts): la piedra venía del lado de la
+  // montaña (del rellano 1) hacia el llano. Se arma después de los pisos
+  // aplanados; desde acá la altura lo incluye.
+  {
+    const ux = START.x - STOPS[0].x, uz = START.z - STOPS[0].z, ul = Math.hypot(ux, uz) || 1;
+    setCraterSite({ x: START.x, z: START.z, ux: ux / ul, uz: uz / ul });
+    heightAt = (x, z) => gridAt(x, z) + craterHeight(x, z);
+  }
   // El clima (weather.ts va por la altura de las nubes): la lluvia entra
   // despacio desde el rellano 2 (bottom × 0,55); la tormenta de nieve, desde
   // el 4 (top + 12). Más arriba queda nevando y el cielo se abre.
@@ -204,7 +217,10 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // Donde cae la piedra, el anillo de columnas del cráter (el del juego),
   // con el hueco de la montaña hacia el rellano 1 y el del llano hacia donde
   // se llega.
-  const places: Place[] = [...ringAround(START.x, START.z, towards(START, STOPS[0])), ...marks];
+  const ring = ringAround(START.x, START.z, towards(START, STOPS[0]));
+  // El muñón bajo (3 m) se veía como un palito: del alto de las otras.
+  for (const p of ring) if (p.size < 4 && !p.tilt && p.block === 0.9) p.size = 9.4;
+  const places: Place[] = [...ring, ...marks];
 
   return {
     name: 'prueba',
@@ -217,6 +233,12 @@ export async function assetTerrain(): Promise<TerrainDef> {
       for (let j = 0; j < 3; j++) {
         const sand = SAND[j] + (SAND_DARK[j] - SAND[j]) * smoothstep(0.35, 0.7, n);
         out[j] = sand + (ROCK[j] - sand) * steep;
+      }
+      // El cráter: tierra quemada y rayos de polvo.
+      const ct = craterTint(x, z);
+      for (let j = 0; j < 3; j++) {
+        if (ct.dust > 0) out[j] += (CRATER_DUST[j] - out[j]) * ct.dust * 0.55;
+        if (ct.burn > 0) out[j] += (CRATER_BURN[j] - out[j]) * ct.burn * 0.8;
       }
     },
     // Arriba, la nieve gris (la cima), donde no es a pique.
@@ -246,6 +268,8 @@ export async function assetTerrain(): Promise<TerrainDef> {
     // tres veces más lento (Juan, 2026-12-07).
     fatigueRate: 1.6,
     restSlow: 3,
+    // La piedra respira: un brillo cálido, sutil.
+    rockGlow: 1,
     // Acá no se escala.
     noClimb: true,
     // Con la lluvia, el naranja se apaga hacia el gris, en todo (el suelo del
