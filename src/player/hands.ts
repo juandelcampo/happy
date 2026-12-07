@@ -10,6 +10,7 @@ import { weather } from '../world/weather.ts';
 import { meshHeightAt } from '../world/terrainMesh.ts';
 import { ArmRig, SKIN, type HandTarget } from './armRig.ts';
 import { slopeFrame, viewSide } from './climb.ts';
+import { shiver } from './body.ts';
 import { type PlayerState, clamp, lerp, smoothstep, tiredness } from './state.ts';
 
 /** Normal del terreno en un punto (para apoyar la mano escalando). */
@@ -607,7 +608,7 @@ export class Hands {
           : 0;
       // Temblor de cada mano: el de un músculo cansado o al límite, de 8 a
       // 12 temblores por segundo, irregular y distinto en cada mano.
-      const shake = (tiredShake + smoothstep(0.8, 1.1, force) * 0.4) * (contact || climbing ? 1 : 0.4);
+      const shake = (tiredShake + smoothstep(0.8, 1.1, force) * 0.4) * (contact || climbing ? 1 : 0.4) + shiver(s, time) * 0.5;
       h.shake = shake;
       const ph = h.side * 1.7;
       const amp = shake * 0.005;

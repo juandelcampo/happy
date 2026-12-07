@@ -107,6 +107,23 @@ export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]):
 
 const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+/**
+ * Frío: en la nieve el cuerpo tirita, a ratos (tandas de unos segundos), no
+ * todo el tiempo; haciendo fuerza se calienta y tirita menos. 0..1.
+ */
+export function shiver(s: PlayerState, time: number): number {
+  const cold = smoothstep(0.1, 0.45, weather().snow);
+  if (cold <= 0) return 0;
+  const warm = s.phase === 'contact' && s.pushing ? 0.7 * Math.min(1, s.effort) : s.running > 0.5 ? 0.5 : 0;
+  const bout = smoothstep(0.35, 0.8, 0.5 + 0.25 * (Math.sin(time * 0.21) + Math.sin(time * 0.37 + 1.3)));
+  return cold * bout * (1 - warm);
+}
+
+// Las piernas fallan: muy cansado, a veces una rodilla cede en un paso.
+let falter = 0;
+let falterSide = 1;
+let lastStep = 0;
+
 /** Coloca la cámara: ojos, paso, respiración, temblor, desequilibrio, sacudida. */
 /**
  * `lean`: cuánto se mete el cuerpo hacia la piedra (m) para que los brazos
@@ -144,8 +161,27 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   // El cansancio y la fuerza tiemblan en las manos (hands.ts), no en la vista:
   // acá solo queda el temblor de la correa.
   const tremorAmt = smoothstep(0.75, 1, s.leash) * 0.6 * 0.006;
-  const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt;
-  const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt;
+  // Tiritando: rápido e irregular, más en el rolido (los hombros).
+  const shiv = shiver(s, time) * 0.0028;
+  const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt + (Math.sin(time * 61.3) + 0.7 * Math.sin(time * 47.9)) * shiv * 0.6;
+  const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt + (Math.sin(time * 53.1) + 0.7 * Math.sin(time * 71.7)) * shiv;
+  const shivRoll = (Math.sin(time * 43.3) + 0.6 * Math.sin(time * 67.1)) * shiv;
+
+  // Una rodilla cede: baja de golpe, el cuerpo se ladea hacia esa pierna y
+  // vuelve despacio. Solo andando o empujando, y muy cansado.
+  const stepIdx = Math.floor(s.stepPhase / Math.PI);
+  if (stepIdx !== lastStep) {
+    lastStep = stepIdx;
+    const moving = s.phase === 'walking' || (s.phase === 'contact' && s.pushing);
+    const p = moving && falter <= 0 && P.fatigueEnabled ? 0.1 * smoothstep(0.65, 1, s.fatigue) + (s.weak > 0.5 ? 0.12 : 0) : 0;
+    if (Math.random() < p) {
+      falter = 1;
+      falterSide = stepIdx % 2 ? 1 : -1;
+    }
+  }
+  falter = Math.max(0, falter - dt / 0.8);
+  const ft = 1 - falter;
+  const give = falter > 0 ? (ft < 0.12 ? ft / 0.12 : 1 - smoothstep(0.12, 1, ft)) : 0;
 
   // Ráfagas: el cuerpo se corre y se inclina con el viento, y lo sacude.
   const w = weather();
@@ -191,7 +227,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop - s.balk * 0.12,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop - s.balk * 0.12 - give * 0.055,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 
@@ -218,7 +254,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll, 'YXZ');
+  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al
