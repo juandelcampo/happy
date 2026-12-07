@@ -322,3 +322,36 @@ test('la piedra cerca hace su sombra en el mapa nítido (y no en el del sol); le
   run(w, s, 2);
   assert.ok(!here(), 'lejos la hace el mapa del sol');
 });
+
+test('caminando y corriendo, el pie apoya cuando el juego da el paso (suena la pisada)', () => {
+  const B = () => (w.sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+  const w = setup();
+  for (const [speed, running, stepLen] of [[1.4, 0, 0.7], [3.5, 1, 1.2], [2.6, 1, 1.2]] as const) {
+    const s = standing(0, 0);
+    s.running = running;
+    let checked = 0;
+    const hist: [number, number][] = [];
+    for (let i = 0; i < 400; i++) {
+      const dt = 1 / 60;
+      const before = Math.floor(s.stepPhase / Math.PI);
+      s.pos.z -= speed * dt; // mira a -Z
+      s.stepPhase += ((speed * dt) / stepLen) * Math.PI;
+      w.cam.position.set(s.pos.x, EYE, s.pos.z);
+      w.cam.rotation.set(s.pitch, s.lookYaw, 0, 'YXZ');
+      w.cam.updateMatrixWorld();
+      w.sb.update(s, w.cam, w.rock, dt);
+      w.sb.group.updateMatrixWorld(true);
+      hist.push([B().foot_l.getWorldPosition(new THREE.Vector3()).y, B().foot_r.getWorldPosition(new THREE.Vector3()).y]);
+      const step = Math.floor(s.stepPhase / Math.PI);
+      if (i < 90 || step === before) continue; // que arranque la mezcla
+      // El pie que pisa (izquierdo en los pares) está abajo, y un momento
+      // antes (~1/5 de paso) venía en el aire.
+      const f = step % 2 === 0 ? 0 : 1;
+      const now = hist[hist.length - 1][f], earlier = hist[hist.length - 5][f];
+      assert.ok(now < 0.16, `${speed} m/s: el pie que pisa está a ${(now * 100).toFixed(0)} cm`);
+      assert.ok(earlier > now + 0.02, `${speed} m/s: el pie que pisa no venía del aire (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
+      checked++;
+    }
+    assert.ok(checked > 4);
+  }
+});

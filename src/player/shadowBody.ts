@@ -98,8 +98,16 @@ const EDGE_TEXELS = 1.2;
 /** Altura del personaje (m); el modelo mide 1,83. */
 const HEIGHT = 1.78;
 const SCALE = HEIGHT / 1.83;
-/** Velocidad (m/s) a la que cada animación avanza "de verdad" a escala 1. */
-const ANIM_SPEED = { walk: 1.1, jog: 2.6, sprint: 4.2, push: 0.28 };
+/** Velocidad (m/s) a la que empujar avanza "de verdad" a escala 1. */
+const ANIM_SPEED = { push: 0.28 };
+/**
+ * Corriendo, cuánto de sprint y cuánto de trote según la velocidad (m/s):
+ * descansado se corre a 3,5 (casi todo sprint); cansado, más lento, trota.
+ */
+const SPRINT_FROM = 2.9, SPRINT_TO = 3.8;
+/** Caminar, trotar y correr: su paso lo marca el del juego (stepPhase). */
+const GAITS = ['walk', 'jog', 'sprint'] as const;
+type Gait = (typeof GAITS)[number];
 /** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
 const ANKLE = 0.1 * SCALE;
 
@@ -378,6 +386,47 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
   at([0, 0.815, 0.092], [0, -1, 0.3], 0.02, 2.3);
 }
 
+/**
+ * En qué momento de la animación (0..1) apoya cada pie: el cuadro en que
+ * baja al 5 % más bajo de su recorrido (toca el suelo). Las animaciones
+ * son en el lugar y traen dos pasos por vuelta.
+ */
+function footfalls(mixer: THREE.AnimationMixer, action: THREE.AnimationAction, root: THREE.Object3D, feet: THREE.Object3D[]): [number, number] {
+  const N = 240;
+  const dur = action.getClip().duration;
+  const ys = feet.map(() => new Float32Array(N));
+  action.setEffectiveWeight(1);
+  for (let i = 0; i < N; i++) {
+    action.time = (i / N) * dur;
+    mixer.update(0);
+    root.updateMatrixWorld(true);
+    feet.forEach((f, k) => (ys[k][i] = f.getWorldPosition(_c).y));
+  }
+  action.setEffectiveWeight(0);
+  return ys.map((y) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of y) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
+    const thr = lo + 0.05 * (hi - lo);
+    for (let i = 0; i < N; i++) {
+      const prev = y[(i + N - 1) % N];
+      if (prev >= thr && y[i] < thr) return (i - 1 + (prev - thr) / (prev - y[i])) / N;
+    }
+    return 0;
+  }) as [number, number];
+}
+
+/**
+ * El momento de la animación (0..1) para un paso del juego: en stepPhase
+ * 0, 2π, 4π… apoya el pie izquierdo; en π, 3π… el derecho (ahí suena la
+ * pisada y baja la cámara). Entre uno y otro, a ritmo parejo.
+ */
+function gaitTime(stepPhase: number, [l, r]: [number, number]): number {
+  const p = (((stepPhase / Math.PI) % 2) + 2) % 2; // 0..2
+  const half = (a: number, b: number) => (((b - a) % 1) + 1) % 1;
+  const u = p < 1 ? l + p * half(l, r) : r + (p - 1) * half(r, l);
+  return u - Math.floor(u);
+}
+
 /** Gira un hueso un ángulo alrededor de un eje del mundo. */
 function turnWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   if (Math.abs(angle) < 1e-5) return;
@@ -447,6 +496,8 @@ export class ShadowBody {
   private rig: Rig | null = null;
   private weights: Record<Clip, number> = { idle: 1, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
   private speed = 0; // m/s del cuerpo, suavizada
+  /** Dónde apoya cada pie (izquierdo, derecho) en caminar, trotar y correr. */
+  private falls = {} as Record<Gait, [number, number]>;
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
@@ -735,6 +786,13 @@ export class ShadowBody {
       q: bone.quaternion.clone(),
       s: bone.scale.clone(),
     }));
+    // Medir mueve los huesos: después de guardar la pose de partida.
+    actions.idle.setEffectiveWeight(0); // que no se mezcle al medir
+    for (const g of GAITS) {
+      this.falls[g] = footfalls(mixer, actions[g], root, [bones.foot_l, bones.foot_r]);
+      actions[g].timeScale = 0; // su tiempo lo pone el paso (update)
+    }
+    actions.idle.setEffectiveWeight(1);
   }
 
   /**
@@ -778,22 +836,29 @@ export class ShadowBody {
       want.push = 1 - s.kneel;
       want.kneel = s.kneel;
     }
-    else if (s.phase === 'walking' && this.speed > 0.15) {
-      if (this.speed < ANIM_SPEED.walk * 1.6) want.walk = 1;
-      else if (this.speed < (ANIM_SPEED.jog + ANIM_SPEED.sprint) / 2) want.jog = 1;
-      else want.sprint = 1;
+    else if (s.phase === 'walking') {
+      // Caminar o correr lo dice el juego (s.running, que también alarga el
+      // paso), sin umbrales que salten; corriendo, sprint o trote según la
+      // velocidad. Todas van al mismo paso: se mezclan sin tijeras.
+      const ss = THREE.MathUtils.smoothstep;
+      const move = ss(this.speed, 0.1, 0.35);
+      const run = ss(s.running, 0.2, 0.8);
+      const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO);
+      want.walk = move * (1 - run);
+      want.jog = move * run * (1 - sprint);
+      want.sprint = move * run * sprint;
+      want.idle = 1 - move;
     } else want.idle = 1;
-    const k = 1 - Math.exp(-dt * 6);
+    const k = 1 - Math.exp(-dt * 8);
     for (const key of Object.keys(want) as Clip[]) {
       this.weights[key] += (want[key] - this.weights[key]) * k;
       rig.actions[key].setEffectiveWeight(this.weights[key]);
     }
-    // A qué velocidad: la del cuerpo. Empujando, la de la piedra; sosteniendo
-    // sin empujar, casi quieta (la pose de hacer fuerza).
-    const sp = Math.max(this.speed, 0.05);
-    rig.actions.walk.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.walk, 0.5, 1.8);
-    rig.actions.jog.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.jog, 0.6, 1.6);
-    rig.actions.sprint.timeScale = THREE.MathUtils.clamp(sp / ANIM_SPEED.sprint, 0.7, 1.5);
+    // Caminando o corriendo, cada pie apoya cuando el juego da el paso (suena
+    // la pisada, baja la cámara): el pie no patina y quieto no sigue andando.
+    // Empujando, al paso de la piedra; sosteniendo sin empujar, casi quieta
+    // (la pose de hacer fuerza).
+    for (const g of GAITS) rig.actions[g].time = gaitTime(s.stepPhase, this.falls[g]) * rig.actions[g].getClip().duration;
     rig.actions.push.timeScale = s.pushing
       ? THREE.MathUtils.clamp(Math.max(0, s.rockSpeedAlong) / ANIM_SPEED.push, 0.25, 1.6)
       : 0.05;
