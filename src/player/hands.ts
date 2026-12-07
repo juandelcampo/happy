@@ -79,6 +79,11 @@ interface Hand {
   shiftTo: THREE.Vector2;
   shift: THREE.Vector2;
   wasPlanted: boolean;
+  /** El desentumecerse de esta vez: cuántos cierres, cuánto se despega, cuánto cierra y cuánto dura (s). */
+  flexN: number;
+  flexOut: number;
+  flexFist: number;
+  flexDur: number;
 }
 
 /** Cuánto dura cada gesto (s): el resbalón y desentumecerse. */
@@ -218,7 +223,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false, flexN: 3, flexOut: 0.08, flexFist: 1, flexDur: FLEX_S };
   }
 
   /**
@@ -382,12 +387,13 @@ export class Hands {
       // Se despega, cierra el puño entero (el pulgar encima), lo aprieta un
       // momento y lo abre bien, estirando los dedos; tres veces, sin apuro, y
       // vuelve a apoyarse.
+      // Cada vez distinta: cuántos cierres, cuánto se despega y cuánto cierra.
       const e = smoothstep(0, 0.12, u) * (1 - smoothstep(0.86, 1, u));
-      const v = clamp((u - 0.08) / 0.8, 0, 1) * 3;
+      const v = clamp((u - 0.08) / 0.8, 0, 1) * h.flexN;
       const f = v - Math.floor(v);
-      const c = v >= 3 ? 0 : smoothstep(0, 0.3, f) * (1 - smoothstep(0.55, 0.85, f));
+      const c = (v >= h.flexN ? 0 : smoothstep(0, 0.3, f) * (1 - smoothstep(0.55, 0.85, f))) * h.flexFist;
       // Abierto, los dedos bien estirados (un poco para atrás).
-      return { ...none, out: 0.08 * e, down: 0.03 * e, curl: -0.2 * (1 - c), flat: 1 - c, k: e, lift: e, fist: c * e };
+      return { ...none, out: h.flexOut * e, down: 0.03 * e, curl: -0.2 * (1 - c), flat: 1 - c, k: e, lift: e, fist: c * e };
     }
     return none;
   }
@@ -487,20 +493,32 @@ export class Hands {
     // otra) se despega, se abre y se cierra, entumecida, y vuelve.
     const resting = both && !s.pushing && s.rockSpeed < 0.05;
     this.restT = resting ? this.restT + dt : 0;
-    if (!resting) this.flexIn = 1 + Math.random() * 2;
+    // El primero tarda (4 a 10 s quieto), y después cada tanto, sin ritmo fijo.
+    if (!resting) this.flexIn = 1.5 + Math.random() * 7.5;
     else if (this.restT > 2.5 && !busy) {
       this.flexIn -= dt;
       if (this.flexIn <= 0) {
-        // Desentumecerse o correrse a otro lugar de la piedra (buscando dónde apoyar mejor).
+        // Desentumecerse o correrse a otro lugar de la piedra (buscando dónde
+        // apoyar mejor); a veces, nada. Casi siempre le toca a la otra mano,
+        // pero no siempre.
         const h = this.hands[this.flexSide];
-        h.animT = 0;
-        if (Math.random() < 0.35) {
+        const r = Math.random();
+        if (r < 0.3) {
           h.anim = 3;
+          h.animT = 0;
           h.shiftFrom.copy(h.shift);
           h.shiftTo.set(h.side * (0.01 + Math.random() * 0.04), (Math.random() - 0.4) * 0.07);
-        } else h.anim = 2;
-        this.flexSide = 1 - this.flexSide;
-        this.flexIn = 2 + Math.random() * 3;
+        } else if (r < 0.85) {
+          h.anim = 2;
+          h.animT = 0;
+          const n = Math.random();
+          h.flexN = n < 0.3 ? 1 : n < 0.75 ? 2 : 3;
+          h.flexOut = 0.04 + Math.random() * 0.06;
+          h.flexFist = 0.7 + Math.random() * 0.3;
+          h.flexDur = h.flexN * (0.75 + Math.random() * 0.45) + 0.5;
+        }
+        if (Math.random() < 0.75) this.flexSide = 1 - this.flexSide;
+        this.flexIn = 6 + Math.random() * 14;
       }
     }
     // Con nieve, quieto un rato: las dos juntas frente a la cara, a calentarlas.
@@ -519,7 +537,7 @@ export class Hands {
       if (!h.anim) continue;
       // Si se suelta o empieza a empujar, el gesto se corta (desentumecerse, calentarlas).
       if (!both || ((h.anim === 2 || h.anim === 4) && s.pushing)) h.animT = Math.max(h.animT, 0.85);
-      h.animT += dt / (h.anim === 1 ? (h.wipe ? WIPE_S : SLIP_S) : h.anim === 3 ? SHIFT_S : h.anim === 4 ? WARM_S : FLEX_S);
+      h.animT += dt / (h.anim === 1 ? (h.wipe ? WIPE_S : SLIP_S) : h.anim === 3 ? SHIFT_S : h.anim === 4 ? WARM_S : h.flexDur);
       if (h.anim === 3) h.shift.lerpVectors(h.shiftFrom, h.shiftTo, smoothstep(0.2, 0.8, h.animT));
       if (h.animT >= 1) {
         h.anim = 0;
