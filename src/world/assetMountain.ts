@@ -11,9 +11,11 @@ import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
-const HEIGHT = 320;
+/** Con ?grande=1.3, toda más grande (alto y ancho por igual): misma pendiente, el camino más largo. */
+const BIG = Math.min(2, Math.max(0.5, Number(new URLSearchParams(location.search).get('grande')) || 1));
+const HEIGHT = 320 * BIG;
 const CELL = 2;
-const EXT = 640;
+const EXT = Math.ceil(640 * BIG);
 const N = Math.round((2 * EXT) / CELL) + 1;
 
 /** La arena del llano y la roca de lo empinado (sRGB → lineal). */
@@ -105,7 +107,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   };
 
   // El recorrido (Juan, 2026-12-07): donde cae la piedra, los rellanos y la cima.
-  const START = { x: -423.2, z: -201.8 };
+  const START = { x: -423.2 * BIG, z: -201.8 * BIG };
   const STOPS = [
     { name: 'Rellano 1', x: -422.4, z: -58.6 },
     { name: 'Rellano 2', x: -339.7, z: 219.4 },
@@ -113,7 +115,11 @@ export async function assetTerrain(): Promise<TerrainDef> {
     { name: 'Rellano 4', x: -157.1, z: -203.7 },
     { name: 'Rellano 5', x: 11.4, z: 163.1 },
   ];
-  const SUMMIT = { x: 63.9, z: -122.2 };
+  const SUMMIT = { x: 63.9 * BIG, z: -122.2 * BIG };
+  for (const l of STOPS) {
+    l.x *= BIG;
+    l.z *= BIG;
+  }
   // Donde se deja la piedra, un piso apenas aplanado (r: plano; más allá, se funde).
   const pad = (px: number, pz: number, r: number, blend: number) => {
     const y = heightAt(px, pz);
