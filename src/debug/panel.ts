@@ -180,6 +180,8 @@ export class DebugPanel {
     wx.add(P, 'hazeSun', 0, 3, 0.05).name('aire: brillo hacia el sol');
     wx.add(P, 'hazeMass', 0, 1, 0.05).name('aire: montaña como masa');
     wx.add(P, 'hazeMassDark', 0, 0.9, 0.05).name('aire: masa, cuán oscura');
+    wx.add(P, 'sandstormFx', 0, 1, 0.05).name('tormenta de arena: cortinas');
+    wx.add(P, 'sandstormClose', 0, 0.8, 0.05).name('tormenta de arena: cierra');
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
     wx.add(P, 'skyClouds', 0, 1, 0.01).name('nubes del cielo');

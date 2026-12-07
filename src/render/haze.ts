@@ -38,11 +38,24 @@ export const haze = {
    * cielo sino en una masa más oscura: cuánto (0..1) y cuánto más oscura. */
   mass: 0,
   massDark: 0.45,
+  /** Tormenta de arena (0..1): el aire no es parejo, son cortinas de polvo
+   * que el viento arrastra (ruido que se corre con `flow`). */
+  storm: 0,
+  flow: new THREE.Vector3(),
 };
 
 const GLSL_STRUCT = /* glsl */ `
-struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; float mass; float massDark; };
+struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; float mass; float massDark; float storm; vec3 flow; };
 uniform HazeFog haze;
+`;
+
+const GLSL_NOISE = /* glsl */ `
+float hzHash( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
+float hzNoise( vec3 x ) {
+	vec3 i = floor( x ); vec3 f = fract( x ); f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( mix( hzHash( i ), hzHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( hzHash( i + vec3( 0, 1, 0 ) ), hzHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+	            mix( mix( hzHash( i + vec3( 0, 0, 1 ) ), hzHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( hzHash( i + vec3( 0, 1, 1 ) ), hzHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}
 `;
 
 let patched = false;
@@ -62,7 +75,7 @@ export function installHaze(): void {
   );
   C.fog_pars_fragment = C.fog_pars_fragment.replace(
     'uniform float fogFar;',
-    `uniform float fogFar;\n\t\tvarying vec3 vFogWorld;\n${GLSL_STRUCT}`,
+    `uniform float fogFar;\n\t\tvarying vec3 vFogWorld;\n${GLSL_STRUCT}${GLSL_NOISE}`,
   );
   if (!C.fog_fragment.includes('smoothstep( fogNear, fogFar, vFogDepth )')) {
     console.warn('haze: cambió fog_fragment de three; queda la niebla lineal.');
@@ -88,6 +101,18 @@ export function installHaze(): void {
 			float lin = abs( x ) < 1e-3 ? 1.0 - 0.5 * x : ( 1.0 - exp( - x ) ) / x;
 			float lowAt = haze.low * exp( clamp( ( haze.lowY - y0 ) / haze.lowH, -40.0, 4.0 ) );
 			float tau = d * ( haze.dens + lowAt * lin );
+			// Tormenta de arena: el aire viene en cortinas que el viento
+			// arrastra; lo que hay detrás aparece y desaparece. Se mira el
+			// polvo en el punto y a mitad de camino (dos escalas, a distinta
+			// velocidad); de cerca, parejo (que no titile sobre el suelo).
+			float sn = 0.5;
+			if ( haze.storm > 0.001 ) {
+				vec3 pm = cameraPosition + ray * 0.5;
+				float n1 = hzNoise( vFogWorld * vec3( 0.011, 0.02, 0.011 ) + haze.flow ) * 0.6 + hzNoise( vFogWorld * vec3( 0.035, 0.06, 0.035 ) + haze.flow * 2.3 ) * 0.4;
+				float n2 = hzNoise( pm * vec3( 0.02, 0.04, 0.02 ) + haze.flow * 1.4 + 7.0 );
+				sn = 0.5 * n1 + 0.5 * n2;
+				tau *= mix( 1.0, 0.2 + 2.0 * sn * sn * 1.6, haze.storm * smoothstep( 6.0, 40.0, dist ) );
+			}
 			fogFactor = 1.0 - exp( - tau );
 			// Cuanto más cerrado, más del color del cielo: donde termina el
 			// terreno no queda un borde contra él. Salvo lo que se levanta
@@ -100,6 +125,8 @@ export function installHaze(): void {
 			fogTint *= 1.0 - haze.massDark * m * smoothstep( 0.2, 1.0, fogFactor );
 			fogFactor = min( fogFactor, 1.0 - 0.06 * m );
 			fogTint += haze.sunCol * ( 1.0 - 0.95 * m ) * pow( max( dot( dir, haze.sunDir ), 0.0 ), haze.sunPow );
+			// Las cortinas más espesas, más oscuras; los claros, apenas más luminosos.
+			fogTint *= 1.0 + haze.storm * 0.35 * ( 0.5 - sn );
 		} else {
 			fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
 		}

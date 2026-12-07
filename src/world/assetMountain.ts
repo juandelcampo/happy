@@ -182,7 +182,6 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // el 4 (top + 12). Más arriba queda nevando y el cielo se abre.
   const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
   const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
-  const toFirst = Math.hypot(STOPS[0].x - START.x, STOPS[0].z - START.z);
   const lastY = heightAt(STOPS[STOPS.length - 1].x, STOPS[STOPS.length - 1].z);
   // Para ubicarse (con la niebla no se sabe dónde está el rellano): columnas
   // en pie. Las que puso Juan (2026-12-07); en los rellanos que todavía no
@@ -255,15 +254,15 @@ export async function assetTerrain(): Promise<TerrainDef> {
     cloudSea: false,
     // Todo el principio, hasta el rellano 2: viento con arena (sin que llegue
     // a empujar: las ráfagas empujan desde 0,55).
-    // Pasando el rellano 1 (por dónde, no por la altura: está a la misma que
-    // la caída), tormentas de arena: ráfagas que empujan, más largas, más
-    // polvo y más cerrado.
-    weatherTune(h, w, x, z) {
+    // Todo el desierto, desde antes de que caiga la piedra, es una tormenta
+    // de arena violenta (Juan, 2026-12-07): ráfagas que empujan, polvo en
+    // cortinas que viajan con el viento, el aire cerrado. Se va con la
+    // altura, antes de la lluvia.
+    weatherTune(h, w) {
       const low = 1 - smoothstep(rainFrom * 0.75, rainFrom * 1.05, h);
-      const d = Number.isFinite(x) ? Math.hypot(x - START.x, z - START.z) : 0;
-      const storm = low * smoothstep(0.6 * toFirst, 0.95 * toFirst, d);
-      w.wind = Math.max(w.wind, 0.52 * low, 0.85 * storm);
-      w.dust = Math.max(w.dust, 0.9 * low) + 0.6 * storm;
+      const storm = low;
+      w.wind = Math.max(w.wind, 0.95 * storm);
+      w.dust = Math.max(w.dust, 0.9 * low) + 0.8 * storm;
       w.sand = Math.max(w.sand, 1 - smoothstep(rainFrom * 0.6, rainFrom, h));
       w.sandstorm = storm;
       // La lluvia se vuelve nieve: sigue hasta cerca del rellano 4 y ahí,

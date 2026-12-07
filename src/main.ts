@@ -285,6 +285,8 @@ async function main(): Promise<void> {
     }
     updateDerived(s, ph);
     placeAtRock(s, ph);
+    // El clima de ahí, ya en pleno (la tormenta de arena, desde el principio).
+    if (freshAscent) settleWeather(s.pos.y, s.pos.x, s.pos.z);
   };
   placeAt(T.start.x, T.start.z, true);
 

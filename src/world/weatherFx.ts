@@ -115,6 +115,9 @@ export class WeatherFx {
         this.sandColor.copy(this.ochre).multiplyScalar(lum(fog.color) / this.ochreLum);
         fog.color.lerp(this.sandColor, sandK);
       }
+      // La tormenta de arena cierra el aire (lo lejano son siluetas que
+      // aparecen y desaparecen en las cortinas de polvo: haze.storm).
+      fog.far *= 1 - P.sandstormClose * sst;
       if (this.dustNow > 0.001) {
         fog.far *= 1 - Math.min(0.8, (0.22 + 0.3 * sst) * this.dustNow);
         fog.near *= 1 - Math.min(0.9, (0.35 + 0.3 * sst) * this.dustNow);
@@ -151,7 +154,7 @@ export class WeatherFx {
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
       world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
-      world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm)));
+      world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm, 0.85 * sst)));
       // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
       haze.farCol.copy(this.skyAir);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
@@ -170,12 +173,19 @@ export class WeatherFx {
       const sd = world.sky.state.sunDir;
       haze.sunDir.copy(sd);
       // Con el sol arriba y el cielo abierto; el polvo lo abre más (se dispersa ancho).
-      const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm);
+      const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm) * (1 - 0.6 * sst);
       haze.sunCol.copy(sun.color).multiply(fog.color).multiplyScalar(glow);
       haze.sunPow = 8 - 4 * sandK;
       // La montaña, masa oscura contra el cielo; con lluvia, la mitad (el
       // aire cerrado la tapa más); en la tormenta de nieve y adentro de la
       // nube, no (ahí todo es blanco).
+      // Drama todo el tiempo (Juan): el aire nunca es parejo. Abajo, cortinas
+      // de arena; en el medio, de lluvia; arriba, nieve que vuela.
+      haze.storm = P.sandstormFx * Math.min(1, Math.max(sst, 0.75 * w.rain, w.storm, 0.7 * w.snow));
+      // El polvo viaja con el viento (y sube y baja, despacio).
+      haze.flow.x -= w.windX * dt * 0.16 * (0.6 + w.wind);
+      haze.flow.z -= w.windZ * dt * 0.16 * (0.6 + w.wind);
+      haze.flow.y += dt * 0.03;
       haze.mass = P.hazeMass * (1 - 0.5 * w.rain) * (1 - w.storm) * (1 - world.inCloud);
       haze.massDark = P.hazeMassDark;
       world.sky.setHaze(haze.sunCol, haze.sunPow);
