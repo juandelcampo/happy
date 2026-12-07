@@ -5,7 +5,7 @@
 // pasan (cloudShadow.ts) y el polvo que levanta el viento.
 
 import * as THREE from 'three';
-import { CloudLayer, cloudLight, cloudShadowUniforms } from './cloudShadow.ts';
+import { cloudLight, cloudShadowUniforms } from './cloudShadow.ts';
 import { Precipitation } from './precip.ts';
 import { P } from '../config.ts';
 import { haze, hazeDensity, updateHazeCamera } from '../render/haze.ts';
@@ -22,7 +22,6 @@ interface Wettable {
 
 export class WeatherFx {
   private precip = new Precipitation();
-  private clouds = new CloudLayer();
   private wind = new THREE.Vector2();
   private wettable = new Map<THREE.MeshStandardMaterial, Wettable>();
   private scanT = 0;
@@ -52,8 +51,7 @@ export class WeatherFx {
     this.ochreLum = lum(this.ochre);
     const T = terrain();
     this.baseY = heightAt(T.start.x, T.start.z);
-    scene.add(this.clouds.mesh);
-    this.dry.push(this.precip.group, this.clouds.mesh);
+    this.dry.push(this.precip.group);
   }
 
   /** Por cuadro, después de world.update (retoca las luces y la niebla que pone el cielo). */
@@ -146,7 +144,6 @@ export class WeatherFx {
         fog.color.lerp(this.flashColor, Math.min(1, w.flash * 0.75));
         if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.flashColor, Math.min(1, w.flash * 0.75));
       }
-      this.clouds.update(cam.position, fog.color);
       // El cielo de fondo también se cubre (la misma mezcla que usa la capa de nubes).
       this.precip.setTint(fog.color);
       // En la arena el cielo también es aire: sin horizonte, del mismo color.

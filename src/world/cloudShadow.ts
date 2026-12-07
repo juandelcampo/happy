@@ -1,6 +1,6 @@
 // Sombras de nubes (la ladera): nubes altas sueltas que tapan el sol a ratos.
 // No se ven las nubes; se ven sus sombras, manchas grandes que corren con el
-// viento por la montaña y el desierto de abajo.
+// viento por la montaña y el desierto de abajo. Las nubes no se dibujan.
 //
 // La misma cuenta acá y en el shader del terreno. Donde está el jugador, el
 // sol entero baja (WeatherFx): así la piedra, los brazos y lo que tiene cerca
@@ -104,62 +104,3 @@ float cloudLight(vec3 wp) {
   vec2 p = wp.xz + csSun.xz * k - csDrift;
   return 1.0 - csAmount * ${DARK.toFixed(2)} * smoothstep(${LO}, ${HI}, csDensity(p));
 }`;
-
-/**
- * Las nubes mismas, allá arriba (a CLOUD_Y): la misma cuenta que las
- * sombras, sin correrla por el sol (la sombra cae de acá, en la dirección
- * del sol). El borde, deshilachado con un poco de ruido; adentro, más
- * gruesas y más grises abajo. Siguen a la cámara; lejos se funden con el aire.
- */
-export class CloudLayer {
-  readonly mesh: THREE.Mesh;
-  private mat: THREE.ShaderMaterial;
-  private white = new THREE.Color();
-
-  constructor() {
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: { ...cloudShadowUniforms, tint: { value: new THREE.Color() }, camXZ: { value: new THREE.Vector2() } },
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec3 vW;
-        void main() {
-          vec4 w = modelMatrix * vec4(position, 1.0);
-          vW = w.xyz;
-          gl_Position = projectionMatrix * viewMatrix * w;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float csAmount;
-        uniform vec2 csDrift;
-        uniform vec3 tint;
-        uniform vec2 camXZ;
-        varying vec3 vW;
-        ${densityGlsl}
-        void main() {
-          vec2 p = vW.xz - csDrift;
-          float n = csDensity(p);
-          float c = smoothstep(${LO - 0.03}, ${HI + 0.02}, n);
-          float dense = smoothstep(${HI}, ${HI + 0.12}, n);
-          vec3 col = tint * mix(1.25, 0.8, dense);
-          float far = 1.0 - smoothstep(500.0, 1050.0, distance(vW.xz, camXZ));
-          gl_FragColor = vec4(col, c * csAmount * 0.9 * far);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), this.mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1;
-  }
-
-  /** Por cuadro: sobre la cámara, con el color del aire. */
-  update(cam: THREE.Vector3, air: THREE.Color): void {
-    this.mesh.visible = cloudShadowUniforms.csAmount.value > 0.001;
-    this.mesh.position.set(cam.x, CLOUD_Y, cam.z);
-    this.mat.uniforms.camXZ.value.set(cam.x, cam.z);
-    // Más blancas que el aire (les pega el sol de arriba), con su misma luz.
-    const lum = air.r * 0.3 + air.g * 0.59 + air.b * 0.11;
-    this.mat.uniforms.tint.value.copy(air).lerp(this.white.setScalar(lum * 1.35), 0.55);
-  }
-}
