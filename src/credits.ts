@@ -6,14 +6,10 @@
 
 import { L, type Text, bind } from './i18n.ts';
 import { element, onMix, trim } from './audio/mixer.ts';
-import { PROP_CREDITS, type PropKey } from './world/propCredits.gen.ts';
-import { PLACES } from './world/propPlaces.ts';
 
-/** Los autores de las cosas que están en el camino (más la cueva; los datos completos, con los enlaces: propCredits.gen.ts). */
-const USED = new Set<string>([...PLACES.map((p) => p.key), 'cave']);
-const PROP_AUTHORS = [...new Set((Object.keys(PROP_CREDITS) as PropKey[]).filter((k) => USED.has(k)).map((k) => PROP_CREDITS[k]).map((c) => c.author.replace(/ /g, '\u00a0')).filter(Boolean))]
-  .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
-  .join(' · ');
+// Lo que usa la montaña de ahora (la del asset, desde el 2026-12-07): sin
+// lajas, árboles, cueva ni las cosas del camino de la montaña anterior;
+// revisado con lo que el juego pide a la red de punta a punta.
 
 const SONG = `${import.meta.env.BASE_URL}audio/credits_song_Masteroftheuniverse_cullah.ogg`;
 /** Duración del tema (s): los créditos y el fundido se acomodan a esto. */
@@ -24,19 +20,16 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   ['', 'Happy'],
   [L('un juego de', 'a game by'), 'Juan del Campo'],
   [L('música · al comienzo', 'music · opening'), '“I Got A Plan To Rule The World”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
-  [L('música · la lluvia', 'music · the rain'), '“The Pouring Rain”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('música · la noche', 'music · the night'), '“Through Another Man’s Eyes”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('música · al final', 'music · ending'), '“Master of the Universe”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
   [L('la piedra', 'the boulder'), L('“Realistic boulder” de Luke.G', '“Realistic boulder” by Luke.G'), 'CC BY 4.0'],
   [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
-  [L('lajas y rocas', 'slabs and rocks'), L('“Block Sand Rock” de bilgehan.korkmaz', '“Block Sand Rock” by bilgehan.korkmaz'), 'CC BY 4.0'],
-  [L('árboles muertos', 'dead trees'), 'waffen2009', 'CC BY 4.0'],
+  [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), L('assetfactory (cuerpo) · Quaternius (movimientos)', 'assetfactory (body) · Quaternius (motion)'), 'Sketchfab Standard · CC0'],
-  [L('el suelo', 'the ground'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
+  [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la luna', 'the moon'), 'NASA · LRO · CGI Moon Kit', L('dominio público', 'public domain')],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
-  [L('lo que quedó en el camino', 'what was left along the way'), PROP_AUTHORS, 'Sketchfab · CC BY 4.0'],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
   [L('quejidos', 'groans'), 'DeqstersLab', 'Freesound · CC0'],
   [L('lluvia', 'rain'), 'vibe_crc', 'Freesound · CC0'],
@@ -50,11 +43,10 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 /** Las áreas: qué líneas (de LINES), con qué título, y cuándo (s desde que arranca el tema). */
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
-  { head: L('música', 'music'), from: 2, to: 6, at: 18, until: 23.8 },
-  { head: L('modelos y texturas', 'models and textures'), from: 6, to: 15, at: 24.6, until: 30.6 },
-  { head: null, from: 15, to: 16, at: 31.3, until: 37.3 },
-  { head: L('sonido', 'sound'), from: 16, to: 23, at: 38, until: 44 },
-  { head: null, from: 23, to: 24, at: 44.8, until: 49.5 },
+  { head: L('música', 'music'), from: 2, to: 5, at: 18, until: 24.5 },
+  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 13, at: 25.3, until: 33.8 },
+  { head: L('sonido', 'sound'), from: 13, to: 20, at: 34.6, until: 43.8 },
+  { head: null, from: 20, to: 21, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {
