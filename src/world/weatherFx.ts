@@ -64,7 +64,7 @@ export class WeatherFx {
     const sst = w.sandstorm;
     const blow = THREE.MathUtils.smoothstep(w.gustShape, 0.45 - 0.25 * sst, 0.9 - 0.2 * sst);
     this.dustNow = w.dust * (0.25 + 0.35 * sst + (0.75 - 0.35 * sst) * blow);
-    this.precip.setDust(w.dust, blow, sst);
+    this.precip.setDust(w.dust, blow);
     this.precip.update(w.rain, w.snow, this.wind, w.time, cam.position, world.rock, arms);
     this.wetArms?.(w.wet);
 

@@ -110,10 +110,7 @@ export function installHaze(): void {
 				vec3 pm = cameraPosition + ray * 0.5;
 				float n1 = hzNoise( vFogWorld * vec3( 0.011, 0.02, 0.011 ) + haze.flow ) * 0.6 + hzNoise( vFogWorld * vec3( 0.035, 0.06, 0.035 ) + haze.flow * 2.3 ) * 0.4;
 				float n2 = hzNoise( pm * vec3( 0.02, 0.04, 0.02 ) + haze.flow * 1.4 + 7.0 );
-				// Sobre el suelo, el ruido del punto dibujaba manchas que se
-				// arrastraban por el piso: abajo, solo el de mitad de camino.
-				float up = smoothstep( haze.lowY + 4.0, haze.lowY + 30.0, vFogWorld.y );
-				sn = mix( n2, 0.5 * n1 + 0.5 * n2, up );
+				sn = 0.5 * n1 + 0.5 * n2;
 				tau *= mix( 1.0, 0.2 + 2.0 * sn * sn * 1.6, haze.storm * smoothstep( 6.0, 40.0, dist ) );
 			}
 			fogFactor = 1.0 - exp( - tau );

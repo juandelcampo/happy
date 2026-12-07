@@ -56,8 +56,7 @@ export class Arrival {
     private hooks: ArrivalHooks,
   ) {
     this.site = rest.clone();
-    // Desde bien arriba (Juan): cae empinada, la estela cuelga alto en el cielo.
-    const entry = entryPoint(rest, u.clone().negate(), 640, 2.6);
+    const entry = entryPoint(rest, u.clone().negate(), 640, 0.95);
     this.meteor = new Meteor({ from: entry, to: rest, flight: FLIGHT, rock, fx, flashWhite: 0.35, restQuat, seed: 7, skid: 3.4 });
     // Cerca, el polvo tapa la vista un rato.
     this.veil = document.createElement('div');
