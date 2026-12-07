@@ -584,12 +584,12 @@ vNail = aNail;
 vRegion = uBoneRegion[int(skinIndex.x)] * skinWeight.x + uBoneRegion[int(skinIndex.y)] * skinWeight.y
         + uBoneRegion[int(skinIndex.z)] * skinWeight.z + uBoneRegion[int(skinIndex.w)] * skinWeight.w;
 // La muñeca doblada no se afina: los vértices que reparten peso entre el
-// antebrazo y la mano (el pliegue) se hinchan hacia afuera, hasta ~5 mm.
+// antebrazo y la mano (el pliegue) se hinchan hacia afuera, hasta ~9 mm.
 {
   float wz = clamp(vRegion.x, 0.0, 1.0);
   float zone = 4.0 * wz * (1.0 - wz) * (1.0 - clamp(vRegion.y, 0.0, 1.0));
   float bendW = mix(uWristBend.x, uWristBend.y, clamp(vRegion.z, 0.0, 1.0));
-  transformed += objectNormal * (5.0 / max(uPerMm, 1e-6)) * zone * bendW;
+  transformed += objectNormal * (9.0 / max(uPerMm, 1e-6)) * sqrt(zone) * bendW;
 }`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>

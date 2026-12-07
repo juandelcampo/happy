@@ -26,11 +26,11 @@ function groundNormal(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
  */
 const WRIST_MAX = (65 * Math.PI) / 180;
 /**
- * Hacia atrás, la muñeca se dobla como mucho ~65° (90° − esto): la palma no
+ * Hacia atrás, la muñeca se dobla como mucho ~55° (90° − esto): la palma no
  * queda del todo pegada si la piedra pide más; se levanta apenas el talón de
  * la mano y apoyan los dedos y la parte alta de la palma.
  */
-const WRIST_MIN = (25 * Math.PI) / 180;
+const WRIST_MIN = (35 * Math.PI) / 180;
 
 /** Del centro de la palma a la punta de los dedos (m). */
 const FINGER_REACH = 0.09;
@@ -659,7 +659,7 @@ export class Hands {
           this.tmpN.copy(this.tmpD).multiplyScalar(Math.cos(WRIST_MIN)).addScaledVector(this.tmpF, Math.sin(WRIST_MIN));
         }
         // Cuánto se dobla hacia atrás (para rellenar el pliegue: armRig).
-        this.wristBend[i] = smoothstep(25, 65, 90 - Math.max(WRIST_MIN, Math.min(tilt, WRIST_MAX)) * THREE.MathUtils.RAD2DEG);
+        this.wristBend[i] = smoothstep(15, 55, 90 - Math.max(WRIST_MIN, Math.min(tilt, WRIST_MAX)) * THREE.MathUtils.RAD2DEG);
         h.normal.lerp(this.tmpN, 1 - Math.exp(-dt * 14)).normalize();
         const gp = this.gesture(h);
         if (gp.out || gp.down || gp.dy) {
