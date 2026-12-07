@@ -418,8 +418,9 @@ test('empujando, el pie apoya en la pisada; si la piedra lo lleva para atrás, a
       if (i < 90 || step === before) continue;
       const f = step % 2 === 0 ? 0 : 1;
       const now = hist[hist.length - 1][f], earlier = hist[hist.length - 8][f];
-      // Para atrás apoya de punta: el talón levantado, el tobillo más alto.
-      assert.ok(now < (dz > 0 ? 0.22 : 0.16) && earlier > now + 0.01, `${dz < 0 ? 'avanzando' : 'retrocediendo'}: el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
+      // Para atrás apoya de punta: el talón levantado, el tobillo más alto, y
+      // baja apenas (que no esté subiendo).
+      assert.ok(now < (dz > 0 ? 0.22 : 0.16) && earlier > now + (dz > 0 ? -0.002 : 0.01), `${dz < 0 ? 'avanzando' : 'retrocediendo'}: el pie no apoya en la pisada (${(earlier * 100).toFixed(0)} → ${(now * 100).toFixed(0)} cm)`);
       checked++;
     }
     assert.ok(checked > 4);

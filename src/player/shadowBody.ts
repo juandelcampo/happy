@@ -119,6 +119,13 @@ const TURN_MAX = 1.22, BACK_FROM = 1.75;
  */
 const RUN_CALM = 0.35;
 /**
+ * Suavizado de la pose (1/s): cada hueso sigue a la animación con ~1/30 s
+ * de atraso. Las animaciones vienen a 30 cuadros por segundo, en línea
+ * recta de uno a otro, y la carrera cambia de golpe la velocidad del pie:
+ * en la sombra nítida se veía a saltitos, como stop motion.
+ */
+const POSE_SMOOTH = 30;
+/**
  * Inclinación del torso hacia adelante (rad, de la cadera al cuello): la de
  * caminar en llano, ~12°. Corriendo el sprint se tira ~40° y el trote ~26°:
  * se endereza a esta, más un poco al correr y lo que pida la pendiente.
@@ -561,11 +568,14 @@ export class ShadowBody {
   private back = false; // caminando de espaldas
   private pushBack = false; // empujando, pero yendo para atrás
   private lean = UPRIGHT; // inclinación buscada del torso (rad), suavizada
+  private wasShown = false; // el cuadro anterior se dibujó (para no suavizar al reaparecer)
   private lastPos: { x: number; z: number } | null = null;
   private hands = [new THREE.Vector3(), new THREE.Vector3()];
   private handsReady = [false, false];
   /** La pose que dejó la animación en cada hueso, antes de corregirla. */
   private pose: { bone: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 }[] = [];
+  /** La misma pose, suavizada (ver POSE_SMOOTH): de ella parten las correcciones. */
+  private soft: { p: THREE.Vector3; q: THREE.Quaternion }[] | null = null;
   /** Muñecas y hacia dónde va cada mano (de la muñeca a los dedos), para el corte (ver firstPersonArms). */
   private wrist = { at: [new THREE.Vector3(), new THREE.Vector3()], dir: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] };
   private grip = 0; // 0..1: cuánto mandan los puntos de agarre sobre los brazos
@@ -886,6 +896,7 @@ export class ShadowBody {
       rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
       if (this.body) this.body.root.visible = false;
       this.lastPos = null;
+      this.wasShown = false;
       this.followSun(rig.root.position);
       return;
     }
@@ -974,6 +985,20 @@ export class ShadowBody {
       b.q.copy(b.bone.quaternion);
       b.s.copy(b.bone.scale);
     }
+    // Los huesos siguen a la animación con un poco de atraso: sin quiebres.
+    // (Al aparecer, de una.)
+    if (!this.soft || !this.wasShown) this.soft = this.pose.map((b) => ({ p: b.p.clone(), q: b.q.clone() }));
+    else {
+      const a = 1 - Math.exp(-dt * POSE_SMOOTH);
+      this.pose.forEach((b, i) => {
+        const sb = this.soft![i];
+        sb.p.lerp(b.p, a);
+        sb.q.slerp(b.q, a);
+        b.bone.position.copy(sb.p);
+        b.bone.quaternion.copy(sb.q);
+      });
+    }
+    this.wasShown = true;
 
     // Lugar y orientación: los pies del jugador (el modelo mira hacia +Z).
     // Dónde están los pies respecto del centro en la pose de ahora (caminando,
