@@ -369,6 +369,7 @@ export class Finale {
 
     if (stage) {
       const mat = baseMat ? baseMat.clone() : (stage.rock.material as THREE.MeshStandardMaterial).clone();
+      mat.emissive.setHex(0x000000); // sin el brillo de la piedra del juego (rockGlow)
       this.rock = new THREE.Mesh(rockVariant(stage.rock.geometry, 4242, 0.8), mat);
       // Más grande que la nuestra: que se lea al pasar y al alejarse.
       this.rock.scale.setScalar(1.5);

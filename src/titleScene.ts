@@ -71,6 +71,10 @@ export class TitleScene {
     if (this.rock && this.rock.geometry === g) return;
     if (this.rock) this.pivot.remove(this.rock);
     const mat = (this.realRock.material as THREE.MeshStandardMaterial).clone();
+    // Sin el brillo de la piedra del juego (main.ts, rockGlow): el clon se lo
+    // llevaba parejo en toda la piedra, que quedaba anaranjada.
+    mat.emissive.setHex(0x000000);
+    mat.emissiveIntensity = 1;
     this.rock = new THREE.Mesh(g, mat);
     if (!g.boundingSphere) g.computeBoundingSphere();
     const bs = g.boundingSphere!;
