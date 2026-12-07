@@ -220,6 +220,9 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const ring = ringAround(START.x, START.z, towards(START, STOPS[0]));
   // El muñón bajo (3 m) se veía como un palito: del alto de las otras.
   for (const p of ring) if (p.size < 4 && !p.tilt && p.block === 0.9) p.size = 9.4;
+  // La segunda pieza del set trae la piedra en mosaico (se le nota la
+  // repetición): en su lugar, la primera o la tercera (para que no se repitan).
+  for (const p of ring) if (p.part === 1) p.part = p.size > 10 ? 0 : 2;
   const places: Place[] = [...ring, ...marks];
 
   return {
@@ -262,12 +265,11 @@ export async function assetTerrain(): Promise<TerrainDef> {
       w.sandstorm = storm;
     },
     // Las pendientes son suaves (casi todo por debajo de 10°): cansa desde
-    // menos fuerza (la mitad que en el juego), si no, no se cansa nunca.
-    aerobicScale: 0.35,
-    // Y más rápido; descansando (la piedra quieta, o caminando) se recupera
-    // tres veces más lento (Juan, 2026-12-07).
-    fatigueRate: 1.6,
-    restSlow: 3,
+    // algo menos de fuerza que en el juego (×0,6; con el de Juan, 0,29), y
+    // descansando se recupera un poco más lento (×1,5). Con más (×0,35, 1,6
+    // veces más rápido, ×3 de descanso) se cansaba demasiado rápido.
+    aerobicScale: 0.6,
+    restSlow: 1.5,
     // La piedra respira: un brillo cálido, sutil.
     rockGlow: 1,
     rockGlowInner: true,
