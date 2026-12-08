@@ -1269,7 +1269,10 @@ export class ShadowBody {
     if (eye <= 0.2) return;
     // Dónde toca el suelo ese borde, adelante (+) o detrás (−) de la cámara.
     const edge = (eye * Math.cos(a)) / Math.sin(a);
-    const MARGIN = 0.12; // sin pies: solo el grosor del tobillo
+    // Sin pies, pero cerca del tobillo la pierna es fina y su sombra, blanda,
+    // se esfuma antes de llegar: con solo el grosor del tobillo (12 cm) la
+    // pierna de adelante terminaba a la vista antes del borde.
+    const MARGIN = 0.4;
     // Lo que tiene que quedar fuera de cuadro no es el tobillo sino su
     // sombra: con el sol bajo y el pie levantado cae bastante por delante.
     // Se toma la más adelantada (hacia donde se mira).
