@@ -766,12 +766,18 @@ export class Hands {
         let want = 0;
         const a = this.tmpW.set(h.side * 0.2, -0.3, 0.05).applyMatrix4(this.group.matrixWorld);
         a.subVectors(t.palm, a);
+        const armLen = a.length();
         a.addScaledVector(t.facing, -a.dot(t.facing));
         if (a.lengthSq() > 1e-6) {
+          // Si el brazo baja casi derecho contra la piedra (apoyada encima,
+          // con la piedra baja y cerca), lo poco que queda de él sobre la
+          // cara es sobre todo de costado: seguirlo giraba los dedos hacia
+          // afuera, como alas. Ahí la mano queda con los dedos adelante.
+          const along = smoothstep(0.35, 0.7, a.length() / Math.max(armLen, 1e-6));
           a.normalize();
           const ang = Math.atan2(this.tmpD.crossVectors(a, t.fingers).dot(t.facing), a.dot(t.fingers));
           const lim = WRIST_SIDE;
-          if (Math.abs(ang) > lim) want = (Math.sign(ang) * lim - ang) * press;
+          if (Math.abs(ang) > lim) want = (Math.sign(ang) * lim - ang) * press * along;
         }
         this.sideFix[i] += (want - this.sideFix[i]) * (1 - Math.exp(-dt * 6));
         if (Math.abs(this.sideFix[i]) > 1e-4) t.fingers.applyQuaternion(this.tmpQ.setFromAxisAngle(t.facing, this.sideFix[i]));
