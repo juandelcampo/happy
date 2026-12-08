@@ -125,7 +125,7 @@ export class Hands {
   /** Con nieve, quieto: cuánto falta para calentarse las manos. */
   private warmIn = 8;
   /** Entre un resbalón y otro, por lo menos esto (s). */
-  private slipCool = 10;
+  private slipCool = 40;
   /** La piedra se trabó: el tirón hacia adelante (m, lo aplica la cámara) y la velocidad de antes. */
   jolt = 0;
   private prevSpeed = 0;
@@ -404,10 +404,12 @@ export class Hands {
       };
     }
     if (h.anim === 3) {
-      // Se corre: apenas se despega, va unos centímetros a otro lugar de la
-      // piedra y se vuelve a apoyar (queda ahí).
+      // Se corre: se despega, va unos centímetros a otro lugar de la piedra
+      // y se vuelve a apoyar (queda ahí).
+      // Se levanta de verdad mientras se mueve (despegándose apenas, de
+      // costado, parecía que la acariciaba) y apoya firme.
       const e = Math.sin(Math.PI * u);
-      return { ...none, out: 0.022 * e, curl: 0.25, flat: 0.4, k: 0.6 * e, lift: 0.25 * e };
+      return { ...none, out: 0.05 * e, curl: 0.25, flat: 0.4, k: 0.6 * e, lift: e };
     }
     if (h.anim === 4) {
       // Las dos juntas frente a la boca, ahuecadas, y vuelven.
@@ -513,8 +515,9 @@ export class Hands {
     // Con la piedra mojada, empujando, a veces una mano se resbala y se vuelve a acomodar.
     const wet = weather().wet;
     this.slipCool = Math.max(0, this.slipCool - dt);
-    if (both && !busy && s.pushing && wet > 0.2 && this.slipCool <= 0 && Math.random() < P.handSlip * wet * dt) {
-      this.slipCool = 15 + Math.random() * 20;
+    // (Raro: seguido ponía nervioso, como si no la pudiera agarrar.)
+    if (both && !busy && s.pushing && wet > 0.4 && this.slipCool <= 0 && Math.random() < P.handSlip * wet * dt) {
+      this.slipCool = 60 + Math.random() * 60;
       const i = Math.random() < 0.5 ? 0 : 1;
       this.hands[i].anim = 1;
       this.hands[i].animT = 0;
