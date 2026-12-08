@@ -40,7 +40,8 @@ function glowTexture(): THREE.Texture {
 export class SkyFire {
   readonly group = new THREE.Group();
   readonly fire = new Puffs(600, true);
-  readonly smoke = new Puffs(1100, false);
+  // La estela de 1,5 km sola son ~1000 bollos; si se llena, se borra la punta de arriba.
+  readonly smoke = new Puffs(2000, false);
   /** El cielo encendido por la piedra que baja (y por el golpe). */
   readonly skyLight = new THREE.HemisphereLight(0xffa868, 0x5a2a10, 0);
   /** 0..1 cuánto se enciende el cielo ahora, y la luz que trae la piedra

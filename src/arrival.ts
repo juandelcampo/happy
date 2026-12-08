@@ -17,7 +17,7 @@ import { Meteor, SKID_TIME, type SkyFire, entryPoint } from './meteor.ts';
 
 /** Cuándo aparece en el cielo (desde que se empieza a jugar) y cuánto vuela (s). */
 const APPEAR = 14;
-const FLIGHT = 9;
+const FLIGHT = 12;
 /** Después del golpe: cuándo aparece el cráter, cuándo la piedra pasa a la física (después de
  *  seguir de largo unos metros), y cuándo se termina. */
 const CRATER_AT = 0.2;
@@ -56,7 +56,8 @@ export class Arrival {
     private hooks: ArrivalHooks,
   ) {
     this.site = rest.clone();
-    const entry = entryPoint(rest, u.clone().negate(), 640, 0.95);
+    // Desde muy alto (~1,3 km) y empinada: entra por arriba de la imagen.
+    const entry = entryPoint(rest, u.clone().negate(), 900, 1.4);
     this.meteor = new Meteor({ from: entry, to: rest, flight: FLIGHT, rock, fx, flashWhite: 0.35, restQuat, seed: 7, skid: 3.4 });
     // Cerca, el polvo tapa la vista un rato.
     this.veil = document.createElement('div');
