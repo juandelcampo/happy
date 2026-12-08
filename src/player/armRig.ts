@@ -361,10 +361,63 @@ export class ArmRig {
     }
     // El pulgar del modelo asoma largo: sus dos falanges de afuera miden el
     // 85 % del índice (en una mano, ~62 %; el largo lo lleva el hueso de la
-    // palma). Se achican desde la segunda falange (la escala pasa a la
-    // punta); pareja, para no torcerlas al doblarse.
-    for (const arm of this.arms) arm.thumb[1].scale.setScalar(THUMB_SHORT);
+    // palma). Se acortan, sin afinarlas.
+    for (const arm of this.arms) this.shortenThumb(arm, THUMB_SHORT);
     this.measurePalms();
+  }
+
+  /**
+   * Acorta el pulgar desde la segunda falange, solo a lo largo: la piel que
+   * mueven sus huesos se acerca a la articulación (el grosor queda igual) y
+   * la tercera falange y la punta se corren con ella, en la pose de origen
+   * (posición de los huesos y su matriz inversa). Escalar el hueso lo
+   * achicaba también de ancho.
+   */
+  private shortenThumb(arm: Arm, k: number): void {
+    const [, b2, b3, end] = arm.thumb;
+    for (const mesh of this.meshes) {
+      const sk = mesh.skeleton;
+      const i2 = sk.bones.indexOf(b2), i3 = sk.bones.indexOf(b3), ie = sk.bones.indexOf(end);
+      if (i2 < 0 || i3 < 0) continue;
+      // Dónde está cada hueso en la pose de origen (el espacio de bindMatrix).
+      const at = (i: number) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[i]).invert());
+      // (La punta no mueve piel y su inversa viene vacía: se la ubica desde
+      // la tercera falange.)
+      const m3 = new THREE.Matrix4().copy(sk.boneInverses[i3]).invert();
+      const j2 = at(i2), j3 = at(i3), je = end.position.clone().applyMatrix4(m3);
+      const dir = je.clone().sub(j2).normalize();
+      const g = mesh.geometry;
+      const P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+      const v = new THREE.Vector3();
+      // (La inversa, calculada: la que trae la malla no siempre corresponde.)
+      const unbind = new THREE.Matrix4().copy(mesh.bindMatrix).invert();
+      for (let n = 0; n < P.count; n++) {
+        let w = 0;
+        for (let c = 0; c < 4; c++) {
+          const bi = SI.getComponent(n, c);
+          if (bi === i2 || bi === i3 || bi === ie) w += SW.getComponent(n, c);
+        }
+        if (w <= 0) continue;
+        v.fromBufferAttribute(P, n).applyMatrix4(mesh.bindMatrix);
+        const t = v.clone().sub(j2).dot(dir);
+        if (t <= 0) continue;
+        v.addScaledVector(dir, -t * (1 - k) * w).applyMatrix4(unbind);
+        P.setXYZ(n, v.x, v.y, v.z);
+      }
+      P.needsUpdate = true;
+      g.computeBoundingSphere();
+      // Los huesos de más afuera, más cerca: se mueve su pose de origen.
+      const move = (i: number, from: THREE.Vector3) => {
+        if (i < 0) return;
+        const to = j2.clone().addScaledVector(from.clone().sub(j2), k);
+        sk.boneInverses[i].multiply(new THREE.Matrix4().makeTranslation(from.x - to.x, from.y - to.y, from.z - to.z));
+      };
+      move(i3, j3);
+    }
+    // Y en el esqueleto que se anima (relativo al padre).
+    b3.position.multiplyScalar(k);
+    // (La punta cuelga de la tercera: su distancia a ella también se acorta.)
+    end.position.multiplyScalar(k);
   }
 
   /**
