@@ -52,6 +52,8 @@ const FINGER_R = [0.022, 0.018, 0.011];
 const THUMB_R = 0.016;
 /** Lo más que se aparta cada falange del pulgar de su pose natural (rad). */
 const THUMB_MAX = (35 * Math.PI) / 180;
+/** Cuánto se achica el pulgar desde la segunda falange (ver el constructor). */
+const THUMB_SHORT = 0.82;
 
 /**
  * Un pedazo de la piedra alrededor de una mano: los triángulos a menos de
@@ -357,6 +359,11 @@ export class ArmRig {
         palmPts: [],
       });
     }
+    // El pulgar del modelo asoma largo: sus dos falanges de afuera miden el
+    // 85 % del índice (en una mano, ~62 %; el largo lo lleva el hueso de la
+    // palma). Se achican desde la segunda falange (la escala pasa a la
+    // punta); pareja, para no torcerlas al doblarse.
+    for (const arm of this.arms) arm.thumb[1].scale.setScalar(THUMB_SHORT);
     this.measurePalms();
   }
 
@@ -1041,6 +1048,8 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
       if (use > 0.01) {
         _b.copy(want).addScaledVector(_nd, -want.dot(_nd)).addScaledVector(_nd, 0.3);
         if (_b.lengthSq() > 1e-6) want.lerp(_b.normalize(), use * (k === 0 ? 0.5 : 0.8)).normalize();
+        // Empuja con la yema: la punta, algo doblada hacia la piedra.
+        if (k === 2) want.lerp(_nd, 0.35 * use).normalize();
       }
       this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
       this.outOfStone(_a, want, len, contact, THUMB_R);
