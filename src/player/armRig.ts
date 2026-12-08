@@ -967,9 +967,10 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
     // Con las yemas: nudillos un poco arriba y puntas dobladas contra la
     // piedra, más con la fuerza. Con la palma abierta: los dedos se estiran
     // planos (apenas para atrás al apretar) y se separan como un abanico.
-    // (Con las yemas, bien flexionados: arqueada, se ve que hace fuerza.)
-    const knuckle = lerp(-0.06 - 0.22 * t.press, -0.04 - 0.08 * t.press, flat);
-    const tips = lerp(0.14 + 0.26 * t.press, 0.03, flat);
+    // (Con las yemas y fuerza, arqueados: se ve que empuja; sin fuerza,
+    // apenas doblados, que no quede una garra.)
+    const knuckle = lerp(-0.03 - 0.2 * t.press, -0.04 - 0.08 * t.press, flat);
+    const tips = lerp(0.07 + 0.25 * t.press, 0.03, flat);
     const spread = contact * flat * (0.08 + 0.07 * t.press);
     // De qué lado de `_x` está el índice (cambia con la mano).
     const idxSide = Math.sign(_a.subVectors(pos(arm.index1, _a), pos(arm.pinky1, _b)).dot(_x)) || 1;
@@ -1033,6 +1034,14 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
       cur.normalize();
       const want = cur.clone();
       if (over) want.lerp(_b.copy(over).sub(_a).normalize(), fist * (k === 0 ? 0.55 : 0.85)).normalize();
+      // Apoyada, el pulgar también empuja: se acerca a la piedra (a lo largo
+      // de ella, apenas hacia adentro) y lo que no entra lo corrige
+      // outOfStone. Más cuanto más fuerza hace la mano.
+      const use = contact * (0.55 + 0.45 * t.press) * (1 - fist);
+      if (use > 0.01) {
+        _b.copy(want).addScaledVector(_nd, -want.dot(_nd)).addScaledVector(_nd, 0.3);
+        if (_b.lengthSq() > 1e-6) want.lerp(_b.normalize(), use * (k === 0 ? 0.5 : 0.8)).normalize();
+      }
       this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
       this.outOfStone(_a, want, len, contact, THUMB_R);
       const turn = cur.angleTo(want);

@@ -432,10 +432,10 @@ export class Hands {
   }
 
   private gripStyle(h: Hand, t: HandTarget, dt: number): void {
-    // Casi siempre con los dedos flexionados (las yemas y la base de la
-    // palma); a veces más abierta, pero nunca la mano plana: abierta del
-    // todo parecía que la acariciaba en vez de empujarla.
-    const pick = () => (Math.random() < 0.7 ? Math.random() * 0.2 : 0.35 + Math.random() * 0.25);
+    // El agarre de cada momento: más o menos abierto, pero nunca la mano
+    // plana (abierta del todo parecía que la acariciaba). Cuánto se
+    // flexiona lo decide la fuerza (abajo).
+    const pick = () => (Math.random() < 0.5 ? 0.15 + Math.random() * 0.2 : 0.45 + Math.random() * 0.25);
     if (h.touching && !h.wasTouching) {
       h.flatTo = pick();
       h.restyle = 5 + Math.random() * 7;
@@ -450,7 +450,9 @@ export class Hands {
       }
     }
     h.flat += (h.flatTo - h.flat) * (1 - Math.exp(-dt * 3.5));
-    t.flat = h.flat;
+    // Flexiona cuando hace falta: empujando a fondo, los dedos se arquean y
+    // apoyan las yemas; sosteniendo sin fuerza, la mano se afloja.
+    t.flat = h.flat * (1 - 0.8 * smoothstep(0.35, 0.95, h.press));
 
     // Un dedo que se levanta un poco y se vuelve a apoyar (menos haciendo fuerza).
     t.lift.fill(0);
