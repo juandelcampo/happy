@@ -278,7 +278,9 @@ export class Meteor {
       });
       // Humo que queda colgado en el cielo: un núcleo denso, oscuro y
       // tibio que se abre en bollos, y una envoltura más clara y ancha que
-      // dura más (la estela que se queda y se la lleva el viento).
+      // dura más (la estela que se queda y se la lleva el viento). Dura
+      // bastante más que el vuelo: si no, al llegar abajo la estela ya se
+      // borró arriba y se ve una columna que termina en el aire.
       // Se va encendiendo al entrar en el aire: los primeros segundos la
       // estela es fina y transparente, y se engrosa hacia abajo (si no,
       // arranca con una punta roma, como cortada).
@@ -287,14 +289,14 @@ export class Meteor {
       fx.smoke.add({
         x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, z: z + (r() - 0.5) * 0.8,
         vx: back.x * 3 + (r() - 0.5) * 2.5, vy: back.y * 3 + (r() - 0.5) * 2.5, vz: back.z * 3 + (r() - 0.5) * 2.5,
-        life: 9 + r() * 6, size0: 1.8 * big * (0.4 + 0.6 * ign), size1: (7 + r() * 5) * sq, alpha: 0.7 * ign ** 1.6,
+        life: 30 + r() * 15, size0: 1.8 * big * (0.4 + 0.6 * ign), size1: (10 + r() * 7) * sq, alpha: 0.7 * ign ** 1.6,
         r: 0.2, g: 0.18, b: 0.17, heat: 1.1 * k, heatLife: 1.2, drag: 0.9,
       });
       if (r() < 0.6 * ign)
         fx.smoke.add({
           x: x + (r() - 0.5) * 2, y: y + (r() - 0.5) * 2, z: z + (r() - 0.5) * 2,
           vx: (r() - 0.5) * 3.5, vy: (r() - 0.2) * 2.5, vz: (r() - 0.5) * 3.5,
-          life: 16 + r() * 10, size0: 3 * big, size1: (15 + r() * 10) * sq, alpha: 0.34 * ign,
+          life: 45 + r() * 20, size0: 3 * big, size1: (22 + r() * 14) * sq, alpha: 0.34 * ign,
           r: 0.42, g: 0.4, b: 0.38, heat: 0.35 * k, heatLife: 0.8, drag: 0.35,
         });
     }
