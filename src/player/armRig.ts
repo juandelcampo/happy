@@ -1096,18 +1096,21 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
       if (over) want.lerp(_b.copy(over).sub(_a).normalize(), fist * (k === 0 ? 0.55 : 0.85)).normalize();
       // Apoyada, el pulgar también empuja: se acerca a la piedra (a lo largo
       // de ella, apenas hacia adentro) y lo que no entra lo corrige
-      // outOfStone. Más cuanto más fuerza hace la mano.
-      const use = contact * (0.55 + 0.45 * t.press) * (1 - fist);
+      // outOfStone. Siempre igual mientras la mano apoya: si dependía de la
+      // fuerza, al aflojar volvía a su pose de reposo y se despegaba a ratos.
+      const use = contact * (1 - fist);
       if (use > 0.01) {
         _b.copy(want).addScaledVector(_nd, -want.dot(_nd)).addScaledVector(_nd, 0.3);
         if (_b.lengthSq() > 1e-6) want.lerp(_b.normalize(), use * (k === 0 ? 0.5 : 0.8)).normalize();
-        // Empuja con la yema: la punta, algo doblada hacia la piedra.
-        if (k === 2) want.lerp(_nd, 0.35 * use).normalize();
+        // Empuja con la yema: la punta, algo doblada hacia la piedra (más con fuerza).
+        if (k === 2) want.lerp(_nd, (0.2 + 0.2 * t.press) * use).normalize();
       }
       this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
       this.outOfStone(_a, want, len, contact, THUMB_R);
       const turn = cur.angleTo(want);
-      const max = THUMB_MAX + fist * 1.4;
+      // (Apoyado, algo más de margen: con el tope de reposo a veces no
+      // llegaba a la piedra y quedaba en el aire.)
+      const max = THUMB_MAX + fist * 1.4 + use * 0.3;
       if (turn > max) {
         _q.setFromUnitVectors(cur, want);
         want.copy(cur).applyQuaternion(_qId.identity().slerp(_q, max / turn));
