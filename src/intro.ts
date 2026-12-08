@@ -1,5 +1,4 @@
-// Título, pausa, opciones, créditos y pista de control. En el hito 1 sin la
-// cita (hito 6).
+// Título, la cita de Heráclito, pausa, opciones, créditos y pista de control.
 //
 // Primero una pre-pantalla (boot): todo se carga y se dibuja en segundo plano,
 // detrás del negro, con una línea de progreso. Cuando está, "clic para
@@ -32,6 +31,7 @@ export class Screens {
   private pauseMenu: Menu;
   private onResume: (() => void) | null = null;
   private fade: HTMLDivElement;
+  private quoteEl: HTMLDivElement;
   private hint: HTMLDivElement;
   private saved: HTMLDivElement;
   private savedTimer = 0;
@@ -90,6 +90,16 @@ export class Screens {
     this.options = new Options(root);
     this.credits = new CreditsPanel(root);
     this.fade = el(root, 'fade', '');
+    // La cita, sobre el negro: el griego, y debajo la traducción del idioma elegido.
+    this.quoteEl = el(
+      root,
+      'quote',
+      `<div class="quote-orig"><p lang="grc">ὁδὸς ἄνω κάτω μία καὶ ὡυτή.</p><span lang="grc">Ἡράκλειτος</span></div>` +
+        `<div class="quote-tr"><p></p><span></span></div>`,
+    );
+    const tr = this.quoteEl.querySelector('.quote-tr') as HTMLElement;
+    bind(tr.querySelector('p') as HTMLElement, L('El camino hacia arriba y el camino hacia abajo son uno y el mismo.', 'The road up and the road down are one and the same.'));
+    bind(tr.querySelector('span') as HTMLElement, L('Heráclito', 'Heraclitus'));
 
     this.boot = el(root, 'boot', '');
     const card = el(this.boot, 'boot-card', '<div class="boot-title">Happy</div>');
@@ -204,6 +214,42 @@ export class Screens {
     this.fade.style.transition = 'opacity 1.4s ease';
     this.fade.style.opacity = '1';
     return new Promise((r) => setTimeout(r, 1600));
+  }
+
+  /** En el negro: la cita en griego, después su traducción, y otra vez negro.
+   *  Un clic, Enter o espacio la cortan (se va igual, con su fundido). */
+  showQuote(): Promise<void> {
+    const q = this.quoteEl;
+    return new Promise((resolve) => {
+      const timers: number[] = [];
+      const at = (s: number, fn: () => void) => timers.push(window.setTimeout(fn, s * 1000));
+      let leaving = false;
+      const leave = (s: number) => {
+        if (leaving) return;
+        leaving = true;
+        timers.forEach(clearTimeout);
+        window.removeEventListener('pointerdown', skip);
+        window.removeEventListener('keydown', onKey);
+        q.style.setProperty('--quote-out', `${s}s`);
+        q.classList.add('out');
+        setTimeout(() => {
+          q.classList.remove('orig', 'tr', 'out');
+          resolve();
+        }, s * 1000 + 600); // y un momento de negro antes de la imagen
+      };
+      const skip = () => leave(1.2);
+      const onKey = (e: KeyboardEvent) => {
+        if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) skip();
+      };
+      at(0.4, () => q.classList.add('orig'));
+      at(4.2, () => q.classList.add('tr'));
+      at(12, () => leave(2.4));
+      // Que el clic de "empezar" no la corte.
+      at(0.8, () => {
+        window.addEventListener('pointerdown', skip);
+        window.addEventListener('keydown', onKey);
+      });
+    });
   }
 
   /** Al terminar el final: el título otra vez, desde negro (después, ready()). */

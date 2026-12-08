@@ -689,6 +689,8 @@ async function main(): Promise<void> {
     input.requestLock();
     introMusic?.fadeOut(7);
     await screens.leaveTitle();
+    // De cero, antes de la imagen: la cita de Heráclito sobre el negro.
+    if (choice === 'new') await screens.showQuote();
     worldMuted = false;
     applyVolumes();
     // En el negro: al rellano guardado, o de cero.
