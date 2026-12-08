@@ -40,8 +40,8 @@ function glowTexture(): THREE.Texture {
 export class SkyFire {
   readonly group = new THREE.Group();
   readonly fire = new Puffs(600, true);
-  // La estela de 1,5 km sola son ~1000 bollos; si se llena, se borra la punta de arriba.
-  readonly smoke = new Puffs(2000, false);
+  // La estela de 1,5 km sola son ~1800 bollos; si se llena, se borra la punta de arriba.
+  readonly smoke = new Puffs(3000, false);
   /** El cielo encendido por la piedra que baja (y por el golpe). */
   readonly skyLight = new THREE.HemisphereLight(0xffa868, 0x5a2a10, 0);
   /** 0..1 cuánto se enciende el cielo ahora, y la luz que trae la piedra
@@ -263,40 +263,45 @@ export class Meteor {
     const big = Math.min(5, Math.max(1, camDist / 140));
     const len = a.distanceTo(b);
     this.emitAcc += len;
-    const step = 2.2;
+    // Humo cada 1,2 m (más bollos y más tenues: si no, se ven las bolitas);
+    // el fuego, cada 2,2 m en promedio.
+    const step = 1.2;
     const back = new THREE.Vector3().subVectors(a, b).normalize();
     for (; this.emitAcc >= step; this.emitAcc -= step) {
       const f = 1 - this.emitAcc / Math.max(len, 1e-3);
       const x = THREE.MathUtils.lerp(a.x, b.x, f), y = THREE.MathUtils.lerp(a.y, b.y, f), z = THREE.MathUtils.lerp(a.z, b.z, f);
       const k = heat / 3;
       // Fuego: blanco en la cabeza, naranja y rojo al quedarse atrás.
-      fx.fire.add({
-        x: x + (r() - 0.5) * 0.6, y: y + (r() - 0.5) * 0.6, z: z + (r() - 0.5) * 0.6,
-        vx: back.x * 6 + (r() - 0.5) * 3, vy: back.y * 6 + (r() - 0.5) * 3, vz: back.z * 6 + (r() - 0.5) * 3,
-        life: 0.35 + r() * 0.5, size0: (2.6 + 2.4 * k) * big, size1: 0.8 * big, alpha: 0.55 + 0.4 * k,
-        r: 1, g: 0.55 + 0.35 * r(), b: 0.25, drag: 2,
-      });
-      // Humo que queda colgado en el cielo: un núcleo denso, oscuro y
-      // tibio que se abre en bollos, y una envoltura más clara y ancha que
-      // dura más (la estela que se queda y se la lleva el viento). Dura
-      // bastante más que el vuelo: si no, al llegar abajo la estela ya se
-      // borró arriba y se ve una columna que termina en el aire.
+      if (r() < step / 2.2)
+        fx.fire.add({
+          x: x + (r() - 0.5) * 0.6, y: y + (r() - 0.5) * 0.6, z: z + (r() - 0.5) * 0.6,
+          vx: back.x * 6 + (r() - 0.5) * 3, vy: back.y * 6 + (r() - 0.5) * 3, vz: back.z * 6 + (r() - 0.5) * 3,
+          life: 0.35 + r() * 0.5, size0: (2.6 + 2.4 * k) * big, size1: 0.8 * big, alpha: 0.55 + 0.4 * k,
+          r: 1, g: 0.55 + 0.35 * r(), b: 0.25, drag: 2,
+        });
+      // Humo que queda colgado en el cielo: un núcleo oscuro y tibio que se
+      // abre en bollos, y una envoltura más clara y ancha que dura más (la
+      // estela que se queda y se la lleva el viento). Dura bastante más que
+      // el vuelo: si no, al llegar abajo la estela ya se borró arriba y se
+      // ve una columna que termina en el aire. Del tamaño que es (no
+      // agrandado de lejos, como el fuego): si no, arriba queda gorda y
+      // oscura y abajo, fina y transparente.
       // Se va encendiendo al entrar en el aire: los primeros segundos la
       // estela es fina y transparente, y se engrosa hacia abajo (si no,
       // arranca con una punta roma, como cortada).
       const ign = THREE.MathUtils.smoothstep(this.t - (1 - f) * dt, 0, IGNITE);
-      const sq = Math.sqrt(big) * (0.35 + 0.65 * ign);
+      const w = 0.35 + 0.65 * ign;
       fx.smoke.add({
-        x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, z: z + (r() - 0.5) * 0.8,
-        vx: back.x * 3 + (r() - 0.5) * 2.5, vy: back.y * 3 + (r() - 0.5) * 2.5, vz: back.z * 3 + (r() - 0.5) * 2.5,
-        life: 30 + r() * 15, size0: 1.8 * big * (0.4 + 0.6 * ign), size1: (10 + r() * 7) * sq, alpha: 0.7 * ign ** 1.6,
+        x: x + (r() - 0.5) * 1.2, y: y + (r() - 0.5) * 1.2, z: z + (r() - 0.5) * 1.2,
+        vx: back.x * 3 + (r() - 0.5) * 3.5, vy: back.y * 3 + (r() - 0.5) * 3.5, vz: back.z * 3 + (r() - 0.5) * 3.5,
+        life: 30 + r() * 15, size0: (1.6 + r() * 1.6) * (0.4 + 0.6 * ign), size1: (9 + r() * 10) * w, alpha: 0.42 * ign ** 1.6,
         r: 0.2, g: 0.18, b: 0.17, heat: 1.1 * k, heatLife: 1.2, drag: 0.9,
       });
-      if (r() < 0.6 * ign)
+      if (r() < 0.45 * ign)
         fx.smoke.add({
-          x: x + (r() - 0.5) * 2, y: y + (r() - 0.5) * 2, z: z + (r() - 0.5) * 2,
-          vx: (r() - 0.5) * 3.5, vy: (r() - 0.2) * 2.5, vz: (r() - 0.5) * 3.5,
-          life: 45 + r() * 20, size0: 3 * big, size1: (22 + r() * 14) * sq, alpha: 0.34 * ign,
+          x: x + (r() - 0.5) * 3, y: y + (r() - 0.5) * 3, z: z + (r() - 0.5) * 3,
+          vx: (r() - 0.5) * 4, vy: (r() - 0.2) * 2.5, vz: (r() - 0.5) * 4,
+          life: 45 + r() * 20, size0: 3 + r() * 2, size1: (18 + r() * 16) * w, alpha: 0.2 * ign,
           r: 0.42, g: 0.4, b: 0.38, heat: 0.35 * k, heatLife: 0.8, drag: 0.35,
         });
     }
