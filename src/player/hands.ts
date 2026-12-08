@@ -239,7 +239,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 1 : 0.3, flatTo: side < 0 ? 1 : 0.3, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false, flexN: 3, flexOut: 0.08, flexFist: 1, flexDur: FLEX_S };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 0.45 : 0.1, flatTo: side < 0 ? 0.45 : 0.1, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false, flexN: 3, flexOut: 0.08, flexFist: 1, flexDur: FLEX_S };
   }
 
   /**
@@ -432,7 +432,10 @@ export class Hands {
   }
 
   private gripStyle(h: Hand, t: HandTarget, dt: number): void {
-    const pick = () => (Math.random() < 0.6 ? 0.85 + Math.random() * 0.15 : Math.random() * 0.25);
+    // Casi siempre con los dedos flexionados (las yemas y la base de la
+    // palma); a veces más abierta, pero nunca la mano plana: abierta del
+    // todo parecía que la acariciaba en vez de empujarla.
+    const pick = () => (Math.random() < 0.7 ? Math.random() * 0.2 : 0.35 + Math.random() * 0.25);
     if (h.touching && !h.wasTouching) {
       h.flatTo = pick();
       h.restyle = 5 + Math.random() * 7;

@@ -967,8 +967,9 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
     // Con las yemas: nudillos un poco arriba y puntas dobladas contra la
     // piedra, más con la fuerza. Con la palma abierta: los dedos se estiran
     // planos (apenas para atrás al apretar) y se separan como un abanico.
-    const knuckle = lerp(-0.18 * t.press, -0.04 - 0.08 * t.press, flat);
-    const tips = lerp(0.08 + 0.2 * t.press, 0.01, flat);
+    // (Con las yemas, bien flexionados: arqueada, se ve que hace fuerza.)
+    const knuckle = lerp(-0.06 - 0.22 * t.press, -0.04 - 0.08 * t.press, flat);
+    const tips = lerp(0.14 + 0.26 * t.press, 0.03, flat);
     const spread = contact * flat * (0.08 + 0.07 * t.press);
     // De qué lado de `_x` está el índice (cambia con la mano).
     const idxSide = Math.sign(_a.subVectors(pos(arm.index1, _a), pos(arm.pinky1, _b)).dot(_x)) || 1;
