@@ -25,6 +25,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
   [L('la piedra', 'the boulder'), L('“Realistic boulder” de Luke.G', '“Realistic boulder” by Luke.G'), 'CC BY 4.0'],
   [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
+  [L('la nieve', 'the snow'), L('“Snow Material” de Rares Orza', '“Snow Material” by Rares Orza'), 'CC BY 4.0'],
   [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), L('assetfactory (cuerpo) · Quaternius (movimientos)', 'assetfactory (body) · Quaternius (motion)'), 'Sketchfab Standard · CC0'],
   [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],

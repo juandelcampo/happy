@@ -215,8 +215,11 @@ Los brazos que se ven están en esos mismos puntos.
 - Lajas y rocas de la ruta: ["Block Sand Rock"](https://sketchfab.com/3d-models/block-sand-rock-21cd6b9b860d4b45940522823cea379e)
   de [bilgehan.korkmaz](https://sketchfab.com/bilgehan.korkmaz), licencia
   [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Texturas reducidas a 512 px.
-- Suelo: ["Rocky Trail 02"](https://polyhaven.com/a/rocky_trail_02) de Amal Kumar y
-  ["Snow 02"](https://polyhaven.com/a/snow_02) de Rob Tuytel, en Poly Haven, CC0.
+- Suelo: ["Rocky Trail 02"](https://polyhaven.com/a/rocky_trail_02) de Amal Kumar, en Poly Haven, CC0.
+- Nieve: ["Snow Material"](https://sketchfab.com/3d-models/snow-material-8d443938cd9f4270a2232967bd12582f)
+  de [Rares Orza](https://sketchfab.com/skypro86), licencia
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Solo el color y el relieve, recortados
+  a la parte limpia y con los bordes fundidos para que empalmen (768 px, `public/textures/snow_material_*.jpg`).
 - Luna: mapa de color del [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) de NASA
   (Scientific Visualization Studio, con datos del Lunar Reconnaissance Orbiter),
   dominio público (`public/textures/moon_lroc_1k.jpg`).

@@ -466,7 +466,7 @@ const SNOW_TINT = [0.78, 0.79, 0.84];
 // Color medio (lineal) de cada textura: se divide por él para que la textura
 // aporte solo el detalle y el color lo pongan los vértices (la paleta).
 const ROCK_AVG = [0.251, 0.148, 0.082];
-const SNOW_AVG = [0.384, 0.384, 0.394];
+const SNOW_AVG = [0.365, 0.428, 0.478];
 
 
 
@@ -480,6 +480,39 @@ const CLIFFS = {
   6: { name: 'marble_cliff_06', avg: [0.313, 0.213, 0.131] },
 } as const;
 type CliffId = keyof typeof CLIFFS;
+
+/**
+ * La nieve sin que se note que se repite: el suelo se parte en celdas (una
+ * grilla de triángulos) y cada una lee la textura con otro giro y otro
+ * corrimiento; cada punto mezcla las tres de alrededor. Las mismas tres
+ * lecturas valen para el color y para el relieve (girado de vuelta).
+ */
+const SNOW_GLSL = /* glsl */ `
+vec3 snW = vec3(1.0, 0.0, 0.0);
+vec2 snU[3];
+mat2 snR[3];
+vec2 snDx, snDy;
+vec3 snHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+void snowCells(vec2 uv) {
+  snDx = dFdx(uv); snDy = dFdy(uv);
+  vec2 sk = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 1.6);
+  vec2 b = floor(sk);
+  vec3 t = vec3(fract(sk), 0.0);
+  t.z = 1.0 - t.x - t.y;
+  float st = step(0.0, -t.z), s2 = 2.0 * st - 1.0;
+  snW = pow(max(vec3(-t.z * s2, st - t.y * s2, st - t.x * s2), 0.0), vec3(3.0));
+  snW /= snW.x + snW.y + snW.z;
+  vec2 c[3];
+  c[0] = b + st; c[1] = b + vec2(st, 1.0 - st); c[2] = b + vec2(1.0 - st, st);
+  for (int i = 0; i < 3; i++) {
+    vec3 h = snHash(c[i]);
+    float a = h.z * 6.2831853, ca = cos(a), sa = sin(a);
+    snR[i] = mat2(ca, sa, -sa, ca);
+    snU[i] = snR[i] * uv + h.xy;
+  }
+}
+vec3 snowRead(sampler2D m, int i) { return textureGrad(m, snU[i], snR[i] * snDx, snR[i] * snDy).rgb; }
+`;
 
 /**
  * Suelo: textura de sendero pedregoso (Poly Haven, CC0) teñida por los
@@ -548,8 +581,8 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   // que se repite).
   const ground = { groundGrain: { value: 1 }, groundMix: { value: 0 } };
   mat.userData.ground = ground;
-  const snowMap = tex('snow_02_diff.jpg', true);
-  const snowNormal = tex('snow_02_nor.jpg', false);
+  const snowMap = tex('snow_material_diff.jpg', true);
+  const snowNormal = tex('snow_material_nor.jpg', false);
   mat.onBeforeCompile = (sh) => {
     // El hueco de la cueva: lo de la montaña que cae adentro no se dibuja.
     const cv = terrain().cave;
@@ -590,7 +623,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;',
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;' + SNOW_GLSL,
       )
       .replace(
         '#include <map_fragment>',
@@ -650,7 +683,15 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           vec3 over = max(tRock - 1.0, 0.0);
           tRock = min(tRock, vec3(1.0)) + over / (1.0 + over * 1.4);
         }
-        vec3 tSnow = texture2D(snowMap, vMapUv * 0.7).rgb * snowGain;
+        vec3 tSnow = vec3(1.0);
+        snowCells(vMapUv * 0.7);
+        if (vSnow > 0.001) {
+          tSnow = (snowRead(snowMap, 0) * snW.x + snowRead(snowMap, 1) * snW.y + snowRead(snowMap, 2) * snW.z) * snowGain;
+          // Las manchas grises de la textura, más suaves.
+          tSnow = mix(tSnow, vec3(1.0), 0.4 * smoothstep(0.95, 0.6, tSnow.g));
+          // Y manchas anchas, sin repetir: nieve más y menos apretada por el viento.
+          tSnow *= 0.9 + 0.2 * (0.65 * gNoise(vCaveW.xz / 11.0) + 0.35 * gNoise(vCaveW.xz / 3.1 + 17.0));
+        }
         diffuseColor.rgb *= mix(tRock, tSnow, vSnow);
         // Mojado: primero se oscurecen las manchas (la lectura grande de la
         // textura) y lo plano; empapado, todo. En lo más plano y hundido
@@ -703,7 +744,19 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       // sobre la normal del terreno (whiteout), y pasado a la vista.
       .replace(
         '#include <normal_fragment_maps>',
-        /* glsl */ `#include <normal_fragment_maps>
+        /* glsl */ `${THREE.ShaderChunk.normal_fragment_maps.replace(
+          'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+          // La nieve, con su propio relieve (las mismas lecturas que el color).
+          `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+          if (vSnow > 0.001) {
+            vec3 sN = vec3(0.0);
+            for (int i = 0; i < 3; i++) {
+              vec3 q = snowRead(snowNormal, i) * 2.0 - 1.0;
+              sN += vec3(q.xy * snR[i] * 0.55, q.z) * snW[i];
+            }
+            mapN = mix(mapN, sN, vSnow);
+          }`,
+        )}
         if (steepK > 0.001) {
           // La luz, con la normal suave (la de la cara deja facetas); la
           // cara solo elige la proyección y un poco la inclinación.
@@ -740,10 +793,6 @@ function groundMaterial(): THREE.MeshStandardMaterial {
         // Y la luz que rebota adentro de la grieta: las paredes de arriba, al
         // sol, iluminan el fondo (de color de la piedra, según el cielo).
         '#include <emissivemap_fragment>\n#ifdef USE_FOG\ntotalEmissiveRadiance += fogColor * water * 0.05 * smoothstep(1.1, 1.6, ripple);\ntotalEmissiveRadiance += diffuseColor.rgb * fogColor * vGlow * 0.55;\n#endif',
-      )
-      .replace(
-        'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = mix(texture2D( normalMap, vNormalMapUv ).xyz, texture2D( snowNormal, vNormalMapUv * 0.7 ).xyz, vSnow) * 2.0 - 1.0;\nmapN = mix(mapN, vec3(0.0, 0.0, 1.0), max(max(puddle * 0.85, water * 0.5), steepK * 0.7));',
       );
   };
   return mat;
