@@ -113,6 +113,8 @@ export class ProtoAudio {
   private chest: { t0: number; t1: number; kind: 'in' | 'out' | 'env' | 'hold'; depth: number; env?: Float32Array; rate?: number; from: number }[] = [];
   private chestLift = 0.3;
   private pantEnv = new Map<AudioBuffer, Float32Array>();
+  /** En cada jadeo grabado, dónde termina de tomar aire y empieza a soltarlo (tramos de 10 ms). */
+  private pantOut = new Map<Float32Array, number>();
   // Ambiente: capas de vida que dependen de la hora y la altura.
   private windAlt: GainNode;
   private windPan!: StereoPannerNode;
@@ -322,7 +324,15 @@ export class ProtoAudio {
       ]);
       this.samples = { wind, walk, run, pant, grunt };
       this.harvestClicks([...walk, ...run]);
-      for (const b of pant) this.pantEnv.set(b, this.envelope(b));
+      for (const b of pant) {
+        const env = this.envelope(b);
+        this.pantEnv.set(b, env);
+        // Toma aire (agudo, más bajo), un silencio y lo suelta (lo más
+        // fuerte): desde el pico, para atrás hasta ese silencio.
+        let i = env.indexOf(Math.max(...env));
+        while (i > 0 && env[i] > 0.08) i--;
+        this.pantOut.set(env, i);
+      }
       this.startWind(wind);
     } catch (err) {
       console.warn('No se pudieron cargar los sonidos grabados; sigue el sintetizado.', err);
@@ -1247,6 +1257,20 @@ export class ProtoAudio {
     // Suavizado, para que el pecho no salte entre tramos.
     this.chestLift += (target - this.chestLift) * 0.25;
     return this.chestLift;
+  }
+
+  /** Cuánto aire está soltando ahora (0..1; 0 al tomar aire, al contenerlo y
+   *  entre respiraciones): para el vaho. */
+  exhale(): number {
+    const now = this.ctx.currentTime;
+    let seg = null;
+    for (const c of this.chest) if (c.t0 <= now) seg = c;
+    if (!seg || now >= seg.t1) return 0;
+    if (seg.kind === 'out') return Math.sin(Math.PI * Math.pow((now - seg.t0) / Math.max(0.01, seg.t1 - seg.t0), 0.7));
+    if (seg.kind !== 'env' || !seg.env) return 0;
+    const i = Math.floor(((now - seg.t0) * (seg.rate ?? 1)) / 0.01);
+    if (i < (this.pantOut.get(seg.env) ?? 0)) return 0;
+    return clamp(((seg.env[i] ?? 0) - 0.08) / 0.4, 0, 1);
   }
 
   /** Registra lo que suena ahora en la voz. */

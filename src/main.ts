@@ -1149,7 +1149,7 @@ async function main(): Promise<void> {
         vaporTint.setScalar(Math.min(1, lum * 1.25)).lerp(fog.color, 0.25);
       }
       camera.updateMatrixWorld();
-      vapor.update(camera, paused ? 0 : sdt, smoothstep(0.05, 0.35, w.snow) * (s.tumble > 0 ? 0 : 1), s.breathLift, Math.max(s.fatigue, s.pushing ? s.effort : 0), w.windX * w.wind * 6, w.windZ * w.wind * 6, vaporTint);
+      vapor.update(camera, paused ? 0 : sdt, smoothstep(0.05, 0.35, w.snow) * (s.tumble > 0 ? 0 : 1), audio ? audio.exhale() : -1, Math.max(s.fatigue, s.pushing ? s.effort : 0), w.windX * w.wind * 6, w.windZ * w.wind * 6, vaporTint);
     }
     if (audio) {
       // Oído en la cámara, la piedra donde está: sonido en el espacio.

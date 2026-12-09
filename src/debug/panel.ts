@@ -209,6 +209,7 @@ export class DebugPanel {
     wx.add(P, 'windWalk', 0, 3, 0.05).name('ráfaga: corre al cuerpo (m/s)');
     wx.add(P, 'heatAerobic', 0, 0.8, 0.01).name('sol: aguante −');
     wx.add(P, 'heatRecover', 0, 0.8, 0.01).name('sol: recuperación −');
+    wx.add(P, 'breathVapor', 0, 2.5, 0.05).name('vaho (cuánto)');
     wx.add(P, 'rockfall').name('desprendimientos');
     if (hooks.rockfallNow) wx.add({ go: () => hooks.rockfallNow!() }, 'go').name('Desprendimiento (el más cercano) ahora');
 

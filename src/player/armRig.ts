@@ -760,14 +760,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.018, 0.014) * (0.6 + 0.8 *
 float clot = smoothstep(0.45, 0.8, wNoise(q * 0.6 + 9.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.13, 0.01, 0.008), vec3(0.035, 0.004, 0.004), clot), wWet);
 // Muy destrozadas: la piel se levanta y se pela (borde pálido), abajo la
-// carne viva y, en lo peor (yemas, nudillos, palma), asoma el hueso.
+// carne viva. Nunca hasta el hueso (Juan).
 float gDeep = smoothstep(0.55, 1.0, wWound) * wHand;
 float gn2 = wNoise(q * 0.09 + 21.7) * 0.65 + wNoise(q * 0.35 + 4.2) * 0.35;
 float rawReach = gDeep * mix(0.25, 0.7, bWhere);
 float gRaw = smoothstep(1.0 - rawReach, 1.0 - rawReach + 0.05, gn2);
 float gPeel = smoothstep(1.0 - rawReach - 0.08, 1.0 - rawReach - 0.02, gn2) * (1.0 - gRaw);
-float boneReach = smoothstep(0.8, 1.0, wWound) * wHand * mix(0.06, 0.4, max(clamp(vRegion.y, 0.0, 1.0), vPalm * 0.5));
-float gBone = smoothstep(1.0 - boneReach, 1.0 - boneReach + 0.04, wNoise(q * 0.2 + 13.0)) * gRaw;
 // La piel levantada, solo en partes del borde (si no, dibujaba contornos
 // por toda la mano) y apenas más clara que la piel.
 float peelOn = smoothstep(0.55, 0.75, wNoise(q * 0.3 + 51.0));
@@ -777,15 +775,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.04, 0.
 float rawN = wNoise(q * 0.5 + 31.0) * 0.6 + wNoise(q * 2.2 + 3.0) * 0.4;
 vec3 rawCol = mix(vec3(0.22, 0.02, 0.025), vec3(0.5, 0.1, 0.09), rawN);
 rawCol = mix(rawCol, vec3(0.06, 0.006, 0.006), smoothstep(0.62, 0.85, wNoise(q * 0.8 + 17.0)) * 0.8);
-diffuseColor.rgb = mix(diffuseColor.rgb, rawCol, gRaw);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.82, 0.7), gBone);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, rawCol, gRaw);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 // Húmedo pero mate (no laca): la sangre fresca brilla un poco, la costra
 // nada; la carne viva, a manchas.
 roughnessFactor = mix(roughnessFactor, 0.5, wWet * (1.0 - clot));
 roughnessFactor = mix(roughnessFactor, 0.9, wDried);
-roughnessFactor = mix(roughnessFactor, mix(0.45, 0.75, rawN), gRaw * (1.0 - gBone));
-roughnessFactor = mix(roughnessFactor, 0.6, gBone);
+roughnessFactor = mix(roughnessFactor, mix(0.45, 0.75, rawN), gRaw);
 roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
     };
     mat.customProgramCacheKey = () => 'arm-wear';

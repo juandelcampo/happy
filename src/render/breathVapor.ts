@@ -1,8 +1,9 @@
 // El vaho: en el frío, al exhalar sale delante de la cara una nube tenue que
-// se abre, la lleva el viento y se deshace en un segundo y medio. Pocas
+// se abre, la lleva el viento y se deshace en un segundo. Pocas
 // figuras planas (siempre de frente) con una textura de nube blanda.
 
 import * as THREE from 'three';
+import { P } from '../config.ts';
 
 interface Wisp {
   sprite: THREE.Sprite;
@@ -49,7 +50,6 @@ export class BreathVapor {
   readonly group = new THREE.Group();
   private wisps: Wisp[] = [];
   private next = 0;
-  private prevLift = 0;
   private emit = 0;
   private clock = 0;
 
@@ -66,26 +66,25 @@ export class BreathVapor {
   }
 
   /**
-   * `cold`: 0..1 (con la nieve). `lift`: cuánto está inflado el pecho (del
-   * audio; < 0 sin audio). `effort`: agitado, más vaho. `wind`: m/s en x, z.
+   * `cold`: 0..1 (con la nieve). `exhale`: cuánto aire suelta ahora (0..1,
+   * del audio; < 0 sin audio). `effort`: agitado, más vaho. `wind`: m/s en x, z.
    * `tint`: el color del aire del lugar (para que no brille de noche).
    */
-  update(cam: THREE.Camera, dt: number, cold: number, lift: number, effort: number, windX: number, windZ: number, tint: THREE.Color): void {
+  update(cam: THREE.Camera, dt: number, cold: number, exhale: number, effort: number, windX: number, windZ: number, tint: THREE.Color): void {
     this.clock += dt;
     // Sin audio, un ritmo propio.
-    const l = lift >= 0 ? lift : 0.5 + 0.5 * Math.sin(this.clock * Math.PI * 2 * (0.25 + 0.4 * effort));
-    const out = dt > 0 ? (this.prevLift - l) / dt : 0; // exhalando: el pecho baja
-    this.prevLift = l;
+    const out = exhale >= 0 ? exhale : Math.max(0, Math.sin(this.clock * Math.PI * 2 * (0.25 + 0.4 * effort)));
     if (cold > 0.01 && out > 0.05) {
       this.emit -= dt;
       if (this.emit <= 0) {
         this.emit = 0.04;
-        this.spawn(cam, cold * Math.min(1, out * 1.5) * (0.7 + 0.5 * effort));
+        this.spawn(cam, cold * out * (0.7 + 0.5 * effort));
       }
     }
     for (const w of this.wisps) {
       if (!w.sprite.visible) continue;
-      w.age += dt;
+      // Al dejar de soltar aire se deshace antes: entre una y otra, el aire limpio.
+      w.age += dt * (out > 0.05 ? 1 : 1.6);
       const u = w.age / w.life;
       if (u >= 1) {
         w.sprite.visible = false;
@@ -117,10 +116,10 @@ export class BreathVapor {
     w.vel.y += (Math.random() - 0.5) * 0.06;
     w.vel.z += (Math.random() - 0.5) * 0.12;
     w.age = 0;
-    w.life = 1.2 + Math.random() * 0.6;
+    w.life = 1 + Math.random() * 0.5;
     w.size0 = 0.05;
     w.size1 = 0.2 + Math.random() * 0.25;
-    w.alpha = Math.min(0.8, 1.3 * k);
+    w.alpha = Math.min(0.8, 0.55 * k * P.breathVapor);
     w.mat.rotation = Math.random() * Math.PI * 2;
     w.sprite.visible = true;
   }
