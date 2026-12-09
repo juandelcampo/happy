@@ -88,6 +88,8 @@ interface Hand {
   shiftTo: THREE.Vector2;
   shift: THREE.Vector2;
   wasPlanted: boolean;
+  /** Desde dónde sale hacia la piedra (espacio de cámara). */
+  reachFrom: THREE.Vector3;
   /** El desentumecerse de esta vez: cuántos cierres, cuánto se despega, cuánto cierra y cuánto dura (s). */
   flexN: number;
   flexOut: number;
@@ -95,6 +97,9 @@ interface Hand {
   flexDur: number;
 }
 
+/** s de abajo a la piedra al ir a apoyarse; y si ya estaban a la vista (atajarla). */
+const REACH_S = 0.45;
+const REACH_FAST_S = 0.2;
 /** Cuánto dura cada gesto (s): el resbalón y desentumecerse. */
 const SLIP_S = 1.0;
 const WIPE_S = 2.6;
@@ -170,6 +175,13 @@ export class Hands {
    * del cuerpo, y su sombra saldría cortada).
    */
   ownShadow = false;
+  /** El cuerpo de la sombra lleva sus brazos a donde van estos (también llegando a la piedra y al soltarla). */
+  leading = false;
+  /** Llegada de las manos a la piedra: 0 abajo, 1 apoyadas. */
+  private reach = 0;
+  private reachS = REACH_S;
+  /** Con la piedra agarrada, dejó de mirarla (o se mira las manos): la sombra la sigue sosteniendo hasta que vuelvan. */
+  private away = false;
   private skin: THREE.MeshStandardMaterial;
   private tmpQ = new THREE.Quaternion();
   private tmpN = new THREE.Vector3();
@@ -239,7 +251,7 @@ export class Hands {
     }
     root.scale.setScalar(1.25);
     this.group.add(root);
-    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 0.45 : 0.1, flatTo: side < 0 ? 0.45 : 0.1, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false, flexN: 3, flexOut: 0.08, flexFist: 1, flexDur: FLEX_S };
+    return { root, palm, forearm, fingers, side, at: new THREE.Vector3(side * 0.17, -0.15, -0.45), touching: false, contact: 0, press: 0, shake: 0, shakeX: 0, shakeY: 0, bend: 0, flat: side < 0 ? 0.45 : 0.1, flatTo: side < 0 ? 0.45 : 0.1, grip: 0, restyle: 6 + Math.random() * 6, wasTouching: false, fidgetIn: 3 + Math.random() * 5, fidgetFinger: 0, fidgetT: 1, fidgetAmp: 0, normal: new THREE.Vector3(0, 0, 1), offX: 0, offY: 0, anim: 0, animT: 0, wipe: false, shiftFrom: new THREE.Vector2(), shiftTo: new THREE.Vector2(), shift: new THREE.Vector2(), wasPlanted: false, reachFrom: new THREE.Vector3(), flexN: 3, flexOut: 0.08, flexFist: 1, flexDur: FLEX_S };
   }
 
   /**
@@ -504,6 +516,20 @@ export class Hands {
     const low = targetLow < this.lowered && this.drop > 0.25 ? this.lowered : targetLow;
     this.lowered += (low - this.lowered) * (1 - Math.exp(-dt * (low > this.lowered ? fall : 4)));
 
+    // Van a la piedra en un solo movimiento, desde donde estén (abajo, fuera
+    // de cuadro; o ya a la vista, si la atajan: más rápido).
+    if (!contact || s.freeLook) this.reach = 0;
+    else if (this.reach > 0 || this.drop <= 0.25) {
+      if (this.reach === 0) {
+        this.reachS = lerp(REACH_FAST_S, REACH_S, this.lowered);
+        for (const h of this.hands) h.reachFrom.copy(h.at);
+      }
+      this.reach = Math.min(1, this.reach + dt / this.reachS);
+    }
+    if (!contact) this.away = false;
+    else if (s.freeLook || looking >= 0.01) this.away = true;
+    else if (this.reach >= 1) this.away = false;
+
     const tension = s.pushing ? 1 : 0.3;
     // Temblor del cansancio: crece con él y se dispara en las flojeras.
     // Llegado al límite, tiemblan más y por más tiempo.
@@ -515,7 +541,7 @@ export class Hands {
 
     // Gestos de las manos (solo se ven: la fuerza no cambia). Uno por vez y
     // con las dos apoyadas.
-    const both = contact && s.grips[0].planted && s.grips[1].planted && this.lowered < 0.3 && !s.freeLook;
+    const both = contact && s.grips[0].planted && s.grips[1].planted && this.lowered < 0.3 && this.reach >= 1 && !s.freeLook;
     const busy = this.hands[0].anim !== 0 || this.hands[1].anim !== 0;
     // Con la piedra mojada, empujando, a veces una mano se resbala y se vuelve a acomodar.
     const wet = weather().wet;
@@ -643,7 +669,7 @@ export class Hands {
         this.tmpW.addScaledVector(this.tmpN, SKIN + 0.02 + Math.sin(Math.PI * e) * 0.16);
         h.touching = ch.planted;
         placed = true;
-      } else if (contact && this.lowered < 0.5) {
+      } else if (contact && this.reach > 0) {
         // Una mano recién apoyada empieza sin corrida.
         if (g.planted && !h.wasPlanted) h.shift.set(0, 0);
         h.wasPlanted = g.planted;
@@ -655,7 +681,8 @@ export class Hands {
           if (h.shift.x || h.shift.y) this.tmpW.add(this.tmpD.set(h.shift.x, h.shift.y, 0).applyQuaternion(cam.quaternion));
           this.tmpN.set(g.normal.x, g.normal.y, g.normal.z).transformDirection(rock.matrixWorld);
           this.onSurface(this.tmpW, this.tmpN, rock);
-          h.touching = placed = true;
+          h.touching = this.reach >= 1;
+          placed = true;
         } else if (Number.isFinite(g.from.x)) {
           const e = smoothstep(0, 1, g.move);
           this.tmpW.set(g.from.x, g.from.y, g.from.z).lerp(this.tmpD.set(g.home.x, g.home.y, g.home.z), e);
@@ -708,7 +735,11 @@ export class Hands {
         }
         if (gp.lift > 0.3) h.touching = false;
         // Apoyada sigue a la piedra sin demora (si no, se metería en ella).
-        if (h.touching) h.at.copy(this.tmpP);
+        if (contact && this.reach < 1) {
+          // Llegando: desde abajo hasta el apoyo, en arco, algo separada de la piedra.
+          const e = smoothstep(0, 1, this.reach);
+          h.at.lerpVectors(h.reachFrom, this.tmpP, e).addScaledVector(h.normal, Math.sin(Math.PI * e) * 0.05);
+        } else if (h.touching) h.at.copy(this.tmpP);
         else h.at.lerp(this.tmpP, 1 - Math.exp(-dt * 30));
       } else {
         this.tmpP.set(x + sx, y + sy, -0.5 + this.open * 0.15);
@@ -862,7 +893,7 @@ export class Hands {
       // adelante, el brazo no llega y la mano queda corta, sin tocar.
       let wantLean = 0;
       let wantRise = 0;
-      if (contact && this.lowered < 0.5) {
+      if (contact && this.reach > 0.6) {
         const mid = this.rig.shoulderMid(this.tmpW);
         this.tmpD.copy(this.targets[0].palm).add(this.targets[1].palm).multiplyScalar(0.5).sub(mid);
         const up = Math.max(0, this.tmpD.y);
@@ -894,7 +925,11 @@ export class Hands {
       this.rig.setWear(dirt, s.wound, P.skinPale, P.armDirtBase);
     }
     this.group.visible = this.lowered < 0.98 || (this.rig !== null && looking > 0.01);
-    this.ownShadow = this.group.visible && (contact || climbing) && this.lowered < 0.5 && looking < 0.01;
+    // La sombra de la mano la hace esta recién cuando el brazo del cuerpo ya
+    // llegó a ella (hasta ahí, la del cuerpo): si no, se veían separadas.
+    const there = contact ? this.reach > 0.6 && !this.away : climbing && this.lowered < 0.5;
+    this.ownShadow = this.group.visible && there && looking < 0.01;
+    this.leading = !this.away && looking < 0.01 && (contact || this.group.visible);
     this.rig?.setCastShadow(this.ownShadow);
     for (const h of this.hands) for (const c of h.palm.children) c.castShadow = this.ownShadow;
   }

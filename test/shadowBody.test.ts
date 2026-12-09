@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { before, test } from 'node:test';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { BODY_LAYER, ShadowBody } from '../src/player/shadowBody.ts';
 import { createPlayerState, type PlayerState } from '../src/player/state.ts';
 import { setTerrain } from '../src/world/terrain.ts';
@@ -492,5 +493,41 @@ test('la cabeza mira con la cámara, derecha y estable: baja menos que la vista 
       const down = (-pitch * 180) / Math.PI;
       assert.ok(-pitches[0] < down * 0.7 + 5, `${tag}: la cabeza baja ${(-pitches[0]).toFixed(0)}° (la vista ${down.toFixed(0)}°)`);
     }
+  }
+});
+
+test('parado y caminando, el cuerpo real: brazos al costado, espalda derecha', async () => {
+  await MeshoptDecoder.ready;
+  const load = async (f: string, meshopt = false) => {
+    const b = fs.readFileSync(f);
+    const l = new GLTFLoader();
+    if (meshopt) l.setMeshoptDecoder(MeshoptDecoder);
+    return l.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, '');
+  };
+  const w = setup(await load('public/models/character.glb'));
+  const body = await load('public/models/body.glb', true);
+  assert.ok(body.animations[0], 'body.glb trae su caminata');
+  w.sb.useBody(body.scene, body.animations[0]);
+  const at = (n: string) => {
+    let r: THREE.Object3D | undefined;
+    body.scene.traverse((o) => { if (o.name.replace(/_\d+$/, '') === n) r ??= o; });
+    return r!.getWorldPosition(new THREE.Vector3());
+  };
+  const s = standing();
+  const check = (what: string) => {
+    const hip = at('pelvis'), neck = at('neck_01');
+    // Mira a -Z: su izquierda es -X.
+    assert.ok(hip.x - at('hand_l').x > 0.18 && at('hand_r').x - hip.x > 0.18, `${what}: las manos, al costado`);
+    assert.ok(Math.atan2(Math.abs(neck.z - hip.z), neck.y - hip.y) < 0.2, `${what}: la espalda, derecha`);
+  };
+  run(w, s);
+  check('parado');
+  for (let i = 0; i < 12; i++) {
+    for (let k = 0; k < 5; k++) {
+      s.pos.z -= 1.4 / 60;
+      s.stepPhase += (1.4 / 60 / 0.7) * Math.PI;
+      run(w, s, 1);
+    }
+    if (i > 5) check('caminando');
   }
 });

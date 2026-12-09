@@ -1165,7 +1165,7 @@ async function main(): Promise<void> {
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
     profiler.cpu('s:hands', false);
     profiler.cpu('s:shadowBody', true);
-    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.ownShadow ? hands.group : null);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.leading ? hands.group : null, hands.ownShadow);
     profiler.cpu('s:shadowBody', false);
     profiler.cpu('s:inscriptions', true);
     inscriptions.update(camera);

@@ -131,6 +131,12 @@ const POSE_SMOOTH = 30;
  * se endereza a esta, más un poco al correr y lo que pida la pendiente.
  */
 const UPRIGHT = 0.21, RUN_LEAN = 0.09;
+/** En cuántos cuadros se lee la caminata propia del cuerpo. */
+const OWN_FRAMES = 60;
+/** Corriendo, la espalda y los hombros también son los del cuerpo (los del maniquí, jorobados y encogidos), en esta medida. */
+const OWN_TORSO = /^(spine|clavicle|neck)/, OWN_TORSO_RUN = 1;
+/** Inclinación de la espalda corriendo en llano (rad), sin lo que suman la carrera y la pendiente. */
+const OWN_RUN_LEAN = 0.1;
 /** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
 /** La cabeza: un poco hacia abajo en reposo (rad) y cuánto de lo que baja o sube la vista. */
 const HEAD_REST = -0.06, HEAD_PITCH = 0.6;
@@ -616,7 +622,7 @@ export class ShadowBody {
         // cada cuadro su pose pasa a este. Si no carga, la hace el maniquí.
         return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL}models/body.glb`);
       })
-      .then((gltf) => this.useBody(gltf.scene))
+      .then((gltf) => this.useBody(gltf.scene, gltf.animations[0]))
       .catch((e) => console.warn('No se pudo cargar el cuerpo de la sombra.', e));
   }
 
@@ -629,11 +635,33 @@ export class ShadowBody {
     bones: Record<string, THREE.Bone>; // por nombre (el del maniquí)
     rest: { bone: THREE.Bone; p: THREE.Vector3 }[]; // largos de los brazos (reach los estira)
   } | null = null;
+  /**
+   * La caminata propia del cuerpo real (capturada con él), y parado: la del
+   * maniquí, pasada a este cuerpo, quedaba con los hombros encogidos, los
+   * brazos cruzados adelante y la rodilla alta. `quats[i]`, un cuadro por
+   * hueso de `map`.
+   */
+  private own: {
+    quats: THREE.Quaternion[][];
+    hips: THREE.Vector3[]; // la cadera (posición local) en cada cuadro
+    stand: THREE.Quaternion[];
+    standHip: THREE.Vector3;
+    falls: [number, number];
+    fallsBack: [number, number];
+  } | null = null;
+  /** Cuánto manda la caminata propia este cuadro (0..1), y de eso cuánto es caminar (el resto, parado). */
+  private ownW = 0;
+  private ownWalk = 0;
+  private ownTorso = 0; // en la espalda, los hombros y el cuello (también corriendo)
+  private ownPhase = 0; // 0..1
+  private bodyPhase = 0; // el paso (rad: 0 apoya el izquierdo, π el derecho), suavizado
+  private clock = 0; // s
+  private look = { yaw: 0, pitch: 0, lean: 0, breath: 0 }; // lo que se le corrige encima (rad)
   /** A dónde va cada muñeca este cuadro (las de primera persona o el apoyo en la piedra); null: suelta. */
-  private armGoal: ({ at: THREE.Vector3; stretch: number; follow: boolean } | null)[] = [null, null];
+  private armGoal: ({ at: THREE.Vector3; stretch: number; follow: boolean; cast: boolean } | null)[] = [null, null];
 
   /** Arma el cuerpo real sobre el esqueleto del maniquí. */
-  useBody(scene: THREE.Object3D): void {
+  useBody(scene: THREE.Object3D, walk?: THREE.AnimationClip): void {
     const rig = this.rig;
     if (!rig) return;
     const root = scene;
@@ -752,11 +780,180 @@ export class ShadowBody {
       foot.scale.set(x >= y && x >= z ? k : 1, y > x && y >= z ? k : 1, z > x && z > y ? k : 1);
     }
     this.body = { root: holder, map, pelvis, k: 1, bones: byName, rest };
+    if (walk) this.own = this.sampleWalk(root, holder, map, byName, walk);
     this.group.add(holder);
     // El maniquí ya no hace sombra (ni sus volúmenes, ni la barba).
     mRoot.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = false;
     });
+  }
+
+  /** Lee la caminata propia en OWN_FRAMES cuadros, y de ella saca cómo se para. */
+  private sampleWalk(root: THREE.Object3D, holder: THREE.Object3D, map: { bone: THREE.Bone }[], B: Record<string, THREE.Bone>, clip: THREE.AnimationClip): typeof this.own {
+    const keep = map.map((e) => [e.bone.position.clone(), e.bone.quaternion.clone()] as const);
+    const mixer = new THREE.AnimationMixer(root);
+    const action = mixer.clipAction(clip).play();
+    const quats: THREE.Quaternion[][] = [], hips: THREE.Vector3[] = [];
+    const feet = [B.foot_l, B.foot_r], z: number[][] = [[], []];
+    for (let f = 0; f < OWN_FRAMES; f++) {
+      action.time = (f / OWN_FRAMES) * clip.duration;
+      mixer.update(0);
+      holder.updateMatrixWorld(true);
+      quats.push(map.map((e) => e.bone.quaternion.clone()));
+      hips.push(B.pelvis.position.clone());
+      feet.forEach((b, i) => z[i].push(b.getWorldPosition(new THREE.Vector3()).z));
+    }
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
+    // Las curvas vienen con pocas claves, en línea recta de una a otra: la
+    // rodilla arrancaba y frenaba de golpe. Se suavizan a lo largo del ciclo
+    // (los brazos más: son péndulos).
+    const raw = quats.map((f) => f.map((q) => q.clone()));
+    map.forEach((e, i) => {
+      const sigma = /^(thigh|calf|foot|ball)/.test(e.bone.name) ? 1.6 : 3.2, n = Math.ceil(sigma * 3);
+      for (let f = 0; f < OWN_FRAMES; f++) {
+        const at = raw[f][i];
+        let x = 0, y = 0, zz = 0, ww = 0;
+        for (let k = -n; k <= n; k++) {
+          const q = raw[(f + k + OWN_FRAMES) % OWN_FRAMES][i], g = Math.exp((-k * k) / (2 * sigma * sigma)) * (q.dot(at) < 0 ? -1 : 1);
+          (x += g * q.x), (y += g * q.y), (zz += g * q.z), (ww += g * q.w);
+        }
+        quats[f][i].set(x, y, zz, ww).normalize();
+      }
+    });
+    map.forEach((e, i) => (e.bone.position.copy(keep[i][0]), e.bone.quaternion.copy(keep[i][1])));
+    holder.updateMatrixWorld(true);
+    // Apoya donde el pie está más adelante; se despega donde está más atrás.
+    const at = (v: number[], pick: (...n: number[]) => number) => v.indexOf(pick(...v));
+    const falls = z.map((v) => at(v, Math.max) / OWN_FRAMES) as [number, number];
+    const fallsBack = z.map((v) => at(v, Math.min) / OWN_FRAMES) as [number, number];
+    // Parado: el torso y los brazos, en el medio de su vaivén; cada pierna,
+    // derecha, en el momento en que la otra la pasa (el pie bajo el cuerpo).
+    const under = z.map((v, i) => {
+      const a = Math.round(falls[i] * OWN_FRAMES);
+      for (let k = 0; k < OWN_FRAMES; k++) if (v[(a + k) % OWN_FRAMES] <= 0) return (a + k) % OWN_FRAMES;
+      return a;
+    });
+    const name = (b: THREE.Object3D) => b.name.replace(/_\d+$/, '');
+    const stand = map.map((e, i) => {
+      const leg = /^(thigh|calf|foot|ball)_([lr])/.exec(name(e.bone));
+      if (leg) return quats[under[leg[2] === 'l' ? 0 : 1]][i].clone();
+      const q = new THREE.Quaternion(0, 0, 0, 0), first = quats[0][i];
+      for (const f of quats) {
+        const s = f[i].dot(first) < 0 ? -1 : 1;
+        q.set(q.x + s * f[i].x, q.y + s * f[i].y, q.z + s * f[i].z, q.w + s * f[i].w);
+      }
+      return q.normalize();
+    });
+    const standHip = hips[under[0]].clone().lerp(hips[under[1]], 0.5);
+    return { quats, hips, stand, standHip, falls, fallsBack };
+  }
+
+  /**
+   * Encima de la pose del maniquí, la caminata propia (o parado), con lo que
+   * pide el juego: la cabeza mira con la cámara, el torso se inclina en la
+   * pendiente y los pies pisan el terreno.
+   */
+  private ownPose(headQ: THREE.Quaternion | null): void {
+    const b = this.body, own = this.own, w = this.ownW, wt = this.ownTorso;
+    if (!b || !own || wt < 0.001) return;
+    const x = this.ownPhase * OWN_FRAMES, f0 = Math.floor(x) % OWN_FRAMES, f1 = (f0 + 1) % OWN_FRAMES, u = x - Math.floor(x);
+    // Corriendo, los brazos siguen siendo los de la carrera (en el mundo: no
+    // se van con la espalda al enderezarla).
+    const arms = [b.bones.upperarm_l, b.bones.upperarm_r].map((a) => a.getWorldQuaternion(new THREE.Quaternion()));
+    b.map.forEach((e, i) => {
+      _q3.copy(own.quats[f0][i]).slerp(own.quats[f1][i], u);
+      _q4.copy(own.stand[i]).slerp(_q3, this.ownWalk);
+      e.bone.quaternion.slerp(_q4, OWN_TORSO.test(e.bone.name) ? wt : w);
+    });
+    const B = b.bones;
+    _v.copy(own.hips[f0]).lerp(own.hips[f1], u);
+    _u.copy(own.standHip).lerp(_v, this.ownWalk);
+    B.pelvis.position.lerp(_u, w);
+    b.root.updateMatrixWorld(true);
+    // La animación trae la cadera y la espalda quietas (un bloque del que
+    // cuelgan piernas y brazos). Lo que hace un cuerpo, con los ejes del
+    // modelo (x a la izquierda, y arriba, z adelante) y el paso (0: apoya el
+    // izquierdo; π: el derecho).
+    const left = new THREE.Vector3(1, 0, 0).transformDirection(b.root.matrixWorld), up = new THREE.Vector3(0, 1, 0);
+    const fwd = new THREE.Vector3(0, 0, 1).transformDirection(b.root.matrixWorld);
+    const go = w * this.ownWalk, rest = w * (1 - this.ownWalk);
+    // (Del ciclo de la animación: de espaldas va al revés, y esto con ella.)
+    const cyc = (this.ownPhase - own.falls[0]) * Math.PI * 2;
+    const c = Math.cos(cyc), sn = Math.sin(cyc);
+    // Parado, el peso en una pierna y, cada tanto, en la otra (st: 1 la
+    // izquierda, −1 la derecha), con un vaivén lento que no se repite.
+    const T = this.clock;
+    const st = Math.tanh(2.6 * Math.sin(T * 0.19 + 0.9));
+    const sway = 0.6 * Math.sin(T * 0.83) + 0.4 * Math.sin(T * 1.37 + 1.1);
+    const feet = [B.foot_l, B.foot_r].map((f) => f.getWorldPosition(new THREE.Vector3()));
+    if (w > 0.001) {
+      // Dónde pisa cada pie no cambia: se lee antes de mover la cadera. Parado,
+      // apenas abiertos y el que descansa, un poco adelante.
+      feet.forEach((f, i) => {
+        const me = i ? -1 : 1, idle = Math.max(0, -me * st);
+        f.addScaledVector(left, me * 0.025 * rest).addScaledVector(fwd, (0.02 + 0.09 * idle - 0.03) * rest);
+      });
+      const lift = feet.map((f) => f.y - b.root.position.y), ground = feet.map((f) => heightAt(f.x, f.z));
+      // El cuerpo baja hasta donde pisa el pie más bajo (los de esta pose, no
+      // los del maniquí, que se para más abierto) y cada uno queda levantado
+      // de su suelo lo que está en la animación.
+      const flat = heightAt(b.root.position.x, b.root.position.z);
+      b.root.position.y += (Math.min(flat, ...ground) - b.root.position.y) * w;
+      b.root.updateMatrixWorld(true);
+      // La cadera va sobre la pierna que pisa, cae del otro lado y gira con
+      // la pierna que adelanta.
+      B.pelvis.getWorldPosition(_m1);
+      _m1.addScaledVector(left, 0.02 * sn * go + (0.03 * st + 0.006 * sway) * rest);
+      _m1.y -= 0.012 * rest;
+      B.pelvis.position.copy(B.pelvis.parent!.worldToLocal(_m1));
+      B.pelvis.updateMatrixWorld(true);
+      const roll = 0.06 * sn * go + 0.055 * st * rest, yaw = -0.11 * c * go - 0.05 * st * rest;
+      turnWorld(B.pelvis, fwd, roll);
+      turnWorld(B.pelvis, up, yaw);
+      (['l', 'r'] as const).forEach((side, i) => {
+        feet[i].y = ground[i] + lift[i];
+        reach(B[`thigh_${side}`], B[`calf_${side}`], B[`foot_${side}`], feet[i], w);
+      });
+      // La espalda deshace el giro de la cadera y los hombros van al revés,
+      // algo después; de vértebra en vértebra, no de una.
+      const late = Math.cos(cyc - 0.35);
+      const twist = -yaw + 0.1 * late * go + (0.03 * st + 0.012 * sway) * rest, side = -roll * 1.25 + 0.01 * sway * rest;
+      for (const v of [B.spine_01, B.spine_02, B.spine_03]) {
+        turnWorld(v, up, twist / 3);
+        turnWorld(v, fwd, side / 3);
+      }
+      // El torso cabecea apenas en cada apoyo.
+      turnWorld(B.spine_02, left, (0.03 + 0.018 * Math.cos(2 * cyc - 0.6)) * go + 0.025 * rest);
+      // Los brazos, péndulos: un poco más de vaivén, y el antebrazo llega
+      // después que el hombro. Parado, cada uno cuelga a su manera.
+      const swing = Math.cos(cyc - 0.45), fore = Math.cos(cyc - 1.0);
+      ([['l', 1], ['r', -1]] as const).forEach(([k, me]) => {
+        turnWorld(B[`upperarm_${k}`], left, 0.1 * me * swing * go + (0.02 * sway - 0.05 * (me > 0 ? 1 : 0)) * rest);
+        turnWorld(B[`lowerarm_${k}`], left, (0.1 * me * fore - 0.06) * go - (0.16 + 0.08 * me + 0.02 * sway) * rest);
+      });
+    }
+    turnWorld(B.spine_01, left, this.look.lean * w);
+    if (wt - w > 0.001) {
+      // Corriendo, la cadera del maniquí va muy volcada: la espalda se
+      // endereza desde ahí a la inclinación que toca.
+      B.neck_01.getWorldPosition(_m1).sub(B.pelvis.getWorldPosition(_m2));
+      turnWorld(B.spine_01, left, (OWN_RUN_LEAN + this.look.lean - Math.atan2(_m1.dot(fwd), _m1.y)) * (wt - w));
+      [B.upperarm_l, B.upperarm_r].forEach((a, i) => {
+        a.parent!.getWorldQuaternion(_qp).invert();
+        a.quaternion.slerp(_q3.copy(_qp).multiply(arms[i]), 1 - w);
+        a.updateMatrixWorld(true);
+      });
+    }
+    turnWorld(B.spine_03, left, -this.look.breath * w); // respira
+    turnWorld(B.neck_01, up, this.look.yaw * 0.4 * w);
+    turnWorld(B.neck_01, left, -this.look.pitch * 0.2 * w);
+    // La cabeza, adonde mira la cámara (ya resuelto en el maniquí).
+    if (headQ) {
+      B.Head.parent!.getWorldQuaternion(_qp).invert();
+      B.Head.quaternion.copy(_qp.multiply(headQ));
+      B.Head.updateMatrixWorld(true);
+    }
   }
 
   /** Pasa la pose del maniquí al cuerpo real (después de todas las correcciones). */
@@ -772,6 +969,7 @@ export class ShadowBody {
     mRoot.updateMatrixWorld(true);
     const rootQ = _q1.copy(mRoot.quaternion);
     const rootQi = _q2.copy(rootQ).invert();
+    let headQ: THREE.Quaternion | null = null;
     for (const e of b.map) {
       // Rotación del hueso del maniquí respecto de su reposo (en el espacio
       // del modelo), aplicada sobre el reposo de este.
@@ -779,6 +977,7 @@ export class ShadowBody {
       const rel = _q3.premultiply(rootQi).multiply(_q4.copy(e.restM).invert()); // giro desde el reposo
       const want = rel.multiply(e.restN).premultiply(rootQ); // mundo
       const parent = e.bone.parent!;
+      if (e.bone === b.bones.Head) headQ = want.clone();
       parent.getWorldQuaternion(_q4);
       e.bone.quaternion.copy(_q4.invert().multiply(want));
       // Solo este hueso (los padres ya están): recalcular todo el subárbol
@@ -794,6 +993,7 @@ export class ShadowBody {
       p.bone.position.copy(p.bone.parent!.worldToLocal(target));
       p.bone.updateMatrixWorld(true);
     }
+    this.ownPose(headQ);
     // Los brazos: copiar los giros no alcanza (este tiene otros largos y el
     // maniquí se estiraba para llegar): cada muñeca se lleva a donde está la
     // que se ve, con los brazos de este.
@@ -817,7 +1017,7 @@ export class ShadowBody {
         // La mano y los dedos los pone la que se ve. Se aplasta solo a lo
         // largo (hacia los dedos): achicada entera arrastraba los últimos
         // vértices del antebrazo y la muñeca quedaba como un cuello fino.
-        const k = Math.max(1e-3, 1 - this.grip);
+        const k = goal.cast ? Math.max(1e-3, 1 - this.grip) : 1;
         const ax = mid.position, x = Math.abs(ax.x), y = Math.abs(ax.y), z = Math.abs(ax.z);
         hand.scale.set(x >= y && x >= z ? k : 1, y > x && y >= z ? k : 1, z > x && z > y ? k : 1);
         B[`thumb_01_${side}`]?.scale.setScalar(k); // el pulgar sale de costado
@@ -880,11 +1080,11 @@ export class ShadowBody {
 
   /**
    * `rock`: la piedra visible, para llevar los brazos a donde las manos
-   * están agarradas. `arms`: los brazos de primera persona cuando están
-   * apoyados (en la piedra o escalando): los del cuerpo los siguen del
-   * hombro a la muñeca; la mano y los dedos de la sombra son los de ellos.
+   * están agarradas. `arms`: los brazos de primera persona, yendo a
+   * apoyarse, apoyados o soltando: los del cuerpo los siguen del hombro a
+   * la muñeca. `armsCast`: la mano y los dedos de la sombra son los de ellos.
    */
-  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, arms: THREE.Object3D | null = null): void {
+  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, arms: THREE.Object3D | null = null, armsCast = true): void {
     this.useRock(rock);
     const rig = this.rig;
     if (!rig) {
@@ -1032,7 +1232,7 @@ export class ShadowBody {
     B.hand_l.scale.setScalar(1);
     B.hand_r.scale.setScalar(1);
     const fp = arms ? this.firstPersonArms(arms) : null;
-    this.grip += ((contact || fp ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 8));
+    this.grip += ((contact || (fp && armsCast) ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 8));
     if (fp && this.grip > 0.001) {
       fp.upperarm_l.getWorldPosition(_m1).add(fp.upperarm_r.getWorldPosition(_m2)).multiplyScalar(0.5);
       B.upperarm_l.getWorldPosition(_m2).add(B.upperarm_r.getWorldPosition(_m3)).multiplyScalar(0.5);
@@ -1182,9 +1382,12 @@ export class ShadowBody {
         }
         // La sombra de la mano y los dedos la hace la mano que se ve (ver
         // firstPersonArms): la del maniquí, con otros dedos, se esconde.
-        B[`hand_${side}`].scale.setScalar(Math.max(1e-3, 1 - this.grip));
-        this.handsReady[i] = false;
-        this.armGoal[i] = { at: target, stretch: 1.4, follow: true };
+        // Mientras esa no hace sombra (llegando, o ya soltó), queda la del cuerpo.
+        if (armsCast) B[`hand_${side}`].scale.setScalar(Math.max(1e-3, 1 - this.grip));
+        // Si deja de seguirlos con la piedra agarrada, arranca desde acá.
+        this.hands[i].copy(target);
+        this.handsReady[i] = true;
+        this.armGoal[i] = { at: target, stretch: 1.4, follow: true, cast: armsCast };
         continue;
       }
       if (contact && g.planted) {
@@ -1210,9 +1413,31 @@ export class ShadowBody {
       this.handsReady[i] = true;
       this.hands[i].lerp(target, 1 - Math.exp(-dt * 25));
       reach(B[`upperarm_${side}`], B[`lowerarm_${side}`], B[`hand_${side}`], this.hands[i], this.grip);
-      this.armGoal[i] = { at: this.hands[i], stretch: 1, follow: false };
+      this.armGoal[i] = { at: this.hands[i], stretch: 1, follow: false, cast: false };
     }
 
+    // Caminando o parado, la caminata propia del cuerpo; corriendo, empujando
+    // o escalando, el maniquí.
+    if (this.own) {
+      const W = this.weights;
+      const own = W.walk * (1 - THREE.MathUtils.smoothstep(s.running, 0.2, 0.8)) + W.idle;
+      const all = own + W.jog + W.sprint + W.push + W.kneel + W.walk * THREE.MathUtils.smoothstep(s.running, 0.2, 0.8);
+      const free = (1 - this.grip) * (1 - THREE.MathUtils.clamp(s.climbT, 0, 1));
+      this.ownW = (own / Math.max(1e-3, all)) * free;
+      this.ownTorso = Math.max(this.ownW, OWN_TORSO_RUN * free);
+      this.ownWalk = W.walk / Math.max(1e-3, W.walk + W.idle);
+      // El paso del juego avanza con lo que se movió el cuerpo, a saltitos:
+      // se lo sigue con un atraso mínimo (~35 ms).
+      const ahead = s.stepPhase - this.bodyPhase;
+      this.bodyPhase = Math.abs(ahead) > 2 ? s.stepPhase : this.bodyPhase + ahead * (1 - Math.exp(-dt * 28));
+      this.clock += dt;
+      this.ownPhase = gaitTime(this.bodyPhase, this.back ? this.own.fallsBack : this.own.falls, this.back);
+      const dy = s.lookYaw - yaw;
+      this.look.yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(dy), Math.cos(dy)), -1.2, 1.2);
+      this.look.pitch = THREE.MathUtils.clamp(s.pitch, -1, 0.7);
+      this.look.lean = this.lean - UPRIGHT;
+      this.look.breath = 0.045 * Math.max(0, s.breathLift);
+    }
     this.retarget();
     this.followSun(rig.root.position);
   }
