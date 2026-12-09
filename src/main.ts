@@ -1268,7 +1268,8 @@ async function main(): Promise<void> {
     post.engraveLines = P.engraveLines;
     post.dore = P.dore;
     post.gradeHue = P.gradeHue / 360;
-    post.gradeAmount = P.gradeAmount;
+    // En la tormenta de nieve oscura, sin el ámbar: gris azulado.
+    post.gradeAmount = P.gradeAmount * (1 - 0.9 * smoothstep(0, 0.7, weather().storm) * (terrain().stormDark ?? 0));
     post.gradeCold = P.gradeCold;
     // Con la lluvia el tono se apaga hacia el gris (si el terreno lo pide).
     {
@@ -1284,8 +1285,11 @@ async function main(): Promise<void> {
         const rp = world.rock.position;
         const d = Math.hypot(s.pos.x - rp.x, s.pos.z - rp.z);
         if (s.phase === 'contact' && s.pushing && s.rockSpeed > 0.05) rockGlowSpent = true;
-        const want = rockGlowSpent ? 0 : 0.25 + 0.75 * smoothstep(6, 30, d);
-        rockGlowLevel += (want - rockGlowLevel) * (1 - Math.exp(-sdt / (rockGlowSpent ? 3 : 1.5)));
+        // Salvo en la tormenta de nieve: si uno se aleja, vuelve a brillar
+        // (para encontrarla); con las manos en ella, no.
+        const lost = weather().storm * (T.stormDark ?? 0) * smoothstep(4, 14, d);
+        const want = Math.max(rockGlowSpent ? 0 : 0.25 + 0.75 * smoothstep(6, 30, d), lost);
+        rockGlowLevel += (want - rockGlowLevel) * (1 - Math.exp(-sdt / (rockGlowSpent && lost < 0.01 ? 3 : 1.5)));
         k *= rockGlowLevel;
         rockGlowLight.position.copy(rp);
         rockGlowLight.visible = world.rock.visible && k > 0.002;

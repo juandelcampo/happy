@@ -38,6 +38,9 @@ export const haze = {
    * cielo sino en una masa más oscura: cuánto (0..1) y cuánto más oscura. */
   mass: 0,
   massDark: 0.45,
+  /** Desde qué distancia (m) empieza a ser masa y a cuál ya lo es del todo. */
+  massFrom: 150,
+  massTo: 320,
   /** Tormenta de arena (0..1): el aire no es parejo, son cortinas de polvo
    * que el viento arrastra (ruido que se corre con `flow`). */
   storm: 0,
@@ -45,7 +48,7 @@ export const haze = {
 };
 
 const GLSL_STRUCT = /* glsl */ `
-struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; float mass; float massDark; float storm; vec3 flow; };
+struct HazeFog { mat4 viewInv; float on; float start; float dens; float low; float lowY; float lowH; vec3 sunDir; vec3 sunCol; float sunPow; vec3 farCol; float mass; float massDark; float massFrom; float massTo; float storm; vec3 flow; };
 uniform HazeFog haze;
 `;
 
@@ -120,7 +123,7 @@ export function installHaze(): void {
 			// aire (el llano lejano sí se funde con el cielo).
 			// Solo lo lejano: lo de cerca (las columnas, las paredes del
 			// camino) se sigue perdiendo en la arena y la bruma.
-			float m = min( 1.0, haze.mass * smoothstep( haze.lowY + 6.0, haze.lowY + 45.0, vFogWorld.y ) * smoothstep( 150.0, 320.0, dist ) );
+			float m = min( 1.0, haze.mass * smoothstep( haze.lowY + 6.0, haze.lowY + 45.0, vFogWorld.y ) * smoothstep( haze.massFrom, haze.massTo, dist ) );
 			fogTint = mix( fogColor, haze.farCol, smoothstep( 0.5, 1.0, fogFactor ) * ( 1.0 - m ) );
 			fogTint *= 1.0 - haze.massDark * m * smoothstep( 0.2, 1.0, fogFactor );
 			fogFactor = min( fogFactor, 1.0 - 0.06 * m );

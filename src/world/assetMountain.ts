@@ -183,27 +183,25 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const toFirst = Math.hypot(STOPS[0].x - START.x, STOPS[0].z - START.z);
   const rainFrom = heightAt(STOPS[1].x, STOPS[1].z), snowFrom = heightAt(STOPS[3].x, STOPS[3].z);
   const clouds = { bottom: rainFrom / 0.55, top: Math.max(rainFrom / 0.55 + 20, snowFrom - 12) };
+  // La hora va por lo subido desde el pie (ascent.ts), no por la altura del mapa.
+  const startY = heightAt(START.x, START.z);
+  const hourAt = (y: number) => (y - startY) / summitY;
   const lastY = heightAt(STOPS[STOPS.length - 1].x, STOPS[STOPS.length - 1].z);
   // Para ubicarse (con la niebla no se sabe dónde está el rellano): columnas
-  // en pie. Las que puso Juan (2026-12-07); en los rellanos que todavía no
-  // tienen, una al costado, del lado más parejo, a 8 m.
+  // en pie, donde las puso Juan (2026-12-07; las dos últimas, 2026-12-09:
+  // ya pasado el rellano 5, camino a la cima).
   const COLS: { x: number; z: number; size?: number }[] = [
     { x: -447.3 * BIG, z: -72.2 * BIG, size: 20 },
     { x: -403.7 * BIG, z: 108.7 * BIG },
     { x: -271.6 * BIG, z: 112.8 * BIG },
     { x: -241.3 * BIG, z: -149.5 * BIG, size: 25 },
+    { x: -49.7 * BIG, z: -18.4 * BIG, size: 15 },
+    { x: 28.6 * BIG, z: -43.8 * BIG, size: 20 },
   ];
-  const auto = STOPS.slice(COLS.length).map((l, j) => {
-    const i = j + COLS.length;
-    const n = path[i + 2], dx = n.x - l.x, dz = n.z - l.z, d = Math.hypot(dx, dz) || 1;
-    const y = heightAt(l.x, l.z);
-    const sides = [1, -1].map((sg) => ({ x: l.x - (dz / d) * 8 * sg, z: l.z + (dx / d) * 8 * sg }));
-    return sides.reduce((a, b) => (Math.abs(heightAt(b.x, b.z) - y) < Math.abs(heightAt(a.x, a.z) - y) ? b : a));
-  });
   // Frases talladas en las columnas de los rellanos (Juan, 2026-12-07), del
   // lado del rellano. El 4 no: no se llega.
   const CARVE: Record<number, string> = { 0: 'alone', 1: 'notYours', 2: 'doing', 4: 'space' };
-  const marks: Place[] = [...COLS, ...auto].map((c: { x: number; z: number; size?: number }, i) => {
+  const marks: Place[] = COLS.map((c, i) => {
     const size = c.size ?? 10;
     return {
       carve: CARVE[i] ? { phrase: CARVE[i], from: { x: STOPS[i].x, z: STOPS[i].z } } : undefined,
@@ -296,8 +294,9 @@ export async function assetTerrain(): Promise<TerrainDef> {
     // Con la lluvia, el naranja se apaga hacia el gris, en todo (el suelo del
     // color de la niebla); no del todo, para que no quede en blanco y negro.
     rainGrey: 0.65,
-    // La tormenta de nieve: casi solo blanco.
-    whiteout: 1,
+    // La tormenta de nieve: no blanco cerrado, sino aire gris azulado con las
+    // paredes en silueta; el camino y lo cercano, siempre legibles (Juan, 2026-12-08).
+    stormDark: 1,
     obstacles: [],
     pebblesIn: () => [],
     start: { x: START.x, z: START.z, yaw: towards(START, STOPS[0]) },
@@ -310,13 +309,15 @@ export async function assetTerrain(): Promise<TerrainDef> {
     route: path.map((p) => ({ x: p.x, z: p.z })),
     progressAt: (h) => Math.min(1, Math.max(0, h / summitY)),
     // El sol ya alto al pie (media mañana): de abajo las sombras eran largas y
-    // negras. Tarde en el rellano 4, atardecer en el 5 y, llegando a la cima,
-    // noche cerrada (0,8: atardecer; 1: noche).
+    // negras. Tarde en el rellano 3; con la lluvia atardece y al llegar al 4
+    // ya es de noche (Juan, 2026-12-08): la tormenta de nieve y la cima, con
+    // luna (0,8: atardecer; 0,9: noche; 1: noche cerrada).
     timeKeys: [
       [0, 0.3],
       [rainFrom / summitY, 0.42],
-      [snowFrom / summitY, 0.6],
-      [lastY / summitY, 0.78],
+      [hourAt(heightAt(STOPS[2].x, STOPS[2].z)), 0.5],
+      [hourAt(snowFrom - 6), 0.9],
+      [hourAt(lastY), 0.94],
       [0.93, 1],
     ],
     fixedTime: null,

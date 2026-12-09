@@ -107,6 +107,7 @@ uniform float time;
 uniform float night;
 uniform float aurora;
 uniform float moon;
+uniform float moonHalo; // 0..1: en la tormenta, la luna es una mancha de luz en el aire
 uniform sampler2D moonMap;
 uniform vec3 moonRight;
 uniform vec3 moonUp;
@@ -233,6 +234,7 @@ void main() {
   // mismo que el aire sobre el terreno (sin borde entre los dos).
   vec3 veil = fogColor * (1.0 + 0.22 * smoothstep(0.0, 0.7, e)) + hazeSun * pow(s, hazePow);
   c = mix(c, veil, fogMix);
+  c += vec3(0.62, 0.74, 0.92) * (pow(s, 60.0) * 0.1 + pow(s, 8.0) * 0.06) * moon * moonHalo;
   // El sol en el polvo: un disco enorme y blando, sobre el velo (el terreno
   // lo tapa: al amanecer asoma detrás de la cima).
   // Con lluvia y adentro de las nubes, sin forma de disco: una mancha de
@@ -291,6 +293,7 @@ export class Sky {
         night: { value: 0 },
         aurora: { value: 0 },
         moon: { value: 0 },
+        moonHalo: { value: 0 },
         moonMap: { value: moonTexture() },
         moonRight: { value: new THREE.Vector3(1, 0, 0) },
         moonUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -356,6 +359,11 @@ export class Sky {
   /** 0..1: cuánto se deshace el disco del sol (lluvia, nubes). */
   setSunBlur(k: number): void {
     this.mat.uniforms.sunBlur.value = k;
+  }
+
+  /** 0..1: el halo difuminado de la luna detrás de la nieve que vuela. */
+  setMoonHalo(k: number): void {
+    this.mat.uniforms.moonHalo.value = k;
   }
 
   setFog(color: THREE.Color, mix: number): void {

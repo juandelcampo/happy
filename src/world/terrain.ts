@@ -147,8 +147,8 @@ export interface TerrainDef {
   weatherTune?(h: number, w: WeatherMix, x: number, z: number): void;
   /** 0..1: cuánto se va al gris el tono general con las nubes y la lluvia. */
   rainGrey?: number;
-  /** 0..1: la tormenta de nieve más cerrada y blanca (0: la de siempre). */
-  whiteout?: number;
+  /** 0..1: la tormenta de nieve oscura, gris azulada, con siluetas (0: la de siempre, blanco cerrado). */
+  stormDark?: number;
   /** Objetos propios de este terreno, puestos en x/z (en vez de los de la montaña). */
   places?: import('./propPlaces.ts').Place[];
   /** × lo que se aguanta sin cansarse (P.aerobic): en una montaña de pendientes suaves, menos. */

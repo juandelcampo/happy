@@ -104,6 +104,13 @@ export class WeatherFx {
       }
     }
     const fog = this.scene.fog as THREE.Fog | null;
+    const dark = terrain().stormDark ?? 0;
+    /** 0..1: la tormenta de nieve en blanco cerrado / en siluetas. */
+    const white = w.storm * (1 - dark);
+    // En siluetas la tormenta ya está cerrada al 70 % (su vaivén no la abre);
+    // y donde nieva, antes y después, también hay bruma, hasta que el cielo se limpia.
+    const sil = dark * ss(w.storm, 0, 0.7);
+    const mist = dark * Math.max(ss(w.storm, 0, 0.7), 0.72 * ss(w.snow, 0.15, 0.5) * (1 - w.clear));
     if (fog) {
       fog.color.lerp(this.grey, 0.5 * w.cloud);
       fog.far *= 1 - 0.55 * w.rain;
@@ -124,17 +131,22 @@ export class WeatherFx {
       }
       fog.near *= 1 - 0.6 * w.rain;
       // Tormenta de nieve: blanco cerrado (con la luz que haya: de noche, gris).
-      if (w.storm > 0.001) {
-        this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum(fog.color) * 1.6));
-        // Con whiteout (el terreno), casi solo blanco: más claro, más cerrado.
-        const wo = terrain().whiteout ?? 0;
-        if (wo > 0) this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + lum(fog.color) * 1.6 + 0.5 * wo));
-        fog.color.lerp(this.snowAir, (0.65 + 0.33 * wo) * w.storm);
+      if (w.storm > 0.001 || mist > 0.001) {
+        const L0 = lum(fog.color);
+        this.snowAir.setRGB(0.86, 0.9, 0.96).multiplyScalar(Math.min(1.4, 0.35 + L0 * 1.6));
+        // Con stormDark (el terreno), un gris azulado oscuro: las paredes y la
+        // piedra se recortan contra él en vez de perderse en el blanco.
+        if (dark > 0) this.snowAir.lerp(this.tint.setRGB(0.62, 0.74, 0.92).multiplyScalar(Math.min(0.6, 0.2 + L0 * 0.9)), dark);
+        const shut = Math.max(w.storm * (1 - dark), mist);
+        fog.color.lerp(this.snowAir, (0.65 + 0.27 * dark) * shut);
         // En pleno, a unos 30 m ya no se ve nada; a 15, apenas la forma de las paredes.
         // Exponencial, como en la nube (scene.ts): se cierra parejo.
-        const farMin = 28 - 12 * wo;
-        if (fog.far > farMin) fog.far = farMin * Math.pow(fog.far / farMin, 1 - w.storm);
-        if (fog.near > 1) fog.near = Math.pow(fog.near, 1 - w.storm);
+        // Oscura, respira: en las ráfagas se cierra y en las calmas se abre y
+        // deja ver por dónde sigue el camino; lo de cerca, siempre limpio.
+        const open = 62 - 30 * ss(w.gustShape, 0.45, 0.9);
+        const farMin = 28 + (open - 28) * dark, nearMin = 1 + 4 * dark;
+        if (fog.far > farMin) fog.far = farMin * Math.pow(fog.far / farMin, 1 - shut);
+        if (fog.near > nearMin) fog.near = nearMin * Math.pow(fog.near / nearMin, 1 - shut);
       }
       if (this.scene.background instanceof THREE.Color) this.scene.background.lerp(this.grey, 0.4 * w.cloud);
       // Relámpago: el cielo y la niebla se encienden de golpe.
@@ -153,15 +165,16 @@ export class WeatherFx {
       // El color del cielo velado: el del aire, pero más blanco y gris.
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
-      world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, veil, Math.min(1, w.flash)));
+      world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, 0.9 * mist, veil, Math.min(1, w.flash)));
       world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm, 0.85 * sst)));
+      world.sky.setMoonHalo(sil);
       // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
       haze.farCol.copy(this.skyAir);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
       // el cielo, deja las masas como siluetas contra él. Adentro de la nube
-      // y en la tormenta, no (ahí el aire es blanco); en la arena, poco (el
+      // y en la tormenta blanca, no (ahí el aire es blanco); en la arena, poco (el
       // horizonte de la referencia es apenas más oscuro que el cielo).
-      fog.color.multiplyScalar(1 - 0.5 * (1 - world.inCloud) * (1 - w.storm) * (1 - 0.6 * w.sand));
+      fog.color.multiplyScalar(1 - (0.5 - 0.25 * mist) * (1 - world.inCloud) * (1 - white) * (1 - 0.6 * w.sand));
 
       // El aire (render/haze.ts): cuánto hay, la capa baja y el brillo hacia el sol.
       updateHazeCamera(cam);
@@ -188,6 +201,16 @@ export class WeatherFx {
       haze.flow.y += dt * 0.03;
       haze.mass = P.hazeMass * (1 - 0.5 * w.rain) * (1 - w.storm) * (1 - world.inCloud);
       haze.massDark = P.hazeMassDark;
+      haze.massFrom = 150;
+      haze.massTo = 320;
+      if (sil > 0.001) {
+        // En siluetas: desde cerca, lo que se levanta no llega al color del
+        // cielo; cuanto más lejos, más pálido (planos, uno detrás de otro).
+        haze.mass += (0.7 - haze.mass) * sil;
+        haze.massDark *= 1 - sil;
+        haze.massFrom = 150 - 120 * sil;
+        haze.massTo = 320 - 230 * sil;
+      }
       world.sky.setHaze(haze.sunCol, haze.sunPow);
     }
     // ... y el paisaje se ilumina un instante, sin dirección (luz de todo el cielo).
