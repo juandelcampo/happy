@@ -23,7 +23,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('música · la noche', 'music · the night'), '“Through Another Man’s Eyes”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('música · al final', 'music · ending'), '“Master of the Universe”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
-  [L('la piedra', 'the boulder'), L('“Realistic boulder” de Luke.G', '“Realistic boulder” by Luke.G'), 'CC BY 4.0'],
+  [L('la piedra', 'the boulder'), L('“MET01 Meteor” de Hodisfut', '“MET01 Meteor” by Hodisfut'), 'CC BY 4.0'],
   [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
   [L('la nieve', 'the snow'), L('“Snow Material” de Rares Orza', '“Snow Material” by Rares Orza'), 'CC BY 4.0'],
   [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],

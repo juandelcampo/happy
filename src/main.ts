@@ -169,10 +169,13 @@ async function main(): Promise<void> {
           .replace(
             '#include <emissivemap_fragment>',
             `#include <emissivemap_fragment>
-            // Desde adentro: en lo oscuro de la textura (lo hundido, las grietas).
-            float rl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float deep = 1.0 - smoothstep(0.0, 0.3, rl);
-            totalEmissiveRadiance *= mix(1.0, 3.0 * deep * deep, rockInner);`,
+            // Desde adentro: solo en lo más oscuro de la textura (lo hundido, las
+            // grietas). El meteorito es casi todo oscuro: con un umbral más alto
+            // brillaba entero y se aplanaba. Sin contar el tinte (mojada se oscurece).
+            const vec3 RL = vec3(0.2126, 0.7152, 0.0722);
+            float rl = dot(diffuseColor.rgb, RL) / max(dot(diffuse, RL), 1e-3);
+            float deep = 1.0 - smoothstep(0.0, 0.085, rl);
+            totalEmissiveRadiance *= mix(1.0, 5.0 * deep * deep, rockInner);`,
           );
       };
       material.needsUpdate = true;

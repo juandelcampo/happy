@@ -10,7 +10,7 @@ import { ROCK_MODEL_AXES, ROCK_MODEL_HULL } from './rockModel.ts';
 export const ROCK_AXES = ROCK_MODEL_AXES; // semiejes (m)
 
 /** Desplaza el centro de masa hacia el "lado más pesado" (local). */
-export const ROCK_COM = { x: 0.08, y: -0.05, z: 0.02 };
+export const ROCK_COM = { x: 0.05, y: -0.14, z: -0.01 };
 
 // Planos de corte que le dan caras: normal (local) y distancia al centro.
 const CUTS: [number, number, number, number][] = [

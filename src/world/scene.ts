@@ -638,8 +638,12 @@ function loadRockModel(rock: THREE.Mesh): void {
       g.computeBoundingSphere();
       g.computeBoundingBox();
       const mat = mesh.material as THREE.MeshStandardMaterial;
+      // Un meteorito: las vetas de metal brillan con el sol y el óxido no (lo
+      // dice su textura). No del todo metal: sin un entorno que reflejar,
+      // quedaría negro. Y algo más clara, que la textura es muy oscura.
       mat.roughness = 0.92;
-      mat.metalness = 0;
+      mat.metalness = 0.4;
+      mat.color.setScalar(1.35);
       const old = rock.geometry;
       const oldMat = rock.material as THREE.Material;
       rock.geometry = g;

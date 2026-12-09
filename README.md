@@ -246,6 +246,6 @@ pesen menos; la geometría es la original.
   título, autor y enlace de cada uno en `src/world/propCredits.gen.ts` (sacados de los
   datos que trae cada GLB; `tools/props.mjs`). Modificados: geometría simplificada,
   texturas reducidas y reencodadas en WebP, materiales especular-brillo convertidos.
-- Piedra: ["Realistic boulder"](https://sketchfab.com/3d-models/realistic-boulder-620936a382274ab5bc108e1a64e17adc)
-  de Luke.G, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
-  Escalada a ~1,6 m y con los ejes algo emparejados para que ruede (`tools/rock-model.mjs`).
+- Piedra: ["MET01 Meteor"](https://sketchfab.com/3d-models/met01-meteor-af6e52792eed4302bf04368aa5e9a67e)
+  de Hodisfut, licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+  Escalada a ~1,6 m y con los ejes algo emparejados para que ruede (`tools/rock-model.mjs 0.81 0.65`), y las texturas reencodadas en WebP.

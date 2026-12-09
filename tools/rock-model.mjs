@@ -12,7 +12,7 @@ import * as THREE from 'three';
 const SRC = 'public/models/rock.glb';
 const OUT = 'src/world/rockModel.ts';
 const MEAN_RADIUS = Number(process.argv[2] ?? 0.81); // la piedra procedural medía ~1,6 m
-const EVEN = Number(process.argv[3] ?? 0.5);
+const EVEN = Number(process.argv[3] ?? 0.65);
 
 const b = fs.readFileSync(SRC);
 const jsonLen = b.readUInt32LE(12);
