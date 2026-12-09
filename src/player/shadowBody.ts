@@ -186,9 +186,11 @@ function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void
 /**
  * Cinemática inversa de dos huesos (brazo o pierna): lleva la punta `end`
  * hacia `target` conservando hacia dónde se dobla la articulación en la pose
- * actual (la de la animación). `w` mezcla con la pose original.
+ * actual (la de la animación). `w` mezcla con la pose original. `soft`: en qué
+ * parte final del largo (0..1) se frena al estirarse: derecha de golpe, la
+ * rodilla pegaba un latigazo.
  */
-function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number, stretch = 1): void {
+function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number, stretch = 1, soft = 0): void {
   if (w <= 0.001) return;
   root.getWorldPosition(_a);
   joint.getWorldPosition(_b);
@@ -219,7 +221,10 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
   // Objetivo, mezclado con la pose de la animación.
   _t.lerpVectors(_c, target, w);
   _u.subVectors(_t, _a);
-  const d = THREE.MathUtils.clamp(_u.length(), Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
+  let far = _u.length();
+  const ds = (l1 + l2) * 0.999 * soft, da = (l1 + l2) * 0.999 - ds;
+  if (ds > 0 && far > da) far = da + ds * (1 - Math.exp(-(far - da) / ds));
+  const d = THREE.MathUtils.clamp(far, Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
   _u.normalize();
   pole.addScaledVector(_u, -pole.dot(_u)).normalize();
   const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
@@ -419,6 +424,40 @@ function addSilhouette(bones: Record<string, THREE.Bone>): void {
   };
   at([0, 0.835, 0.07], [0, -1, 0.15], 0.032, 0.9);
   at([0, 0.815, 0.092], [0, -1, 0.3], 0.02, 2.3);
+}
+
+/**
+ * La misma animación cíclica, sin quiebres: las de correr traen una clave
+ * cada 1/30 s, en línea recta de una a otra, y a ese ritmo la sombra iba a
+ * saltitos. Cada curva se relee en LOOP_FRAMES cuadros, promediada con los
+ * de alrededor (dando la vuelta: el final sigue en el principio).
+ */
+const LOOP_FRAMES = 96, LOOP_SIGMA = 2.6;
+function smoothLoop(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const N = LOOP_FRAMES, R = Math.ceil(LOOP_SIGMA * 3), dur = clip.duration;
+  const tracks = clip.tracks.map((track) => {
+    const size = track.getValueSize();
+    const quat = track instanceof THREE.QuaternionKeyframeTrack;
+    const read = (track as unknown as { createInterpolant(b?: unknown): THREE.Interpolant }).createInterpolant();
+    const raw = Array.from({ length: N }, (_, f) => Array.from(read.evaluate((f / N) * dur) as ArrayLike<number>).slice(0, size));
+    const times = new Float32Array(N + 1), values = new Float32Array((N + 1) * size);
+    for (let f = 0; f <= N; f++) {
+      times[f] = (f / N) * dur;
+      const at = raw[f % N], sum = new Array<number>(size).fill(0);
+      let all = 0;
+      for (let k = -R; k <= R; k++) {
+        const v = raw[(f + k + 2 * N) % N];
+        const g = Math.exp((-k * k) / (2 * LOOP_SIGMA * LOOP_SIGMA));
+        const sign = quat && v.reduce((a, x, j) => a + x * at[j], 0) < 0 ? -1 : 1;
+        for (let j = 0; j < size; j++) sum[j] += g * sign * v[j];
+        all += g;
+      }
+      const len = quat ? Math.hypot(...sum) : all;
+      for (let j = 0; j < size; j++) values[f * size + j] = sum[j] / len;
+    }
+    return quat ? new THREE.QuaternionKeyframeTrack(track.name, times as never, values as never) : new THREE.VectorKeyframeTrack(track.name, times as never, values as never);
+  });
+  return new THREE.AnimationClip(clip.name, dur, tracks);
 }
 
 /**
@@ -1026,6 +1065,12 @@ export class ShadowBody {
     }
   }
 
+  /** Cuánto corre (0..1), de lo que se está viendo. */
+  private weightRun(): number {
+    const W = this.weights;
+    return Math.min(1, (W.jog + W.sprint) / (1 - RUN_CALM));
+  }
+
   /** Arma el cuerpo con el modelo ya cargado. */
   useModel(gltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): void {
     const root = gltf.scene;
@@ -1045,10 +1090,12 @@ export class ShadowBody {
     });
     // Dónde apoya cada pie en caminar, trotar, correr y empujar (ver
     // footfalls); después, los huesos vuelven a como estaban.
+    const loops = new Map(GAITS.map((g) => [CLIPS[g], smoothLoop(gltf.animations.find((c) => c.name === CLIPS[g])!)]));
+    const clips = gltf.animations.map((c) => loops.get(c.name) ?? c);
     {
       const saved = Object.values(bones).map((b) => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const);
       const feet = [bones.foot_l, bones.foot_r];
-      const clip = (key: Clip) => gltf.animations.find((c) => c.name === CLIPS[key])!;
+      const clip = (key: Clip) => clips.find((c) => c.name === CLIPS[key])!;
       for (const g of GAITS) this.falls[g] = footfalls(clip(g), root, feet);
       this.fallsBack = footfalls(clip('walk'), root, feet, true);
       this.fallsPush = footfalls(clip('push'), root, feet);
@@ -1058,7 +1105,7 @@ export class ShadowBody {
     const mixer = new THREE.AnimationMixer(root);
     const actions = {} as Record<Clip, THREE.AnimationAction>;
     for (const key of Object.keys(CLIPS) as Clip[]) {
-      const clip = gltf.animations.find((c) => c.name === CLIPS[key]);
+      const clip = clips.find((c) => c.name === CLIPS[key]);
       if (!clip) throw new Error(`character.glb: falta ${CLIPS[key]}`);
       const a = mixer.clipAction(clip);
       a.play();
@@ -1209,7 +1256,7 @@ export class ShadowBody {
     rig.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) (i ? rig.bones.foot_r : rig.bones.foot_l).getWorldPosition(this.feetOff[i]).sub(rig.root.position);
     rig.root.position.set(s.pos.x, heightAt(s.pos.x, s.pos.z), s.pos.z);
-    this.keepFeetOutOfView(s, cam, rig.root.position);
+    this.keepFeetOutOfView(s, cam, rig.root.position, dt);
     // Escalando, el cuerpo se inclina hacia la ladera (la normal sale hacia
     // afuera: se usa espejada, hacia adentro), parte del camino desde la
     // vertical.
@@ -1250,7 +1297,13 @@ export class ShadowBody {
       f.getWorldPosition(_c);
       return heightAt(_c.x, _c.z);
     });
-    const drop = Math.min(0, Math.min(ground[0], ground[1]) - rig.root.position.y);
+    // Cuenta el pie que pisa; el que va por el aire, cada vez menos cuanto
+    // más alto (corriendo en bajada, el cuerpo caía con cada pierna).
+    const drops = ground.map((y, i) => Math.min(0, y - rig.root.position.y) * (1 - 0.8 * this.weightRun() * THREE.MathUtils.smoothstep(animLift[i], 0.03, 0.2)));
+    // Corriendo, además, la cadera baja y sube con algo de demora.
+    const low = Math.min(drops[0], drops[1]);
+    this.dropNow += (low - this.dropNow) * (1 - Math.exp(-dt * 9));
+    const drop = THREE.MathUtils.lerp(low, this.dropNow, this.weightRun());
     if (drop < 0) {
       rig.root.position.y += drop;
       rig.root.updateMatrixWorld(true);
@@ -1262,7 +1315,7 @@ export class ShadowBody {
     legs.forEach(([thigh, calf, foot], i) => {
       foot.getWorldPosition(_c);
       const target = new THREE.Vector3(_c.x, ground[i] + ANKLE + Math.max(0, animLift[i]), _c.z);
-      reach(thigh, calf, foot, target, 1);
+      reach(thigh, calf, foot, target, 1, 1, 0.06 * this.weightRun());
     });
 
     // Erguido: el torso, con la inclinación de caminar en llano (corriendo,
@@ -1428,8 +1481,8 @@ export class ShadowBody {
       this.ownWalk = W.walk / Math.max(1e-3, W.walk + W.idle);
       // El paso del juego avanza con lo que se movió el cuerpo, a saltitos:
       // se lo sigue con un atraso mínimo (~35 ms).
-      const ahead = s.stepPhase - this.bodyPhase;
-      this.bodyPhase = Math.abs(ahead) > 2 ? s.stepPhase : this.bodyPhase + ahead * (1 - Math.exp(-dt * 28));
+      const behind = s.stepPhase - this.bodyPhase;
+      this.bodyPhase = Math.abs(behind) > 2 ? s.stepPhase : this.bodyPhase + behind * (1 - Math.exp(-dt * 28));
       this.clock += dt;
       this.ownPhase = gaitTime(this.bodyPhase, this.back ? this.own.fallsBack : this.own.falls, this.back);
       const dy = s.lookYaw - yaw;
@@ -1480,7 +1533,11 @@ export class ShadowBody {
    * la sombra entre desde el borde, como si el cuerpo estuviera.
    */
   private feetOff = [new THREE.Vector3(), new THREE.Vector3()];
-  private keepFeetOutOfView(s: PlayerState, cam: THREE.Camera, root: THREE.Vector3): void {
+  /** Lo más que se adelantan los tobillos en los últimos pasos, y lo mismo suavizado. */
+  private aheadTop = 0;
+  private aheadNow = 0;
+  private dropNow = 0; // cuánto baja la cadera por el terreno, suavizado (corriendo)
+  private keepFeetOutOfView(s: PlayerState, cam: THREE.Camera, root: THREE.Vector3, dt: number): void {
     const pc = cam as THREE.PerspectiveCamera;
     if (!pc.isPerspectiveCamera || s.tumble > 0 || s.lying > 0.5) return;
     cam.getWorldDirection(_v);
@@ -1508,10 +1565,15 @@ export class ShadowBody {
       toSunX = _w.x / up;
       toSunZ = _w.z / up;
     }
-    const ahead = Math.max(0, ...this.feetOff.map((o) => {
+    const now = Math.max(0, ...this.feetOff.map((o) => {
       const h = Math.max(0, o.y);
       return (o.x - toSunX * h) * fx + (o.z - toSunZ * h) * fz;
     }));
+    // Lo más adelantado del paso entero, no lo de este instante: corriendo,
+    // el cuerpo iba y venía 12 cm (o más) en cada zancada.
+    this.aheadTop = Math.max(now, this.aheadTop + (now - this.aheadTop) * (1 - Math.exp(-dt * 0.5)));
+    this.aheadNow += (this.aheadTop - this.aheadNow) * (1 - Math.exp(-dt * 5));
+    const ahead = this.aheadNow;
     const feet = (root.x - cam.position.x) * fx + (root.z - cam.position.z) * fz + Math.min(ahead, 1.5);
     const back = Math.min(2.5, feet - (edge - MARGIN));
     if (back <= 0) return;
