@@ -145,6 +145,10 @@ export async function assetTerrain(): Promise<TerrainDef> {
     { name: 'Rellano 5', x: 11.4, z: 163.1 },
   ];
   const SUMMIT = { x: 63.9 * BIG, z: -122.2 * BIG };
+  // La silla (con el vino y el equipo de la música), pasando la cuarta
+  // columna, cerca del rellano 4: el lugar es de Juan (2026-12-09). `look`:
+  // hacia dónde mira, en grados, como en F8 (0 = −Z, 90 = −X).
+  const SEAT = { x: -131.6 * BIG, z: -230.6 * BIG, look: 356 };
   for (const l of STOPS) {
     l.x *= BIG;
     l.z *= BIG;
@@ -164,6 +168,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   };
   pad(START.x, START.z, 5, 6);
   for (const l of STOPS) pad(l.x, l.z, 5, 6);
+  pad(SEAT.x, SEAT.z, 2, 4);
   pad(SUMMIT.x, SUMMIT.z, 9, 8);
   const towards = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
   const path = [START, ...STOPS, SUMMIT];
@@ -232,7 +237,20 @@ export async function assetTerrain(): Promise<TerrainDef> {
   // primera frase, del lado de adentro del anillo.
   const fallen = ring.find((p) => p.tilt?.[0] === Math.PI / 2 && p.size === 9.1);
   if (fallen) fallen.carve = { phrase: 'hope', from: { x: START.x, z: START.z } };
-  const places: Place[] = [...ring, ...marks];
+  // La silla de plástico mirando afuera, el vino a un costado y el equipo al
+  // otro, apenas girado: de ahí sale la canción (main.ts: placeMusic).
+  const look = (SEAT.look * Math.PI) / 180;
+  /** A `f` m hacia adelante de la silla y `r` a su derecha. */
+  const bySeat = (f: number, r: number) => ({
+    x: SEAT.x - Math.sin(look) * f + Math.cos(look) * r,
+    z: SEAT.z - Math.cos(look) * f - Math.sin(look) * r,
+  });
+  const seat: Place[] = [
+    { key: 'chair', at: bySeat(0, 0), size: 1.02, byHeight: true, worldYaw: look, block: 0.5, color: 0xe8e4da, dirt: 0.5 },
+    { key: 'flask', at: bySeat(0.08, 0.55), size: 0.32, byHeight: true, worldYaw: look, bright: 2.5 },
+    { key: 'radio', at: bySeat(-0.2, -0.95), size: 0.5, worldYaw: look - 0.4 },
+  ];
+  const places: Place[] = [...ring, ...marks, ...seat];
 
   return {
     name: 'prueba',

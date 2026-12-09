@@ -8,7 +8,7 @@ import { L, type Text, bind } from './i18n.ts';
 import { element, onMix, trim } from './audio/mixer.ts';
 
 // Lo que usa la montaña de ahora (la del asset, desde el 2026-12-07): sin
-// lajas, árboles, cueva ni las cosas del camino de la montaña anterior;
+// lajas, árboles, cueva ni las cosas del camino de la montaña anterior (salvo la silla, el vino y el equipo);
 // revisado con lo que el juego pide a la red de punta a punta.
 
 const SONG = `${import.meta.env.BASE_URL}audio/credits_song_Masteroftheuniverse_cullah.ogg`;
@@ -29,6 +29,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), L('assetfactory (cuerpo) · Quaternius (movimientos)', 'assetfactory (body) · Quaternius (motion)'), 'Sketchfab Standard · CC0'],
   [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
+  [L('la silla, el vino y el equipo', 'the chair, the wine and the stereo'), 'wamala · Sakthivel G · tomasl', 'Sketchfab · CC BY 4.0'],
   [L('la luna', 'the moon'), 'NASA · LRO · CGI Moon Kit', L('dominio público', 'public domain')],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
@@ -45,9 +46,9 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
   { head: L('música', 'music'), from: 2, to: 5, at: 18, until: 24.5 },
-  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 13, at: 25.3, until: 33.8 },
-  { head: L('sonido', 'sound'), from: 13, to: 20, at: 34.6, until: 43.8 },
-  { head: null, from: 20, to: 21, at: 44.8, until: 49.5 },
+  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 14, at: 25.3, until: 33.8 },
+  { head: L('sonido', 'sound'), from: 14, to: 21, at: 34.6, until: 43.8 },
+  { head: null, from: 21, to: 22, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {

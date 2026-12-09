@@ -20,7 +20,7 @@ const C = 'compressed/';
 // comprimido: las texturas se recomprimen una sola vez.
 const LIST = {
   // Ahora: lo que tiramos.
-  chair: ['plastic_chair (1).glb', 512, 0.004],
+  chair: ['plastic_chair (1).glb', 512, 0], // sin simplificar: se ve de cerca y la esterilla del respaldo se rompía
   flask: ['wine_bottle.glb', 256, 0.003],
   bottle: ['bottle_of_water.glb', 256, 0.003],
   bottlePlastic: [C + 'plastic_water_bottle.glb', 256, 0.003],

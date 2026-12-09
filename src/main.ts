@@ -498,7 +498,9 @@ async function main(): Promise<void> {
       lines.push(`rellano ${L.landing + 1}  adelante ${n1(L.a)}  pared ${n1(L.c)}   (a ${L.dLanding.toFixed(0)} m)`);
       lines.push(`ruta ${L.s.toFixed(0)} m  lado ${n1(L.off)}  (+ pared, − afuera)`);
     }
-    lines.push(`x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  suelo ${g.toFixed(1)} m${freeCam.on ? `  (cámara a ${(p.y - g).toFixed(1)} m)` : ''}`);
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const look = Math.round((Math.atan2(-dir.x, -dir.z) * 180) / Math.PI);
+    lines.push(`x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  mira ${look}°  suelo ${g.toFixed(1)} m${freeCam.on ? `  (cámara a ${(p.y - g).toFixed(1)} m)` : ''}`);
     return lines.join('\n');
   };
   const setTimeScale = (v: number) => {
