@@ -1024,6 +1024,7 @@ async function main(): Promise<void> {
     }
 
     if (s.heaveLoad > 0) audio?.holdBreath();
+    audio?.rockSide(s.side, s.rockSpeed, s.fatigue, s.phase === 'contact', s.heaveLoad > 0 || s.exhausted, surfaceAt(ph.rock.translation().x, ph.rock.translation().z), dt);
 
     const t = ph.rock.translation();
     const rw = ph.rock.angvel();

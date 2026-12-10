@@ -1500,12 +1500,17 @@ export class ProtoAudio {
 
   /** Cargar el cuerpo: toma aire hondo y lo aguanta (holdBreath) hasta soltar. */
   heaveLoad(): void {
+    this.gasp(0.6, 0.11, 1150, 1700);
+  }
+
+  /** Toma aire en `dur` s y lo aguanta: holdBreath, por cuadro, lo sigue aguantando. */
+  private gasp(dur: number, gain: number, freq: number, freqEnd: number): void {
     const now = this.ctx.currentTime;
     this.cutVoice(now);
-    const b = this.burst({ at: now + 0.03, dur: 0.6, gain: 0.11, type: 'bandpass', freq: 1150, freqEnd: 1700, q: 0.8, attack: 0.35, dest: this.out.respiracion });
-    this.setVoice([b.src], [b.g], now + 0.63);
-    this.chestSeg(now, now + 0.6, 'in', 1);
-    this.chestSeg(now + 0.6, now + 1, 'hold', 1);
+    const b = this.burst({ at: now + 0.03, dur, gain, type: 'bandpass', freq, freqEnd, q: 0.8, attack: dur * 0.58, dest: this.out.respiracion });
+    this.setVoice([b.src], [b.g], now + dur + 0.03);
+    this.chestSeg(now, now + dur, 'in', 1);
+    this.chestSeg(now + dur, now + dur + 0.4, 'hold', 1);
     this.heldFrom = now;
     this.pushTime = 0; // que no suelte el suspiro de dejar de empujar
     this.holdBreath();
@@ -1517,6 +1522,69 @@ export class ProtoAudio {
     if (now - this.heldFrom < 3.5) this.nextBreath = Math.max(this.nextBreath, now + 0.25);
   }
   private heldFrom = 0;
+
+  /**
+   * La piedra se va de lado (push.ts, updateSide), por cuadro. `side`: m que
+   * el cuerpo quedó corrido (+ a la derecha: la piedra se va a la izquierda).
+   * Raspa el ripio de ese lado, más cuanto más se corre (y antes, si se va
+   * rápido); cuando se pone fea se corta el aire, y si la salva lo suelta.
+   */
+  rockSide(side: number, rockSpeed: number, fatigue: number, held: boolean, busy: boolean, surface: string, dt: number): void {
+    const now = this.ctx.currentTime;
+    const off = Math.abs(side);
+    const going = dt > 0 ? Math.max(0, off - this.sideWas) / dt : 0;
+    this.sideWas = off;
+    this.sideGo += (going - this.sideGo) * Math.min(1, dt / 0.3);
+    if (!held) {
+      // Se le fue (o la soltó): sin alivio.
+      this.sideGasp = false;
+      return;
+    }
+    const x = clamp((off + 0.15 * this.sideGo - 0.15) / 0.35, 0, 1);
+    const k = x * x * (3 - 2 * x);
+    if (k > 0.02) {
+      if (!this.sidePan) {
+        this.sidePan = this.ctx.createStereoPanner();
+        this.sidePan.connect(this.rockGrit);
+      }
+      this.sidePan.pan.setTargetAtTime(-Math.sign(side) * 0.75, now, 0.05);
+      // Empieza a ceder: un crujido sordo, antes de que se vea.
+      if (k > 0.15 && !this.sideOn) {
+        this.sideOn = true;
+        if (now - this.sideLast > 4) {
+          this.thump(0.14, 58, 0.22, 0.4, now, this.sidePan);
+          this.avalanche(now, 5, 0.14, 0.28, surface, this.sidePan);
+          this.sideLast = now;
+        }
+      }
+      // Raspa: cascotes sueltos y arenilla (un proceso de Poisson, por cuadro).
+      const move = 0.35 + 0.65 * clamp(rockSpeed / 0.15, 0, 1);
+      const n = 90 * k * move * dt;
+      const amp = 0.14 + 0.14 * k;
+      for (let i = Math.floor(n + Math.random()); i > 0; i--) this.particle(now + Math.random() * dt, amp * powerLaw(), surface, true, this.sidePan);
+      for (let i = Math.floor(n * 2 + Math.random()); i > 0; i--) {
+        const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
+        this.grain(now + Math.random() * dt, buf, 0.7 + Math.random() * 0.2, amp * 0.35 * (0.4 + Math.random() * 0.6), this.sidePan);
+      }
+    }
+    if (k < 0.05) this.sideOn = false;
+    if (!this.sideGasp && k > 0.55 && !busy && now - this.heldFrom > 8) {
+      this.sideGasp = true;
+      this.gasp(0.24, 0.12, 1500, 2300);
+    } else if (this.sideGasp) {
+      if (k > 0.3) this.holdBreath();
+      else if (k < 0.12) {
+        this.sideGasp = false;
+        this.sigh(fatigue, true);
+      }
+    }
+  }
+  private sidePan: StereoPannerNode | null = null;
+  private sideWas = 0;
+  private sideGo = 0;
+  private sideOn = false;
+  private sideLast = 0;
+  private sideGasp = false;
 
   /** Meter el hombro: el golpe sordo del cuerpo contra la piedra y el esfuerzo. */
   heave(strength: number): void {
