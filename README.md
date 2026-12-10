@@ -27,7 +27,7 @@ abajo, abajo); W tira del cuerpo hacia las manos, S lo baja hasta quedar
 colgado, A/D de costado; con una sola mano cuesta más y no se suelta la
 única que sostiene · rodando, cuando ya va más despacio, un clic clava
 una mano y frena ·
-el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
+el mouse mira y dirige el empuje · A/D giran (y, donde la piedra se va de lado, la siguen con pasos al costado) · soltar W en pendiente la
 sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
 ataja · Esc pausa.

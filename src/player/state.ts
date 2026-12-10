@@ -23,7 +23,7 @@ export interface Intent {
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged';
+export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged' | 'side';
 
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
@@ -128,6 +128,9 @@ export interface PlayerState {
   prevHandR: boolean;
   twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda (suavizado: los brazos cargan de a poco)
   twistLoad: number; // −1..1: cuánto par hacen de verdad las manos (fracción de la fuerza máxima; para el cuerpo y la vista)
+  veer: number; // 0..1: acá la piedra se va de lado (P.veer)
+  side: number; // m que el cuerpo quedó corrido detrás de la piedra (+ a la derecha; P.veer)
+  sideT: number; // s que lleva demasiado corrido
   heaveLoad: number; // 0..1: cargando el cuerpo para meter el hombro (Espacio)
   heaveT: number; // s que le quedan al empujón del hombro
   heaveK: number; // 0..1: con cuánto salió ese empujón
@@ -218,6 +221,9 @@ export function createPlayerState(): PlayerState {
     prevHandR: false,
     twist: 0,
     twistLoad: 0,
+    veer: 0,
+    side: 0,
+    sideT: 0,
     heaveLoad: 0,
     heaveT: 0,
     heaveK: 0,

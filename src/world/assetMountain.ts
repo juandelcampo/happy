@@ -306,6 +306,14 @@ export async function assetTerrain(): Promise<TerrainDef> {
         if (ct.burn > 0) out[j] += (CRATER_BURN[j] - out[j]) * ct.burn * 0.8;
       }
     },
+    // La piedra que se va de lado (P.veer): por ahora, solo en lo empinado de la
+    // subida del rellano 2 al 3 (la del descanso, `ledge`).
+    veerAt(x, z) {
+      const yaw = (-24 * Math.PI) / 180, ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+      const dx = x + 268.2 * BIG, dz = z - 166.9 * BIG;
+      const d = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
+      return smoothstep(-10, -4, d) * (1 - smoothstep(50, 56, d)) * (1 - smoothstep(22, 30, lat));
+    },
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
     clouds,

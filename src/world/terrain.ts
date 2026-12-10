@@ -105,6 +105,8 @@ export interface TerrainDef {
   surfaceAt(x: number, z: number): Surface;
   /** Freno del suelo suelto a una piedra que cae (1/s); 0 si no hay. */
   screeAt?(x: number, z: number): number;
+  /** 0..1: dónde la piedra se va de lado (P.veer). */
+  veerAt?(x: number, z: number): number;
   /** Cuánta nieve hay (0..1), para la malla. */
   snowAt?(x: number, z: number, slopeDeg: number): number;
   /**

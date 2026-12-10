@@ -56,6 +56,7 @@ const ESCAPE_NAMES: Record<string, string> = {
   tooFar: 'se separó de vos',
   released: 'soltaste en pendiente',
   dragged: 'se te fue de a poco: te arrastraba cuesta abajo',
+  side: 'se te fue de costado',
 };
 
 export class DebugPanel {
@@ -136,6 +137,13 @@ export class DebugPanel {
     push.add(P, 'steerMaxDeg', 0, 60, 1).name('desvío máx. (°)');
     push.add(P, 'turnRate', 0.1, 3, 0.05).name('giro cuerpo');
     push.add(P, 'steerRate', 0.1, 3, 0.05).name('giro con A/D');
+
+    const ve = g.addFolder('Piedra que se va de lado');
+    ve.add(P, 'veer', 0, 2, 0.05).name('cuánto se va (0 = no)');
+    ve.add(P, 'veerStep', 0.1, 1.5, 0.05).name('paso al costado, A/D (m/s)');
+    ve.add(P, 'veerSettle', 0, 4, 0.1).name('parado, se acomoda');
+    ve.add(P, 'veerLose', 0.3, 0.75, 0.01).name('se pierde desde (m)');
+    ve.add(P, 'veerTime', 0.2, 3, 0.05).name('... tras (s)');
 
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');

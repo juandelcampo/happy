@@ -61,6 +61,16 @@ export const P = {
   heaveSpeed: 1.3, // m/s: si la piedra ya va a esto, el hombro no suma
   heaveUp: 0.55, // m sobre el centro de la piedra donde empuja (la ayuda a volcar)
   heaveCost: 0.1, // cansancio que cuesta uno a plena carga
+  // La piedra se va de lado (push.ts, updateSide). El cuerpo ya no se
+  // acomoda solo detrás de ella: hay que seguirla con A/D.
+  veer: 1, // 0 como siempre; 1 se va; más, se va más rápido (solo donde el terreno lo pide: veerAt)
+  veerGain: 0.6, // rad de desvío del empuje por m que el cuerpo quedó corrido
+  veerStep: 0.6, // m/s del paso al costado con A/D
+  veerFollow: 1.6, // 1/s: empujando, lo poco que el cuerpo la sigue solo
+  veerSettle: 1.2, // 1/s: sin empujar, el cuerpo se vuelve a acomodar solo
+  veerHold: 0.6, // sin empujar, las palmas la frenan de costado con esto de su fuerza
+  veerLose: 0.6, // m corrido a partir de los que las manos ya no la tienen
+  veerTime: 0.8, // s así hasta que se le va
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
