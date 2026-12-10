@@ -8,6 +8,7 @@ import { PERF_FLAGS } from '../debug/perfFlags.ts';
 import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
 import { smoothstep, terrain } from './terrain.ts';
 import { STRATA_AVG, STRATA_PAL } from './base.ts';
+import { DesertMesh } from './desert.ts';
 
 const CHUNK = 64;
 const LODS = [
@@ -47,9 +48,15 @@ export class TerrainMesh {
   private runoffDone = false;
   private supers = new Map<string, Super>();
   private merging = PERF_FLAGS.terrainMerge;
+  /** Lo que sigue afuera de los bordes, si el terreno no termina ahí. */
+  private desert: DesertMesh | null = null;
 
   constructor() {
     this.material = groundMaterial();
+    if (terrain().endless) {
+      this.desert = new DesertMesh(this.material, UV_METERS);
+      this.group.add(this.desert.mesh);
+    }
     const b = terrain().bounds;
     for (let z0 = Math.floor(b.zMin / CHUNK) * CHUNK; z0 < b.zMax; z0 += CHUNK)
       for (let x0 = Math.floor(b.xMin / CHUNK) * CHUNK; x0 < b.xMax; x0 += CHUNK) {
@@ -116,10 +123,12 @@ export class TerrainMesh {
   }
 
   /**
-   * Por cuadro: avanza el mapa de escurrimiento (unos ms) y, cuando está
-   * listo, les pone el agua a los bloques que ya estaban armados.
+   * Por cuadro: el desierto sigue a la cámara; avanza el mapa de
+   * escurrimiento (unos ms) y, cuando está listo, les pone el agua a los
+   * bloques que ya estaban armados.
    */
-  tick(): void {
+  tick(cx: number, cz: number): void {
+    this.desert?.update(cx, cz);
     if (this.runoffDone) return;
     if (!runoffStep(1.5)) return;
     this.runoffDone = true;
@@ -136,6 +145,7 @@ export class TerrainMesh {
 
   /** Arma todo de una vez (al cargar). */
   buildAll(cx: number, cz: number): void {
+    this.desert?.update(cx, cz);
     this.update(cx, cz, 0);
     while (this.queue.length) this.build(this.queue.shift()!);
     this.regroup();

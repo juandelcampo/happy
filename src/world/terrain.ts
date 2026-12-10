@@ -99,6 +99,8 @@ export interface WeatherMix {
 export interface TerrainDef {
   name: 'rampa' | 'montaña' | 'prueba';
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
+  /** Afuera de `bounds` sigue el desierto, sin fin (desert.ts): heightAt y colorAt valen en cualquier lado. */
+  endless?: boolean;
   heightAt(x: number, z: number): number;
   surfaceAt(x: number, z: number): Surface;
   /** Freno del suelo suelto a una piedra que cae (1/s); 0 si no hay. */

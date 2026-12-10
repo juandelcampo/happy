@@ -13,6 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
 import { type Place, ringAround } from './propPlaces.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
+import { desertNodes, dunesAt, plainAt } from './desert.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
@@ -105,7 +106,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     for (let ix = 0; ix < N; ix++) {
       const i = iz * N + ix;
       const x = ix * CELL - EXT, z = iz * CELL - EXT;
-      const plain = (fbm(x / 90, z / 90, 3) - 0.5) * 3;
+      const plain = plainAt(x, z);
       H[i] = H[i] === -Infinity ? plain : Math.max(H[i], plain);
     }
   // Lo que no es la montaña (el piso del asset, a 1-3 m): dunas redondeadas.
@@ -116,17 +117,21 @@ export async function assetTerrain(): Promise<TerrainDef> {
       const x = ix * CELL - EXT, z = iz * CELL - EXT;
       const w = 1 - smoothstep(3, 14, H[i]);
       if (w <= 0) continue;
-      // Lomos largos, de través al viento (alargados en x), con el borde torcido.
-      const wx = x + 40 * (fbm(x / 260 + 3.1, z / 260 - 1.7, 2) - 0.5);
-      const wz = z + 40 * (fbm(x / 260 - 4.3, z / 260 + 2.2, 2) - 0.5);
-      const big = smoothstep(0.32, 0.78, fbm(wx / 150, wz / 95, 3));
-      const small = smoothstep(0.3, 0.8, fbm(wx / 55 + 7, wz / 40 - 3, 2));
-      H[i] += w * (7 * big + 2 * small);
+      H[i] += w * dunesAt(x, z);
     }
+  // Afuera de la grilla, el mismo desierto, sin fin: en los puntos de la
+  // misma grilla seguida para afuera (empalma justo en el borde).
+  const desert = desertNodes(-EXT, -EXT, CELL);
+  const node = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < N && iz < N ? H[iz * N + ix] : desert(ix, iz));
 
   const gridAt = (x: number, z: number): number => {
-    const fx = Math.min(N - 1.001, Math.max(0, (x + EXT) / CELL)), fz = Math.min(N - 1.001, Math.max(0, (z + EXT) / CELL));
+    const fx = (x + EXT) / CELL, fz = (z + EXT) / CELL;
     const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, i = iz * N + ix;
+    if (!(ix >= 0 && iz >= 0 && ix < N - 1 && iz < N - 1)) {
+      if (!Number.isFinite(x + z)) return NaN;
+      if (ax === 0 && az === 0) return node(ix, iz);
+      return (node(ix, iz) * (1 - ax) + node(ix + 1, iz) * ax) * (1 - az) + (node(ix, iz + 1) * (1 - ax) + node(ix + 1, iz + 1) * ax) * az;
+    }
     return (H[i] * (1 - ax) + H[i + 1] * ax) * (1 - az) + (H[i + N] * (1 - ax) + H[i + N + 1] * ax) * az;
   };
   let heightAt = gridAt;
@@ -284,6 +289,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
   return {
     name: 'prueba',
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
+    endless: true,
     heightAt,
     surfaceAt: (x, z) => (slopeAt(x, z) > 38 ? 'rock' : 'dirt'),
     colorAt(x, z, slopeDeg, out) {
