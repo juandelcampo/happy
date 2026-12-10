@@ -214,6 +214,7 @@ export class DebugPanel {
     if (hooks.rockfallNow) wx.add({ go: () => hooks.rockfallNow!() }, 'go').name('Desprendimiento (el más cercano) ahora');
 
     const wear = g.addFolder('Manos (tierra y heridas)');
+    wear.add(P, 'skinRelief', 0, 2.5, 0.05).name('relieve de la piel');
     wear.add(P, 'armHair', 0, 2, 0.05).name('vello de los brazos');
     const setWear = (d: number, w: number, turns: number) => {
       const s = hooks.state();

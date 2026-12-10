@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { HAIR_TILE_MM, SKIN_TILE_MM, hairTexture, skinTexture } from './skinTexture.ts';
 
 /** Hacia dónde tiene que ir cada mano, en coordenadas del mundo. */
 export interface HandTarget {
@@ -592,7 +593,7 @@ export class ArmRig {
    * La tierra empieza en las manos y sube por el antebrazo; las heridas,
    * en nudillos y yemas, y solo en las manos.
    */
-  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 }, uWristBend: { value: new THREE.Vector2() }, uWet: { value: 0 }, uTime: { value: 0 } };
+  private wear = { uDirt: { value: new THREE.Vector2() }, uWound: { value: new THREE.Vector2() }, uPale: { value: 0 }, uDirtFloor: { value: 0 }, uPress: { value: new THREE.Vector2() }, uHair: { value: 1 }, uWristBend: { value: new THREE.Vector2() }, uWet: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 1 }, uSkin: { value: null as THREE.Texture | null }, uHairTex: { value: null as THREE.Texture | null } };
 
   private addWear(mat: THREE.MeshStandardMaterial, mesh: THREE.SkinnedMesh): void {
     const bones = mesh.skeleton.bones;
@@ -606,26 +607,44 @@ export class ArmRig {
       const tip = finger ? (knuckle ? 0.55 : 1) : 0;
       return new THREE.Vector3(hand, tip, side);
     });
-    // El largo de cada antebrazo en la malla en reposo (del codo a la
-    // muñeca): para que los pelos vayan a lo largo del brazo.
+    // Para hinchar el pliegue de la muñeca: el largo del antebrazo en la
+    // malla, con la inversa que trae. No son milímetros de verdad (ver
+    // uSkinMm), pero así quedó ajustada la muñeca.
     const bindPos = (name: string) => {
       const i = bones.findIndex((b) => b.name === name || b.name.startsWith(name + '_'));
       if (i < 0) return null;
       const m = new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
       return new THREE.Vector3().setFromMatrixPosition(m);
     };
-    // Y cuántas unidades de la malla mide un milímetro: el antebrazo (del
-    // codo a la muñeca) mide unos 26 cm.
     let mmUnits = 0;
-    const armAxis = (['l', 'r'] as const).map((s) => {
+    for (const s of ['l', 'r']) {
       const a = bindPos(`lowerarm_${s}`), b = bindPos(`hand_${s}`);
-      if (!a || !b || b.distanceToSquared(a) < 1e-10) return new THREE.Vector3(0, 1, 0);
-      mmUnits = Math.max(mmUnits, b.distanceTo(a) / 260);
-      return b.sub(a).normalize();
-    });
+      if (a && b) mmUnits = Math.max(mmUnits, b.distanceTo(a) / 260);
+    }
     const perMm = mmUnits > 0 ? 1 / mmUnits : 1;
+    // Para los tendones del dorso: la muñeca y los cuatro nudillos de cada
+    // mano, y hacia dónde mira la palma (en la malla en reposo).
+    // (Con la inversa de bindMatrix calculada: la que trae la malla no
+    // corresponde.)
+    const unbind = new THREE.Matrix4().copy(mesh.bindMatrix).invert();
+    const restPos = (name: string) => {
+      const i = bones.findIndex((b) => b.name.replace(/_\d+$/, '') === name);
+      return new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert().premultiply(unbind));
+    };
+    const wrists = (['l', 'r'] as const).map((s) => restPos(`hand_${s}`));
+    const knuckles = (['l', 'r'] as const).flatMap((s) => ['index', 'middle', 'ring', 'pinky'].map((f) => restPos(`${f}_01_${s}`)));
+    const skinAxis = (['l', 'r'] as const).map((s, k) => wrists[k].clone().sub(restPos(`lowerarm_${s}`)).normalize());
+    const skinMm = 260 / restPos('lowerarm_l').distanceTo(wrists[0]);
+    const palmN = [0, 1].map((k) => {
+      const f = knuckles[k * 4 + 1].clone().sub(wrists[k]).normalize();
+      const x = knuckles[k * 4].clone().sub(knuckles[k * 4 + 3]);
+      x.addScaledVector(f, -x.dot(f)).normalize();
+      return new THREE.Vector3().crossVectors(x, f).normalize();
+    });
+    this.wear.uSkin.value ??= skinTexture();
+    this.wear.uHairTex.value ??= hairTexture();
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region }, uArmAxis: { value: armAxis }, uPerMm: { value: perMm } });
+      Object.assign(sh.uniforms, this.wear, { uBoneRegion: { value: region }, uPerMm: { value: perMm }, uWrist: { value: wrists }, uKnuckle: { value: knuckles }, uPalmN: { value: palmN }, uSkinMm: { value: skinMm }, uSkinAxis: { value: skinAxis } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform vec3 uBoneRegion[${region.length}];
@@ -635,10 +654,12 @@ attribute float aPalm;
 attribute vec2 aNail;
 varying vec3 vRegion;
 varying vec3 vRest;
+varying vec3 vRestN;
 varying float vPalm;
 varying vec2 vNail;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 vRest = position;
+vRestN = normal;
 vPalm = aPalm;
 vNail = aNail;
 vRegion = uBoneRegion[int(skinIndex.x)] * skinWeight.x + uBoneRegion[int(skinIndex.y)] * skinWeight.y
@@ -661,17 +682,69 @@ uniform vec2 uPress;
 uniform float uHair;
 uniform float uWet;
 uniform float uTime;
-uniform vec3 uArmAxis[2];
-uniform float uPerMm;
+uniform sampler2D uHairTex;
 varying float vPalm;
 varying vec2 vNail;
 varying vec3 vRegion;
 varying vec3 vRest;
+varying vec3 vRestN;
+uniform float uRelief;
+uniform float uSkinMm;
+uniform vec3 uSkinAxis[2];
+uniform sampler2D uSkin;
+uniform vec3 uWrist[2];
+uniform vec3 uKnuckle[8];
+uniform vec3 uPalmN[2];
 float wHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float wNoise(vec3 x) {
   vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(wHash(i), wHash(i + vec3(1,0,0)), f.x), mix(wHash(i + vec3(0,1,0)), wHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(wHash(i + vec3(0,0,1)), wHash(i + vec3(1,0,1)), f.x), mix(wHash(i + vec3(0,1,1)), wHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`)
+        .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
+// El grano de la piel (skinTexture.ts), proyectado por los tres lados.
+vec3 skinGrain(vec3 mm) {
+  vec3 w = pow(abs(normalize(vRestN)), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 m = mm / ${SKIN_TILE_MM.toFixed(1)};
+  return texture2D(uSkin, m.yz).rgb * w.x + texture2D(uSkin, m.zx + 0.37).rgb * w.y + texture2D(uSkin, m.xy + 0.71).rgb * w.z;
+}
+// Venas: otro dibujo de la misma textura (en el alfa), cinco veces más grande.
+float skinVein(vec3 mm) {
+  vec3 w = pow(abs(normalize(vRestN)), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  // (Estiradas a lo largo del brazo.)
+  vec3 ax = uSkinAxis[vRegion.z > 0.5 ? 1 : 0];
+  vec3 m = (mm - 0.72 * ax * dot(mm, ax)) / ${(SKIN_TILE_MM * 5).toFixed(1)};
+  return texture2D(uSkin, m.yz + 0.2).a * w.x + texture2D(uSkin, m.zx + 0.57).a * w.y + texture2D(uSkin, m.xy + 0.11).a * w.z;
+}
+// Tendones: del medio de la muñeca a cada nudillo, por el dorso.
+float skinTendon(vec3 rest) {
+  int s = vRegion.z > 0.5 ? 1 : 0;
+  vec3 n = uPalmN[s], o = uWrist[s], h = vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec3 d = uKnuckle[s * 4 + i] - o;
+    vec3 a = rest - o;
+    d -= n * dot(d, n);
+    a -= n * dot(a, n);
+    float t = dot(a, d) / dot(d, d);
+    float far = length(a - d * t) * uSkinMm;
+    sum += exp(-far * far / 8.0) * smoothstep(0.25, 0.55, t) * (1.0 - smoothstep(0.92, 1.08, t));
+  }
+  return sum;
+}
+// La altura de la piel (mm) en un punto: grano, pliegues (los pintados en
+// la textura: lo más oscuro que lo de alrededor, hundido), tendones y venas.
+float skinHeight(vec3 rest, vec2 uv, float back, float hand, float finger) {
+  vec3 mm = rest * uSkinMm;
+  vec3 g = skinGrain(mm);
+  float fine = 0.1 * g.r - 0.05 * g.g;
+  const vec3 L = vec3(0.3, 0.59, 0.11);
+  float fold = dot(texture2D(map, uv, 1.0).rgb, L) - dot(texture2D(map, uv, 4.5).rgb, L);
+  float h = fine * mix(0.4, 1.0, back) + clamp(fold, -0.2, 0.12) * mix(1.5, 4.5, hand);
+  if (back > 0.01) h += back * (1.0 - finger) * (0.6 * skinVein(mm) * mix(0.7, 1.0, hand) + 0.85 * hand * skinTendon(rest));
+  return h;
 }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
 // Piel: más pálida (menos saturada y un poco más clara, apenas fría).
@@ -688,26 +761,22 @@ float wSide = clamp(vRegion.z, 0.0, 1.0);
 float wDirt = mix(uDirt.x, uDirt.y, wSide);
 float wWound = mix(uWound.x, uWound.y, wSide);
 float dn = wNoise(q * 0.05) * 0.55 + wNoise(q * 0.2) * 0.3 + wNoise(q * 0.8) * 0.15;
-// Vello: pelitos finos y oscuros, cortos, a lo largo del brazo, apenas
-// torcidos. En el antebrazo y el dorso de la mano (menos); nunca en la
-// palma ni en los dedos. Celdas de ~3 mm: en cada una, a veces, un pelo.
+// Vello (hairTexture), a lo largo del brazo: en el antebrazo y el dorso de
+// la mano (menos); nunca en la palma ni en los dedos. Proyectado de frente
+// al dorso y de costado.
 {
-  vec3 ax = normalize(mix(uArmAxis[0], uArmAxis[1], step(0.5, wSide)));
-  vec3 s1 = normalize(cross(ax, abs(ax.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-  vec3 s2 = cross(ax, s1);
-  vec3 mm = vRest * uPerMm; // en milímetros
-  vec3 hq = vec3(dot(mm, s1), dot(mm, s2), dot(mm, ax));
-  hq.z += 0.35 * (hq.x + hq.y); // apenas en diagonal
-  vec3 cell = floor(vec3(hq.x * 0.45, hq.y * 0.45, hq.z * 0.11));
-  float hr = wHash(cell + 41.0);
-  vec3 f = vec3(fract(hq.x * 0.45), fract(hq.y * 0.45), fract(hq.z * 0.11));
-  float cx = 0.25 + 0.5 * wHash(cell + 7.0);
-  float strand = (1.0 - smoothstep(0.08, 0.2, abs(f.x - cx) + abs(f.y - cx) * 0.5)) * smoothstep(0.05, 0.25, f.z) * (1.0 - smoothstep(0.7, 0.95, f.z));
-  float hMask = (1.0 - clamp(vRegion.y, 0.0, 1.0)) * (1.0 - vPalm) * mix(1.0, 0.4, wHand) * (0.6 + 0.4 * wNoise(q * 0.03 + 5.0));
-  // Lejos (celdas de menos de ~2 píxeles), en vez de pelos que titilan, un tono parejo.
-  float aa = smoothstep(0.35, 0.8, fwidth(hq.x * 0.45) + fwidth(hq.z * 0.11));
-  float hair = mix(strand * step(0.45, hr), 0.06, aa) * hMask * uHair;
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.3, 0.25), clamp(hair * 0.7, 0.0, 0.9));
+  int hs = wSide > 0.5 ? 1 : 0;
+  vec3 ax = uSkinAxis[hs];
+  vec3 up = normalize(uPalmN[hs] - ax * dot(uPalmN[hs], ax));
+  vec3 side = cross(ax, up);
+  vec3 mm = vRest * uSkinMm / ${HAIR_TILE_MM.toFixed(1)};
+  vec3 rn = normalize(vRestN);
+  float a1 = pow(abs(dot(rn, up)), 3.0), a2 = pow(abs(dot(rn, side)), 3.0);
+  float along = -dot(mm, ax);
+  float strand = (texture2D(uHairTex, vec2(dot(mm, side), along)).r * a1
+                + texture2D(uHairTex, vec2(dot(mm, up) + 0.43, along + 0.29)).r * a2) / max(a1 + a2, 1e-3);
+  float hMask = (1.0 - clamp(vRegion.y * 2.0, 0.0, 1.0)) * (1.0 - vPalm) * mix(1.0, 0.45, wHand) * (0.6 + 0.4 * wNoise(q * 0.03 + 5.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.2, 0.15, 0.12), clamp(strand * hMask * uHair, 0.0, 0.95));
 }
 // Mojada: la piel apenas más oscura y, encima, gotas de lluvia (perlas de
 // 1 a 2,5 mm) que caen, brillan y se secan; cada una a su tiempo. Pocas en
@@ -775,16 +844,48 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.04, 0.
 float rawN = wNoise(q * 0.5 + 31.0) * 0.6 + wNoise(q * 2.2 + 3.0) * 0.4;
 vec3 rawCol = mix(vec3(0.22, 0.02, 0.025), vec3(0.5, 0.1, 0.09), rawN);
 rawCol = mix(rawCol, vec3(0.06, 0.006, 0.006), smoothstep(0.62, 0.85, wNoise(q * 0.8 + 17.0)) * 0.8);
-diffuseColor.rgb = mix(diffuseColor.rgb, rawCol, gRaw);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, rawCol, gRaw);
+// Las líneas de la piel guardan tierra y sombra; las venas, apenas azuladas.
+float sBack = 1.0 - vPalm;
+float sFinger = clamp(vRegion.y * 1.6, 0.0, 1.0);
+vec3 sGrain = skinGrain(vRest * uSkinMm);
+float sClean = (1.0 - wWet) * (1.0 - wDried) * (1.0 - gRaw);
+// Lo hundido, más oscuro, y lo que sobresale, más claro: con la luz pareja
+// (arena, nubes) el relieve solo no se ve.
+float sH = uRelief > 0.0 ? skinHeight(vRest, vMapUv, sBack, wHand, sFinger) : 0.0;
+diffuseColor.rgb *= 1.0 + uRelief * sClean * clamp((sH - mix(0.06, 0.26, sBack * wHand * (1.0 - sFinger))) * 0.6, -0.3, 0.22);
+diffuseColor.rgb *= 1.0 - uRelief * sClean * (0.16 + 0.2 * dMask) * mix(0.5, 1.0, sBack) * (1.0 - sGrain.r);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.9, 0.98), min(uRelief, 1.0) * 0.5 * sClean * sBack * (1.0 - sFinger) * skinVein(vRest * uSkinMm));
+// Donde la piel se tensa sobre el hueso y en las uñas brilla más; en las
+// líneas, la tierra y las manchas secas, menos.
+float sNail = smoothstep(0.42, 0.5, vNail.x) * clamp(vNail.y, 0.0, 1.0);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor *= mix(1.0, 0.66 + 0.3 * sGrain.b + 0.22 * (1.0 - sGrain.r) + 0.2 * dMask - 0.1 * sFinger - 0.22 * sNail, min(uRelief, 1.0));
 // Húmedo pero mate (no laca): la sangre fresca brilla un poco, la costra
 // nada; la carne viva, a manchas.
 roughnessFactor = mix(roughnessFactor, 0.5, wWet * (1.0 - clot));
 roughnessFactor = mix(roughnessFactor, 0.9, wDried);
 roughnessFactor = mix(roughnessFactor, mix(0.45, 0.75, rawN), gRaw);
-roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
+roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+// El relieve: cuánto cambia la altura hacia los píxeles de al lado.
+if (uRelief > 0.0) {
+  vec3 rx = dFdx(vRest), ry = dFdy(vRest);
+  vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
+  vec2 dh = vec2(skinHeight(vRest + rx, vMapUv + ux, sBack, wHand, sFinger), skinHeight(vRest + ry, vMapUv + uy, sBack, wHand, sFinger)) - sH;
+  dh *= 1.0 - 0.85 * sNail;
+  // La costra sobresale; la carne viva queda hundida.
+  float hw = 0.35 * wDried * (0.5 + crust) + 0.12 * wWet - 0.5 * gRaw + 0.3 * gPeel * peelOn + 0.15 * gRaw * rawN;
+  dh += vec2(dFdx(hw), dFdy(hw));
+  dh *= 0.001 * uRelief;
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+  float det = dot(sx, r1) * faceDirection;
+  vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+  normal = normalize(abs(det) * normal - grad);
+}`);
     };
-    mat.customProgramCacheKey = () => 'arm-wear';
+    mat.customProgramCacheKey = () => 'arm-skin';
     mat.needsUpdate = true;
   }
 
@@ -903,6 +1004,11 @@ roughnessFactor = mix(roughnessFactor, 0.12, wDrop);`);
   /** Cuánto vello se ve en los brazos (0..1). */
   setHair(k: number): void {
     this.wear.uHair.value = k;
+  }
+
+  /** Cuánto relieve tiene la piel (0: lisa, 1: lo medido). */
+  setRelief(k: number): void {
+    this.wear.uRelief.value = k;
   }
 
   /** Cuánta fuerza hace cada mano (0..1): al límite, las yemas se ponen blancas. */

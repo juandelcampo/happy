@@ -764,6 +764,7 @@ export class Hands {
     // Empujando al límite, las yemas se ponen blancas (la sangre se va de la punta).
     this.rig?.setPress(this.hands[0].press, this.hands[1].press);
     this.rig?.setHair(P.armHair);
+    this.rig?.setRelief(P.skinRelief);
     // El pliegue de la muñeca, relleno según cuánto se dobla (apoyada); suave.
     for (let i = 0; i < 2; i++) {
       const want = this.hands[i].touching ? this.wristBend[i] : 0;

@@ -121,6 +121,7 @@ export const P = {
   hazeLow: 0, // 1/m: la capa baja de polvo, al pie de la montaña
   hazeLowH: 80, // m: cada cuánto se afina por e al subir
   hazeSun: 0, // cuánto se aclara el aire hacia el sol (× su color)
+  skinRelief: 0.45, // relieve de la piel: líneas, pliegues, tendones, venas (0 lisa; solo se dibuja)
   armHair: 1, // vello de los brazos (0..1, solo se dibuja)
   hazeMass: 0, // lo que se levanta sobre el llano termina en masa oscura, no en el color del cielo (0..1)
   hazeMassDark: 0.9, // cuánto más oscura que el aire queda esa masa
