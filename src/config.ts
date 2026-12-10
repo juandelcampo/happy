@@ -168,6 +168,15 @@ export const P = {
   windWalk: 0.8, // m/s que una ráfaga fuerte corre al cuerpo caminando
   heatAerobic: 0.35, // sol del desierto: lo que se aguanta sin cansarse baja esto (×)
   heatRecover: 0.3, // ... y se recupera esto más lento (×)
+  // La piedra respira (audio/stoneBreath.ts): subida del rellano 2 al 3.
+  stoneBreath: 1, // cuánto se oye (0 = no hay)
+  stoneSeconds: 25, // s con las manos apoyadas hasta que entra del todo
+  stoneStay: 18, // s que se queda, ya entrada, hasta que toma el último aire
+  stoneHold: 2.5, // s que lo aguanta (silencio) antes de que vuelva todo
+  stoneRest: 240, // s hasta que pueda pasar otra vez
+  stoneHush: 0.85, // cuánto se apagan el viento y la lluvia
+  stoneGlow: 1, // el brillo de la piedra con esa respiración (×)
+  stoneDim: 0.5, // cuánta luz pierde el mundo (0..1; y el color, con ella)
   breathVapor: 1, // el vaho en el frío, cuánto se ve (render/breathVapor.ts)
   rockfall: true, // desprendimientos en el desierto (world/rockfall.ts)
 

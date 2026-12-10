@@ -25,6 +25,7 @@ uniform sampler2D tColor;
 uniform sampler2D tSceneDepth;
 uniform sampler2D tRockDepth;
 uniform float desat;
+uniform float hush;   // 0..1: el mundo pierde luz y color; la piedra (y las manos) no
 uniform float vignette;
 uniform float white;
 uniform float black;
@@ -367,6 +368,12 @@ void main() {
   }
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(c, vec3(l), desat * (1.0 - isRock));
+  if (hush > 0.001) {
+    // Lo que está al alcance de la mano se queda con su luz.
+    float mine = max(isRock, 1.0 - smoothstep(0.9, 1.5, linZ(vUv)));
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.8 * hush * (1.0 - mine));
+    c *= 1.0 - hush * (1.0 - mine);
+  }
   c *= 1.0 - smoothstep(0.45, 1.05, d) * vignette;
   // Desmayo: pierde el color, se apaga y se cierra en túnel.
   float lf = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -382,13 +389,13 @@ void main() {
   if (grade.y > 0.001) {
     vec3 hue = clamp(abs(fract(grade.x + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
     // El gris (gradeSat < 1) en todo: el suelo del color de la niebla.
-    float sat = gradeSat;
+    float sat = gradeSat * (1.0 - 0.8 * hush * (1.0 - isRock));
     vec3 tint = mix(vec3(1.0), hue, 0.8 * sat);
     vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * sat);
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     float gl = dot(gl_FragColor.rgb, lw);
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, clamp(mono, 0.0, 1.0), grade.y);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, clamp(mono, 0.0, 1.0), grade.y * (1.0 - min(1.0, 1.4 * hush) * isRock)); // la piedra, con su propio color
   }
   if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
@@ -400,6 +407,8 @@ void main() {
 
 export class Post {
   desat = 0;
+  /** 0..1: el mundo pierde luz y color, menos la piedra (audio/stoneBreath.ts). */
+  hush = 0;
   vignette = 0;
   white = 0;
   black = 0;
@@ -470,6 +479,7 @@ export class Post {
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
+        hush: { value: 0 },
         vignette: { value: 0 },
         white: { value: 0 },
         black: { value: 0 },
@@ -539,7 +549,7 @@ export class Post {
     r.render(scene, camera);
     prof?.gpuEnd();
 
-    const useMask = this.desat > 0.005;
+    const useMask = this.desat > 0.005 || this.hush > 0.001;
     if (useMask) {
       // Solo la piedra, para la máscara. Sin recalcular sombras.
       const layers = camera.layers.mask;
@@ -560,6 +570,7 @@ export class Post {
 
     const u = this.mat.uniforms;
     u.desat.value = this.desat;
+    u.hush.value = this.hush;
     u.vignette.value = this.vignette;
     u.white.value = this.white;
     u.black.value = this.black;

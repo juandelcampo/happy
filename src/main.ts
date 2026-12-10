@@ -158,6 +158,8 @@ async function main(): Promise<void> {
   if (rockGlowLight) world.scene.add(rockGlowLight);
   let rockGlowLevel = 1;
   let rockGlowSpent = false;
+  // La piedra respira (audio/stoneBreath.ts): su brillo y el mundo que se apaga, suavizados.
+  const stoneLook = { glow: 0, dim: 0 };
   if (rockGlow > 0)
     onRockModel(({ material }) => {
       const prev = material.onBeforeCompile;
@@ -1025,6 +1027,8 @@ async function main(): Promise<void> {
 
     if (s.heaveLoad > 0) audio?.holdBreath();
     audio?.rockSide(s.side, s.rockSpeed, s.fatigue, s.phase === 'contact', s.heaveLoad > 0 || s.exhausted, surfaceAt(ph.rock.translation().x, ph.rock.translation().z), dt);
+    // La piedra respira: del rellano 2 hasta poco antes del 3 (por ahora, solo ahí).
+    audio?.stoneTouch(s.phase === 'contact', landingY.length > 2 && s.pos.y > landingY[1] - 3 && s.pos.y < landingY[2] - 3, dt);
 
     const t = ph.rock.translation();
     const rw = ph.rock.angvel();
@@ -1219,7 +1223,7 @@ async function main(): Promise<void> {
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
-    weatherAudio?.update(weather(), s.lookYaw, audio?.quiet ?? 0);
+    weatherAudio?.update(weather(), s.lookYaw, audio?.quiet ?? 0, audio?.stoneHush ?? 0);
     // El sol a la vista encandila: el resplandor (post.ts) y el ojo que se
     // cierra (baja la exposición: lo que está a contraluz queda en silueta).
     {
@@ -1287,6 +1291,13 @@ async function main(): Promise<void> {
       const w = weather();
       post.gradeSat = 1 - (terrain().rainGrey ?? 0) * Math.max(w.cloud, w.rain, w.storm);
     }
+    {
+      const want = finale ? null : audio?.stoneLook;
+      const a = 1 - Math.exp(-(paused ? 0 : sdt) / 0.15);
+      stoneLook.glow += ((want?.glow ?? 0) - stoneLook.glow) * a;
+      stoneLook.dim += ((want?.dim ?? 0) - stoneLook.dim) * a;
+      post.hush = P.stoneDim * stoneLook.dim;
+    }
     if (rockGlow > 0) {
       // Respira: sube y baja cada ~5 s, más rato abajo que arriba.
       const b = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 5));
@@ -1301,7 +1312,8 @@ async function main(): Promise<void> {
         const lost = weather().storm * (T.stormDark ?? 0) * smoothstep(4, 14, d);
         const want = Math.max(rockGlowSpent ? 0 : 0.25 + 0.75 * smoothstep(6, 30, d), lost);
         rockGlowLevel += (want - rockGlowLevel) * (1 - Math.exp(-sdt / (rockGlowSpent && lost < 0.01 ? 3 : 1.5)));
-        k *= rockGlowLevel;
+        // Con las manos puestas, el brillo es el de la respiración que se oye.
+        k = k * rockGlowLevel * (1 - stoneLook.dim) + 0.3 * P.stoneGlow * stoneLook.glow;
         rockGlowLight.position.copy(rp);
         rockGlowLight.visible = world.rock.visible && k > 0.002;
         rockGlowLight.intensity = 60 * k;

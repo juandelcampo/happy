@@ -5,6 +5,7 @@
 import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { levelTo, seamless } from './loops.ts';
 import { type ChannelId, bus } from './mixer.ts';
+import { StoneBreath, type StonePant } from './stoneBreath.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -101,6 +102,12 @@ export class ProtoAudio {
   private breathIn = true;
   private lastHeart = 0;
   private ambient: BiquadFilterNode;
+  /** Lo que la piedra apaga del mundo cuando se la oye respirar (stoneBreath.ts). */
+  private worldHush: GainNode;
+  private stone: StoneBreath;
+  private stonePants: StonePant[] = [];
+  /** Cuándo tomó aire él por última vez (reloj del audio). */
+  private inhaledAt = 0;
   private paused = false;
   private silence = 0;
   private volume = 1;
@@ -196,7 +203,8 @@ export class ProtoAudio {
     this.ambient.type = 'lowpass';
     this.ambient.frequency.value = 20000;
     this.ambient.Q.value = 0.5;
-    this.ambient.connect(this.master);
+    this.worldHush = this.ctx.createGain();
+    this.ambient.connect(this.worldHush).connect(this.master);
 
     // Zumbido eléctrico del cartel: 50 Hz y armónicos, filtrado.
     this.humGain = this.ctx.createGain();
@@ -279,6 +287,7 @@ export class ProtoAudio {
     // Partículas: banco de chasquidos de milisegundos (ver particle()).
     this.clicks = this.makeClickBank();
     const brown = this.makeBrown(4);
+    this.stone = new StoneBreath(this.ctx, ch('alientoPiedra'), brown);
 
     // Viento suave de fondo, con vaivén lento.
     const wind = this.loop(brown, 0.5);
@@ -355,6 +364,7 @@ export class ProtoAudio {
         let i = env.indexOf(Math.max(...env));
         while (i > 0 && env[i] > 0.08) i--;
         this.pantOut.set(env, i);
+        this.stonePants.push({ buffer: b, outAt: i * 0.01 });
       }
       this.startWind(wind);
     } catch (err) {
@@ -1206,6 +1216,7 @@ export class ProtoAudio {
   private chestSeg(t0: number, t1: number, kind: 'in' | 'out' | 'env' | 'hold', depth: number, env?: Float32Array, rate?: number): void {
     this.chest = this.chest.filter((c) => c.t1 > this.ctx.currentTime - 1 && c.t0 < t0);
     this.chest.push({ t0, t1, kind, depth, env, rate, from: this.chestLift });
+    if (kind === 'in' || kind === 'env') this.inhaledAt = t0;
   }
 
   /** Cuánto está inflado el pecho ahora (0..1, ya con la profundidad): para
@@ -1585,6 +1596,25 @@ export class ProtoAudio {
   private sideOn = false;
   private sideLast = 0;
   private sideGasp = false;
+
+  /** 0..1: cuánto apagó el mundo la piedra (para el clima, que suena aparte). */
+  get stoneHush(): number {
+    return this.stone.hush;
+  }
+
+  /** Lo que se ve de eso: el brillo de la piedra y cuánto se apaga el mundo (0..1). */
+  get stoneLook(): { glow: number; dim: number } {
+    return this.stone;
+  }
+
+  /** La piedra respira, por cuadro. `held`: las manos puestas; `here`: en el tramo donde pasa. */
+  stoneTouch(held: boolean, here: boolean, dt: number): void {
+    this.stone.update(dt, held && !this.quietBody, here, this.inhaledAt, this.stonePants);
+    // Cuando la piedra aguanta el aire, él también.
+    if (this.stone.holding) this.nextBreath = Math.max(this.nextBreath, this.ctx.currentTime + 0.3);
+    const h = this.stone.hush;
+    this.worldHush.gain.setTargetAtTime(1 - h, this.ctx.currentTime, h > 0 ? 0.3 : 0.05);
+  }
 
   /** Meter el hombro: el golpe sordo del cuerpo contra la piedra y el esfuerzo. */
   heave(strength: number): void {

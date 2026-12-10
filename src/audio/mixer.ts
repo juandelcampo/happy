@@ -23,6 +23,7 @@ export const CHANNELS = [
   ['pasos', 'pasos'],
   ['manos', 'manos'],
   ['respiracion', 'respiración'],
+  ['alientoPiedra', 'piedra: respiración'],
   ['quejidos', 'quejidos'],
   ['corazon', 'corazón'],
   ['cuerpo', 'golpes al cuerpo'],

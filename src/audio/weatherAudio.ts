@@ -32,6 +32,8 @@ export class WeatherAudio {
   private quietGain: GainNode;
   private windQuiet: GainNode;
   private out: GainNode;
+  /** Lo que apaga la piedra cuando se la oye respirar (stoneBreath.ts). */
+  private hushGain: GainNode;
   private thunderOut: GainNode;
   private noise: AudioBuffer;
   private thunderNear: AudioBuffer | null = null;
@@ -43,7 +45,8 @@ export class WeatherAudio {
     const ctx = this.ctx;
     const out = ctx.createGain();
     out.gain.value = 0.9;
-    out.connect(ctx.destination);
+    this.hushGain = ctx.createGain();
+    out.connect(this.hushGain).connect(ctx.destination);
     this.out = out;
     // Canales de la mezcla (mixer.ts).
     // Cerca de la cima se apaga todo menos el viento (update).
@@ -168,8 +171,9 @@ export class WeatherAudio {
   }
 
   /** Por cuadro. */
-  update(w: WeatherState, yaw = 0, quiet = 0): void {
+  update(w: WeatherState, yaw = 0, quiet = 0, hush = 0): void {
     const now = this.ctx.currentTime;
+    this.hushGain.gain.setTargetAtTime(1 - hush, now, hush > 0 ? 0.3 : 0.05);
     // Las ráfagas, del lado de donde vienen.
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     this.windPan.pan.setTargetAtTime(-0.65 * (w.windX * rx + w.windZ * rz), now, 0.3);

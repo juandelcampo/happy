@@ -145,6 +145,16 @@ export class DebugPanel {
     ve.add(P, 'veerLose', 0.3, 0.75, 0.01).name('se pierde desde (m)');
     ve.add(P, 'veerTime', 0.2, 3, 0.05).name('... tras (s)');
 
+    const sb = g.addFolder('La piedra respira');
+    sb.add(P, 'stoneBreath', 0, 3, 0.05).name('cuánto se oye (0 = no)');
+    sb.add(P, 'stoneSeconds', 1, 90, 1).name('entra en (s con las manos)');
+    sb.add(P, 'stoneStay', 0, 90, 1).name('se queda (s)');
+    sb.add(P, 'stoneHold', 0, 8, 0.1).name('aguanta el aire (s)');
+    sb.add(P, 'stoneRest', 0, 900, 10).name('no vuelve por (s)');
+    sb.add(P, 'stoneHush', 0, 1, 0.05).name('apaga el viento y la lluvia');
+    sb.add(P, 'stoneGlow', 0, 4, 0.05).name('brillo de la piedra ×');
+    sb.add(P, 'stoneDim', 0, 1, 0.05).name('apaga la luz del mundo');
+
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');
     sh.add(P, 'heaveSeconds', 0.1, 1.5, 0.05).name('dura (s)');
