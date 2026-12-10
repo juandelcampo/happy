@@ -106,7 +106,7 @@ export const STRUCK = {
   x: 35.0,
   z: 474.0,
   /** Lo que queda en pie (m) y lo que se partió (m). */
-  stump: 4.4,
+  stump: 6.8,
   top: 5.2,
   /** Hacia dónde cae lo de arriba (horizontal, unitario): con la piedra, que lo empuja de refilón. */
   dx: 0.35,
@@ -124,8 +124,11 @@ const RING: Place[] = (() => {
   };
   const S = STRUCK;
   return [
-    // La que rompe la piedra: el muñón, y lo de arriba tirado hacia el cráter.
-    { ...col, at: { x: S.x, z: S.z }, size: S.stump, part: 3, sink: 0.3, worldYaw: 0.4, block: 1.0 },
+    // La que rompe la piedra: el muñón, y lo de arriba tirado hacia el cráter
+    // (la misma pieza del set, la misma piedra). La cuarta pieza, la marrón con
+    // franjas, no va en el anillo (Juan, 2026-12-09). Más fina que las otras:
+    // del mismo grosor que lo que se le partió.
+    { ...col, at: { x: S.x, z: S.z }, size: S.stump, part: 2, scale3: [0.62, 1, 0.62], sink: 0.3, worldYaw: 0.4, block: 1.0 },
     { ...col, at: { x: S.x + S.dx * (S.top / 2 + 1.2), z: S.z + S.dz * (S.top / 2 + 1.2) }, size: S.top, part: 2, sink: 0.35, tilt: [Math.PI / 2, 0.06], worldYaw: lying(S.dx, S.dz), block: 1.1 },
     // Del otro lado del hueco de la montaña, en pie.
     { ...col, at: { x: 48.2, z: 474.5 }, size: 11.2, part: 0, sink: 0.4, worldYaw: 1.3, block: 1.0 },
@@ -136,7 +139,7 @@ const RING: Place[] = (() => {
     { ...col, at: { x: 50.2, z: 493.7 }, size: 9.1, part: 0, sink: 0.55, tilt: [Math.PI / 2, 0], worldYaw: tan(50), block: 1.2 },
     // Del otro lado del hueco del llano.
     { ...col, at: { x: 36.1, z: 493.7 }, size: 10.4, part: 1, sink: 0.4, worldYaw: 0.8, block: 1.0 },
-    { ...col, at: { x: 30.8, z: 488.7 }, size: 9.0, part: 3, sink: 0.5, worldYaw: 3.7, tilt: [0, 0.06], block: 1.0 },
+    { ...col, at: { x: 30.8, z: 488.7 }, size: 9.0, part: 0, sink: 0.5, worldYaw: 3.7, tilt: [0, 0.06], block: 1.0 },
     { ...col, at: { x: 31.3, z: 481.5 }, size: 7.8, part: 2, sink: 0.6, tilt: [Math.PI / 2, 0], worldYaw: tan(195), block: 1.2 },
   ];
 })();
