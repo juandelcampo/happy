@@ -90,16 +90,10 @@ export class Screens {
     this.options = new Options(root);
     this.credits = new CreditsPanel(root);
     this.fade = el(root, 'fade', '');
-    // La cita, sobre el negro: el griego, y debajo la traducción del idioma elegido.
-    this.quoteEl = el(
-      root,
-      'quote',
-      `<div class="quote-orig"><p lang="grc">ὁδὸς ἄνω κάτω μία καὶ ὡυτή.</p><span lang="grc">Ἡράκλειτος</span></div>` +
-        `<div class="quote-tr"><p></p><span></span></div>`,
-    );
-    const tr = this.quoteEl.querySelector('.quote-tr') as HTMLElement;
-    bind(tr.querySelector('p') as HTMLElement, L('El camino hacia arriba y el camino hacia abajo son uno y el mismo.', 'The road up and the road down are one and the same.'));
-    bind(tr.querySelector('span') as HTMLElement, L('Heráclito', 'Heraclitus'));
+    // La cita, sobre el negro, en el idioma elegido.
+    this.quoteEl = el(root, 'quote', '<p></p><span></span>');
+    bind(this.quoteEl.querySelector('p') as HTMLElement, L('El camino hacia arriba y el camino hacia abajo son uno y el mismo.', 'The road up and the road down are one and the same.'));
+    bind(this.quoteEl.querySelector('span') as HTMLElement, L('Heráclito', 'Heraclitus'));
 
     this.boot = el(root, 'boot', '');
     const card = el(this.boot, 'boot-card', '<div class="boot-title">Happy</div>');
@@ -216,7 +210,7 @@ export class Screens {
     return new Promise((r) => setTimeout(r, 1600));
   }
 
-  /** En el negro: la cita en griego, después su traducción, y otra vez negro.
+  /** En el negro: la frase, después el autor, y otra vez negro.
    *  Un clic, Enter o espacio la cortan (se va igual, con su fundido). */
   showQuote(): Promise<void> {
     const q = this.quoteEl;
@@ -233,7 +227,7 @@ export class Screens {
         q.style.setProperty('--quote-out', `${s}s`);
         q.classList.add('out');
         setTimeout(() => {
-          q.classList.remove('orig', 'tr', 'out');
+          q.classList.remove('in', 'by', 'out');
           resolve();
         }, s * 1000 + 600); // y un momento de negro antes de la imagen
       };
@@ -241,9 +235,9 @@ export class Screens {
       const onKey = (e: KeyboardEvent) => {
         if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) skip();
       };
-      at(0.4, () => q.classList.add('orig'));
-      at(4.2, () => q.classList.add('tr'));
-      at(12, () => leave(2.4));
+      at(0.4, () => q.classList.add('in'));
+      at(3.2, () => q.classList.add('by'));
+      at(9.5, () => leave(2.4));
       // Que el clic de "empezar" no la corte.
       at(0.8, () => {
         window.addEventListener('pointerdown', skip);

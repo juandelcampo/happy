@@ -800,7 +800,8 @@ canvas {
     filter 3.5s ease;
 }
 
-/* La cita de Heráclito, sobre el negro al empezar (intro.ts, showQuote). */
+/* La cita de Heráclito, sobre el negro al empezar (intro.ts, showQuote).
+   Con la letra del menú principal (Jost, la de body). */
 .quote {
   position: absolute;
   inset: 0;
@@ -809,54 +810,48 @@ canvas {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5.5vh;
   padding: 0 8vw;
   text-align: center;
   color: #e8e2d4;
-  font-family: 'EB Garamond', Georgia, serif;
+  font-weight: 400;
   pointer-events: none;
   user-select: none;
 }
 
-.quote p {
-  margin: 0;
-  line-height: 1.35;
-}
-
+.quote p,
 .quote span {
-  display: block;
-  margin-top: 1.1em;
-  font-size: 13px;
-  letter-spacing: 0.28em;
-  /* El espaciado de la última letra no la corre del centro. */
-  margin-right: -0.28em;
-  opacity: 0.55;
-}
-
-.quote-orig p {
-  font-size: clamp(26px, 3vw, 44px);
-  letter-spacing: 0.02em;
-}
-
-.quote-tr p {
-  font-size: clamp(17px, 1.6vw, 23px);
-  font-style: italic;
-  opacity: 0.8;
-}
-
-.quote-orig,
-.quote-tr {
   opacity: 0;
   transition: opacity 2.6s ease;
 }
 
-.quote.orig .quote-orig,
-.quote.tr .quote-tr {
+.quote p {
+  margin: 0;
+  font-size: clamp(20px, 1.9vw, 30px);
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  text-wrap: balance;
+}
+
+.quote span {
+  display: block;
+  margin-top: 2em;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  /* El espaciado de la última letra no la corre del centro. */
+  margin-right: -0.24em;
+}
+
+.quote.in p {
   opacity: 1;
 }
 
-.quote.out .quote-orig,
-.quote.out .quote-tr {
+.quote.by span {
+  opacity: 0.55;
+}
+
+.quote.out p,
+.quote.out span {
   opacity: 0;
   transition-duration: var(--quote-out, 2.4s);
 }
