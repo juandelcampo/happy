@@ -169,8 +169,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call1: {
     greek: ['Ω ΣΥ Ο ΕΙΚΗ', 'ΠΛΑΝΩΜΕΝΟΣ ΔΙΑ', 'ΝΥΚΤΟΣ ΑΙΩΝΙΑΣ', 'ΑΛΗΤΑ ΑΡΡΗΤΕ', 'ΚΛΥΘΙ ΗΜΩΝ', 'ΚΑΛΟΥΝΤΩΝ'],
     sub: L(
-      '¡Tú, que vagas sin rumbo por la noche eterna, errante, innombrable, escucha nuestro llamado!',
-      'You who drift without course through the eternal night, wanderer, unnameable, hear our call!',
+      '¡Tú, que vagas sin rumbo por la noche eterna,\nerrante, innombrable, escucha nuestro llamado!',
+      'You who drift without course through the eternal night,\nwanderer, unnameable, hear our call!',
     ),
     wear: 0.2,
     verse: true,
@@ -187,8 +187,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call3: {
     greek: ['ΜΗΔΕΙΣ ΣΕ ΑΣΤΗΡ', 'ΚΑΤΕΧΕΤΩ ΜΗΔΕ', 'ΝΕΦΟΣ ΚΡΥΠΤΕΤΩ', 'ΖΗΤΕΙ ΤΟΝ', 'ΟΦΘΑΛΜΟΝ ΤΩΝΔΕ', 'ΤΩΝ ΕΡΕΙΠΙΩΝ ΚΑΙ', 'ΤΕΛΟΣ ΠΟΙΟΥ ΤΟΥ', 'ΔΡΟΜΟΥ'],
     sub: L(
-      'Que ninguna estrella te retenga y ninguna nube te oculte; busca el ojo de estas ruinas y hazlo el fin de tu órbita.',
-      'Let no star hold you and no cloud hide you; seek the eye of these ruins and make it the end of your orbit.',
+      'Que ninguna estrella te retenga y ninguna nube te oculte;\nbusca el ojo de estas ruinas y hazlo el fin de tu órbita.',
+      'Let no star hold you and no cloud hide you;\nseek the eye of these ruins and make it the end of your orbit.',
     ),
     wear: 0.2,
     verse: true,
@@ -196,8 +196,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call4: {
     greek: ['ΟΡΚΙΖΩ ΣΕ ΚΑΤΑ', 'ΝΟΜΟΥ ΚΟΝΕΩΣ', 'ΠΑΝΤΑ ΕΣΘΙΟΥΣΗΣ', 'ΚΑΙ ΚΑΤΑ ΣΙΓΗΣ', 'ΕΡΗΜΟΥ ΜΕΝΟΥΣΗΣ', 'ΤΟ ΣΟΝ ΤΡΑΥΜΑ', 'ΚΑΤΑΒΗΘΙ'],
     sub: L(
-      'Por la ley del polvo que todo lo devora, por el silencio del desierto que aguarda tu herida: ¡desciende!',
-      'By the law of the dust that devours all things, by the silence of the desert that awaits your wound: descend!',
+      'Por la ley del polvo que todo lo devora,\npor el silencio del desierto que aguarda tu herida: ¡desciende!',
+      'By the law of the dust that devours all things,\nby the silence of the desert that awaits your wound: descend!',
     ),
     wear: 0.2,
     verse: true,
@@ -205,8 +205,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call5: {
     greek: ['ΡΗΞΟΝ ΤΗΝ ΤΟΥ', 'ΚΟΣΜΟΥ ΣΤΕΓΗΝ', 'ΠΑΤΑΓΩΙ ΠΥΡΟΣ', 'ΕΓΕΙΡΕ ΤΟΥΣ', 'ΝΕΚΡΟΥΣ ΤΗΚΕ ΤΗΝ', 'ΑΜΜΟΝ ΕΞΑΛΕΙΦΕ', 'ΤΑ ΟΝΟΜΑΤΑ ΗΜΩΝ'],
     sub: L(
-      '¡Rompe el techo del mundo con tu estrépito de fuego! Despierta a los muertos, funde la arena, borra nuestros nombres.',
-      'Break the roof of the world with your crash of fire! Wake the dead, melt the sand, erase our names.',
+      '¡Rompe el techo del mundo con tu estrépito de fuego!\nDespierta a los muertos, funde la arena, borra nuestros nombres.',
+      'Break the roof of the world with your crash of fire!\nWake the dead, melt the sand, erase our names.',
     ),
     wear: 0.2,
     verse: true,
@@ -214,8 +214,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call6: {
     greek: ['ΚΑΤΑΡΑΤΟΙ ΟΙ', 'ΝΑΟΙ ΟΙ ΣΚΙΑΝ', 'ΚΑΙ ΑΝΑΠΑΥΣΙΝ', 'ΥΠΙΣΧΝΟΥΜΕΝΟΙ', 'ΗΜΕΙΣ ΔΕ ΤΟ', 'ΒΑΡΟΣ ΚΑΛΟΥΜΕΝ', 'ΤΟ ΤΟΥΣ ΕΥΔΟΝΤΑΣ', 'ΕΓΕΙΡΟΝ'],
     sub: L(
-      'Malditos sean los templos que prometen sombra y descanso; nosotros invocamos el peso que despierta a los dormidos.',
-      'Cursed be the temples that promise shade and rest; we invoke the weight that wakes the sleeping.',
+      'Malditos sean los templos que prometen sombra y descanso;\nnosotros invocamos el peso que despierta a los dormidos.',
+      'Cursed be the temples that promise shade and rest;\nwe invoke the weight that wakes the sleeping.',
     ),
     wear: 0.2,
     verse: true,
@@ -223,8 +223,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call7: {
     greek: ['ΟΥΚ ΑΝΕΣΙΝ ΟΥΔΕ', 'ΕΛΕΟΝ ΑΙΤΟΥΜΕΝ', 'ΤΩΙ ΗΞΟΝΤΙ Ο', 'ΡΥΘΜΟΣ ΤΟΥ', 'ΒΗΜΑΤΟΣ ΜΟΝΟΣ', 'ΝΟΜΟΣ ΕΣΤΩ ΑΥΤΩΙ'],
     sub: L(
-      'No pedimos tregua ni clemencia para el que venga: que sea el ritmo de su paso su única ley.',
-      'We ask neither truce nor mercy for the one who comes: let the rhythm of his step be his only law.',
+      'No pedimos tregua ni clemencia para el que venga:\nque sea el ritmo de su paso su única ley.',
+      'We ask neither truce nor mercy for the one who comes:\nlet the rhythm of his step be his only law.',
     ),
     wear: 0.2,
     verse: true,
@@ -232,8 +232,8 @@ const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?:
   call8: {
     greek: ['ΑΝΔΡΑ ΑΘΕΟΝ ΚΑΙ', 'ΕΡΗΜΟΝ ΑΒΙΟΝ ΣΟΙ', 'ΑΝΑΤΙΘΕΜΕΝ ΛΑΒΕ', 'ΤΑΣ ΧΕΙΡΑΣ', 'ΚΑΜΨΟΝ ΤΟ ΝΩΤΟΝ', 'ΚΑΙ ΠΟΙΕΙ ΑΥΤΟΝ', 'ΑΙΩΝΙΟΝ ΕΝ ΤΩΙ', 'ΩΘΕΙΝ'],
     sub: L(
-      'Aquí te ofrendamos un hombre sin dioses y un desierto sin vida; toma sus manos, curva su espalda y hazlo eterno en tu empuje.',
-      'Here we offer you a man without gods and a desert without life; take his hands, bend his back and make him eternal in your push.',
+      'Aquí te ofrendamos un hombre sin dioses y un desierto sin vida;\ntoma sus manos, curva su espalda y hazlo eterno en tu empuje.',
+      'Here we offer you a man without gods and a desert without life;\ntake his hands, bend his back and make him eternal in your push.',
     ),
     wear: 0.2,
     verse: true,
@@ -412,6 +412,9 @@ export class Inscriptions {
       pointerEvents: 'none',
       zIndex: '6',
       padding: '0 10%',
+      // Los versos largos van en dos renglones (\n en el texto).
+      whiteSpace: 'pre-line',
+      lineHeight: '1.45',
     });
     document.body.appendChild(this.el);
     const T = terrain();
