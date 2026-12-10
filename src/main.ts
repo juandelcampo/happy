@@ -840,8 +840,8 @@ async function main(): Promise<void> {
    *  el mouse y las teclas de un toque. */
   let fakeClick = -1; // pruebas automáticas: un clic de mano sin mouse tomado
   const update = (dt: number, first = true) => {
-    // Reinicio oculto: Shift + Retroceso mantenido 5 s.
-    resetHold = input.isDown('Backspace') && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) ? resetHold + dt : 0;
+    // Reinicio: Shift + Retroceso mantenido 5 s. Solo en desarrollo (borra lo guardado sin preguntar).
+    resetHold = import.meta.env.DEV && input.isDown('Backspace') && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) ? resetHold + dt : 0;
     if (resetHold > 5) {
       resetHold = 0;
       placeAt(T.start.x, T.start.z, true);
@@ -1101,8 +1101,9 @@ async function main(): Promise<void> {
     profiler.beginFrame();
     if (import.meta.env.DEV) setOutcropCulling(PERF_FLAGS.outcropCulling);
 
-    // F2: panel de depuración (libera el puntero para poder usarlo).
-    if (started && input.wasPressed('F2')) {
+    // F2: panel de depuración (libera el puntero para poder usarlo). Solo en
+    // desarrollo, como las demás teclas de abajo (Juan, 2026-12-10).
+    if (import.meta.env.DEV && started && input.wasPressed('F2')) {
       debug.toggle();
       mixerPanel.setVisible(debug.visible);
       if (debug.visible) {
