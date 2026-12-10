@@ -17,7 +17,9 @@ const C = 'compressed/';
 
 // clave → archivo (relativo a SRC), textura máxima, tolerancia al simplificar
 // (fracción del tamaño; 0 = no simplificar). Se prefiere el original al
-// comprimido: las texturas se recomprimen una sola vez.
+// comprimido: las texturas se recomprimen una sola vez. `true` al final:
+// conservar las normales (en los modelos "sin luz" se tiran por no usadas, y
+// el juego, que sí los ilumina, los mostraba en facetas).
 const LIST = {
   // Ahora: lo que tiramos.
   chair: ['plastic_chair (1).glb', 512, 0], // sin simplificar: se ve de cerca y la esterilla del respaldo se rompía
@@ -72,7 +74,8 @@ const LIST = {
   adobeHouse: [C + 'adobe_small_house-compressed.glb', 1024, 0.002],
   bridge: [C + 'stone_bridge-compressed.glb', 1024, 0.002],
   stairsRound: [C + 'stone_circular_stairs-compressed.glb', 1024, 0],
-  stoneBaby: [C + 'reachy-stone_baby_series-compressed.glb', 1024, 0.003],
+  // Gigante (45 m): entero. Simplificado quedaba en 3.800 triángulos, todo facetas.
+  stoneBaby: ['reachy-stone_baby_series.glb', 1024, 0, true],
   rockBig: [C + 'rock-compressed.glb', 1024, 0],
   rocksPack: [C + 'free_pack_-_rocks_stylized-compressed.glb', 1024, 0],
   // Vivos.
@@ -98,7 +101,7 @@ const cli = (args) => execFileSync('npx', ['gltf-transform', ...args], { stdio: 
 mkdirSync(OUT, { recursive: true });
 const credits = {};
 const tmp = join(OUT, '_tmp.glb');
-for (const [key, [file, tex, err]] of Object.entries(LIST)) {
+for (const [key, [file, tex, err, normals]] of Object.entries(LIST)) {
   const src = join(SRC, file);
   if (!existsSync(src)) {
     console.log(`✗ ${key}: no está ${file}`);
@@ -124,6 +127,7 @@ for (const [key, [file, tex, err]] of Object.entries(LIST)) {
   const args = ['optimize', input, out, '--compress', 'meshopt', '--texture-compress', 'webp', '--texture-size', String(tex)];
   if (err > 0) args.push('--simplify-error', String(err), '--simplify-ratio', '0.02');
   else args.push('--simplify', 'false');
+  if (normals) args.push('--prune-attributes', 'false');
   cli(args);
   console.log(`✓ ${key}: ${(statSync(src).size / 1e6).toFixed(1)} MB → ${(statSync(out).size / 1e3).toFixed(0)} KB`);
 }

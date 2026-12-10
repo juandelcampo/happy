@@ -43,6 +43,10 @@ export interface Place {
   pool?: boolean;
   /** Radio (m) con que estorba al cuerpo y a la piedra; nada si no estorba. */
   block?: number;
+  /** Lo grande no entra en un círculo: varios, en el mundo (en vez de `block`). */
+  blocks?: { x: number; z: number; r: number }[];
+  /** m: no se ve hasta estar a esta distancia; ahí sale de la bruma de a poco (y alejándose bastante más, se vuelve a perder). Sólo con `relief`. */
+  reveal?: number;
   /** Puesto a mano (el puente: lo que se pisa lo arma el terreno): la altura de su base, hacia dónde mira en el mundo (0 = −Z), y la escala por eje sobre `size`. */
   y?: number;
   worldYaw?: number;
@@ -51,6 +55,8 @@ export interface Place {
   noParapet?: boolean;
   /** Tallado en la montaña: la roca de las paredes (la misma textura, proyectada en el mundo, del color de la pared de al lado). */
   carved?: boolean;
+  /** Con `carved`: conserva lo que su textura trae pintado (grietas, huecos), como claro y oscuro y como relieve de tantos m; su color, no. */
+  relief?: number;
   /** Sólo una de las piezas del modelo (la i-ésima malla): las columnas vienen cuatro en un archivo. */
   part?: number;
   /** Una frase tallada en el objeto (la clave, en CARVED de inscriptions.ts), en la cara que mira hacia `from` (x, z: donde se para el que lee). */
@@ -402,7 +408,10 @@ export const PROP_BLOCKERS: { x: number; z: number; r: number }[] = [];
 
 export function computeBlockers(list: Resolved[]): void {
   PROP_BLOCKERS.length = 0;
-  for (const r of list) if (r.place.block) PROP_BLOCKERS.push({ x: r.x, z: r.z, r: r.place.block });
+  for (const r of list) {
+    if (r.place.block) PROP_BLOCKERS.push({ x: r.x, z: r.z, r: r.place.block });
+    if (r.place.blocks) PROP_BLOCKERS.push(...r.place.blocks);
+  }
 }
 
 /** Altura donde apoyar algo de este ancho (lo más bajo de su huella: no flota). */

@@ -287,7 +287,33 @@ export async function assetTerrain(): Promise<TerrainDef> {
     { key: 'flask', at: bySeat(0.08, 0.55), size: 0.32, byHeight: true, worldYaw: look, bright: 2.5 },
     { key: 'radio', at: bySeat(-0.2, -0.95), size: 0.5, worldYaw: look - 0.4 },
   ];
-  const places: Place[] = [...ring, ...marks, ...seat];
+  // El bebé de piedra, gigante, sentado en el hueco de la subida al rellano 4:
+  // el lugar es de Juan (2026-12-10). Mira a la tercera columna, con los
+  // brazos estirados; se pasa por al lado o por debajo. La cadera, metida en
+  // la ladera. (El frente del modelo es −X: +π/2.)
+  const BABY = { x: -168.9 * BIG, z: -86.8 * BIG };
+  const gaze = towards(BABY, COLS[2]);
+  /** A `f` m hacia adelante del bebé y `r` a su derecha. */
+  const byBaby = (f: number, r: number, rad: number) => ({
+    x: BABY.x - Math.sin(gaze) * f + Math.cos(gaze) * r,
+    z: BABY.z - Math.cos(gaze) * f - Math.sin(gaze) * r,
+    r: rad,
+  });
+  const baby: Place = {
+    key: 'stoneBaby',
+    at: BABY,
+    size: 45,
+    byHeight: true,
+    worldYaw: gaze + Math.PI / 2,
+    y: heightAt(BABY.x, BABY.z) - 4.7,
+    carved: true,
+    relief: 0.5,
+    // Recién se lo ve al llegar acá, entrando al rellano 3 (Juan, 2026-12-10).
+    reveal: Math.hypot(BABY.x + 236.6 * BIG, BABY.z - 48 * BIG) + 1,
+    // El cuerpo, las rodillas y los pies cruzados.
+    blocks: [byBaby(-6, 1, 13), byBaby(-1, -11.5, 5), byBaby(2, 12, 4.5), byBaby(6, 5, 4), byBaby(6, -1, 5), byBaby(11, -1.5, 3.5)],
+  };
+  const places: Place[] = [...ring, ...marks, ...seat, baby];
 
   // Cuánto se va de lado la piedra, [altura en m, cuánto]: despareja, para que
   // haya de qué descansar. Medido con un jugador simulado: a 0,5 no se nota;
