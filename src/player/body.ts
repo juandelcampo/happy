@@ -88,7 +88,7 @@ export function heartPulse(phase: number): number {
 export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]): void {
   const before = Math.floor(s.stepPhase / Math.PI);
   const base = s.phase === 'walking' ? P.walkStepLength : P.stepLength;
-  const stepLen = (base + (P.runStepLength - base) * s.running) * (1 + 0.6 * s.leash);
+  const stepLen = (base + (P.runStepLength - base) * s.running);
   s.stepPhase += (moved / stepLen) * Math.PI;
   if (Math.floor(s.stepPhase / Math.PI) !== before) {
     events.push({ type: 'step', surface: s.surface, pushing: s.pushing, running: s.running });
@@ -140,8 +140,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
 
   // Paso: más corto y con un empujón hacia adelante si se empuja.
   const stepS = Math.sin(s.stepPhase);
-  const heavy = 1 + 0.8 * s.leash; // la correa: cada paso pesa más
-  const bobY = -Math.abs(stepS) * 0.028 * b * (push + walking * 0.8) * heavy;
+  const bobY = -Math.abs(stepS) * 0.028 * b * (push + walking * 0.8);
   const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * (push + walking);
   const lunge = Math.abs(stepS) * 0.03 * b * push;
 
@@ -156,15 +155,11 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     : Math.sin(time * Math.PI * 2 * breathRate) * (0.004 + s.fatigue * 0.016);
   const breathFwd = breath * 0.45;
 
-  // Temblor de la vista con cansancio alto.
-  // Temblor de la vista: cansancio alto, la correa, o empujar con toda la fuerza.
-  // El cansancio y la fuerza tiemblan en las manos (hands.ts), no en la vista:
-  // acá solo queda el temblor de la correa.
-  const tremorAmt = smoothstep(0.75, 1, s.leash) * 0.6 * 0.006;
+  // El cansancio y la fuerza tiemblan en las manos (hands.ts), no en la vista.
   // Tiritando: rápido e irregular, más en el rolido (los hombros).
   const shiv = shiver(s, time) * 0.0028;
-  const tremX = (Math.sin(time * 37.1) + Math.sin(time * 23.7)) * tremorAmt + (Math.sin(time * 61.3) + 0.7 * Math.sin(time * 47.9)) * shiv * 0.6;
-  const tremY = (Math.sin(time * 31.3) + Math.sin(time * 19.1)) * tremorAmt + (Math.sin(time * 53.1) + 0.7 * Math.sin(time * 71.7)) * shiv;
+  const tremX = (Math.sin(time * 61.3) + 0.7 * Math.sin(time * 47.9)) * shiv * 0.6;
+  const tremY = (Math.sin(time * 53.1) + 0.7 * Math.sin(time * 71.7)) * shiv;
   const shivRoll = (Math.sin(time * 43.3) + 0.6 * Math.sin(time * 67.1)) * shiv;
 
   // Una rodilla cede: baja de golpe, el cuerpo se ladea hacia esa pierna y
@@ -200,13 +195,19 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inContact = s.phase === 'contact' ? 1 : 0;
   const fMax = Math.max(1, P.handForce);
   const side = ((s.forceR - s.forceL) / fMax) * inContact;
+  // El hombro (Espacio): cargando, la cabeza baja entre los brazos; al soltar,
+  // entra un hombro y la vista se ladea con él. Cuánto va para atrás o se
+  // mete el cuerpo lo dan los codos (hands.ts).
+  const heaveBack = inContact * Math.max(0, -s.heaveLean);
+  const heaveIn = inContact * Math.max(0, s.heaveLean);
+  const heaveDown = heaveBack * 0.1 + heaveIn * 0.05;
   // Girándola, el torso rota con el esfuerzo: el hombro que empuja entra,
   // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
   // que empuja.
   const torso = s.twistLoad * inContact;
-  const shift = side * 0.06 + torso * 0.05 + gSide * 0.05 + buffet;
-  const roll = -side * 0.025 - torso * 0.02 - gSide * 0.03;
-  const torsoYaw = torso * 0.06;
+  const shift = heaveIn * s.heaveSide * 0.06 + side * 0.06 + torso * 0.05 + gSide * 0.05 + buffet;
+  const roll = -heaveIn * s.heaveSide * 0.075 - side * 0.025 - torso * 0.02 - gSide * 0.03;
+  const torsoYaw = torso * 0.06 + heaveIn * s.heaveSide * 0.05;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
   // Cayendo o tirado, a ras del suelo (la posición rodando la pone `tumbleCam`).
@@ -227,7 +228,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop - s.balk * 0.12 - give * 0.055,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - heaveDown - slipDrop - s.balk * 0.12 - give * 0.055,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 
@@ -254,7 +255,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
+  tmpEuler.set(s.pitch - dip - heaveBack * 0.07 - heaveIn * 0.04 + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al

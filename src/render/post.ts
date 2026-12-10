@@ -5,9 +5,10 @@
 //
 // La piedra se excluye comparando profundidades: la escena completa y la
 // piedra sola. Donde coinciden, el píxel es de la piedra y se ve. El render
-// de la piedra sola se hace solo cuando hace falta (correa activa).
+// de la piedra sola se hace solo cuando hace falta (lejos de la piedra).
 
 import * as THREE from 'three';
+import { haze } from './haze.ts';
 import type { CloudSea } from '../world/cloudSea.ts';
 import type { Profiler } from '../debug/profiler.ts';
 
@@ -25,6 +26,10 @@ uniform sampler2D tColor;
 uniform sampler2D tSceneDepth;
 uniform sampler2D tRockDepth;
 uniform float desat;
+uniform float hush;   // 0..1: el mundo se va a negro; la piedra no
+uniform float through; // 0..1: ya en lo negro, la piedra se ve aunque haya algo delante
+uniform sampler2D tRock; // la piedra sola: su fulgor, sin luces ni niebla
+uniform vec4 stone;   // dónde está en la pantalla, su radio (en altos de pantalla) y cuánto brilla
 uniform float vignette;
 uniform float white;
 uniform float black;
@@ -367,6 +372,18 @@ void main() {
   }
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(c, vec3(l), desat * (1.0 - isRock));
+  // Lejos de la piedra, todo a negro menos ella: su fulgor, sin aire en el
+  // medio, y un halo que lo hace visible de muy lejos, cuando ella mide unos
+  // pocos píxeles. Mientras se vea algo de terreno, lo que hay delante la tapa
+  // (si no, las lomas parecían de vidrio); ya en lo negro (through), no.
+  float alone = smoothstep(0.45, 1.0, hush);
+  if (hush > 0.001) {
+    c *= mix(pow(1.0 - hush, 1.8), 1.0, isRock * (1.0 - alone));
+    if (texture2D(tRockDepth, vUv).x < 1.0) c += texture2D(tRock, vUv).rgb * alone * max(isRock, through);
+    float hr = length((vUv - stone.xy) * vec2(aspect, 1.0));
+    float size = max(stone.z, 0.004);
+    c += vec3(1.0, 0.33, 0.08) * stone.w * alone * (0.5 * exp(-pow(hr / (size * 1.4), 2.0)) * (1.0 - smoothstep(0.012, 0.028, stone.z)) + 0.1 * exp(-hr / (0.02 + size * 1.5)));
+  }
   c *= 1.0 - smoothstep(0.45, 1.05, d) * vignette;
   // Desmayo: pierde el color, se apaga y se cierra en túnel.
   float lf = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -382,13 +399,13 @@ void main() {
   if (grade.y > 0.001) {
     vec3 hue = clamp(abs(fract(grade.x + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
     // El gris (gradeSat < 1) en todo: el suelo del color de la niebla.
-    float sat = gradeSat;
+    float sat = gradeSat * (1.0 - max(desat, 0.8 * hush) * (1.0 - isRock));
     vec3 tint = mix(vec3(1.0), hue, 0.8 * sat);
     vec3 cold = mix(vec3(1.0), vec3(1.0) - hue, grade.z * sat);
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     float gl = dot(gl_FragColor.rgb, lw);
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, clamp(mono, 0.0, 1.0), grade.y);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, clamp(mono, 0.0, 1.0), grade.y * (1.0 - max(alone, min(1.0, 1.4 * hush) * isRock))); // la piedra, con su propio color
   }
   if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
@@ -400,6 +417,15 @@ void main() {
 
 export class Post {
   desat = 0;
+  /** 0..1: el mundo se va a negro, menos la piedra (player/leash.ts). */
+  hush = 0;
+  /** La piedra: dónde está (mundo) y cuánto brilla (0..1). */
+  stonePos = new THREE.Vector3();
+  stoneGlow = 0;
+  /** 0..1: cuánto se ve el halo (0: hay una loma delante). */
+  stoneSeen = 1;
+  /** 0..1: ya en lo negro, se la ve aunque haya algo delante. */
+  through = 0;
   vignette = 0;
   white = 0;
   black = 0;
@@ -470,6 +496,10 @@ export class Post {
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
+        hush: { value: 0 },
+        through: { value: 0 },
+        tRock: { value: this.rockOnly.texture },
+        stone: { value: new THREE.Vector4(0, 0, 0, 0) },
         vignette: { value: 0 },
         white: { value: 0 },
         black: { value: 0 },
@@ -539,7 +569,7 @@ export class Post {
     r.render(scene, camera);
     prof?.gpuEnd();
 
-    const useMask = this.desat > 0.005;
+    const useMask = this.desat > 0.005 || this.hush > 0.001;
     if (useMask) {
       // Solo la piedra, para la máscara. Sin recalcular sombras.
       const layers = camera.layers.mask;
@@ -549,10 +579,14 @@ export class Post {
       scene.background = null;
       camera.layers.set(ROCK_LAYER);
       r.setRenderTarget(this.rockOnly);
+      // Sin aire en el medio (de lejos, si no, quedaba del color de la niebla).
+      const airFrom = haze.start;
+      haze.start = 1e6;
       prof?.gpuBegin('rockMask');
       r.clear();
       r.render(scene, camera);
       prof?.gpuEnd();
+      haze.start = airFrom;
       camera.layers.mask = layers;
       scene.background = bg;
       r.shadowMap.autoUpdate = autoShadow;
@@ -560,6 +594,20 @@ export class Post {
 
     const u = this.mat.uniforms;
     u.desat.value = this.desat;
+    u.hush.value = this.hush;
+    u.through.value = this.through;
+    if (this.hush > 0.001) {
+      camera.getWorldDirection(this.camFwd);
+      const p = this.sunNdc.copy(this.stonePos).sub(camera.position);
+      const ahead = p.dot(this.camFwd), dist = Math.max(0.1, p.length());
+      p.copy(this.stonePos).project(camera);
+      (u.stone.value as THREE.Vector4).set(
+        p.x * 0.5 + 0.5,
+        p.y * 0.5 + 0.5,
+        0.8 / (dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)),
+        ahead > 0.1 ? this.stoneGlow * Math.max(this.stoneSeen, this.through) : 0,
+      );
+    }
     u.vignette.value = this.vignette;
     u.white.value = this.white;
     u.black.value = this.black;

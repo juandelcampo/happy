@@ -19,7 +19,7 @@
 import type { Ascent } from '../ascent.ts';
 import { P } from '../config.ts';
 import { type Physics, updatePatch } from '../physics.ts';
-import { type LeashState, createLeash } from '../player/leash.ts';
+import { type LeashState, armLeash, createLeash } from '../player/leash.ts';
 import { type PlayerState, createPlayerState } from '../player/state.ts';
 
 /** Lo que es solo de esta partida (el panel no lo guarda). */
@@ -154,7 +154,7 @@ export interface Snapshot {
   rock: { t: V3; q: V3 & { w: number }; lv: V3; av: V3 };
 }
 
-/** La foto de ahora; null en el final o en medio del blanco de la correa. */
+/** La foto de ahora; null en el final o volviendo a la piedra. */
 export function takeSnapshot(s: PlayerState, leash: LeashState, ascent: Ascent, ph: Physics): Snapshot | null {
   if (ascent.phase !== 'climb' || leash.phase !== 'none') return null;
   const r = ph.rock;
@@ -185,7 +185,11 @@ export function restoreSnapshot(snap: Snapshot, ph: Physics, ascent: Ascent): { 
   ascent.lastLanding = snap.ascent.lastLanding;
   // Sobre los valores de fábrica: si el estado ganó campos nuevos, arrancan bien.
   const c = structuredClone(snap);
-  return { state: Object.assign(createPlayerState(), c.state), leash: Object.assign(createLeash(), c.leash) };
+  const state = Object.assign(createPlayerState(), c.state), leash = Object.assign(createLeash(), c.leash);
+  // Subiendo, alejarse siempre apaga el mundo: una foto con esto apagado (sacada
+  // mientras caía la piedra) lo dejaba así para siempre.
+  if (!leash.enabled) armLeash(leash, state, ph);
+  return { state, leash };
 }
 
 // La foto automática (se pisa cada 2 s).

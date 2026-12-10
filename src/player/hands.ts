@@ -530,7 +530,8 @@ export class Hands {
     else if (s.freeLook || looking >= 0.01) this.away = true;
     else if (this.reach >= 1) this.away = false;
 
-    const tension = s.pushing ? 1 : 0.3;
+    const heaving = s.heaveLoad > 0 || s.heaveT > 0;
+    const tension = s.pushing || heaving ? 1 : 0.3;
     // Temblor del cansancio: crece con él y se dispara en las flojeras.
     // Llegado al límite, tiemblan más y por más tiempo.
     const tiredShake = (smoothstep(0.25, 1, s.fatigue) * 0.5 + s.weak + 0.6 * tiredness(s)) * P.fatigueTremor;
@@ -558,7 +559,7 @@ export class Hands {
     }
     // Quieto sosteniéndola, para recuperarse: cada tanto una mano (una y
     // otra) se despega, se abre y se cierra, entumecida, y vuelve.
-    const resting = both && !s.pushing && s.rockSpeed < 0.05;
+    const resting = both && !s.pushing && !heaving && s.rockSpeed < 0.05;
     this.restT = resting ? this.restT + dt : 0;
     // El primero tarda (4 a 10 s quieto), y después cada tanto, sin ritmo fijo.
     if (!resting) this.flexIn = 1.5 + Math.random() * 7.5;
@@ -642,7 +643,9 @@ export class Hands {
           : 0;
       // Temblor de cada mano: el de un músculo cansado o al límite, de 8 a
       // 12 temblores por segundo, irregular y distinto en cada mano.
-      const shake = (tiredShake + smoothstep(0.8, 1.1, force) * 0.4) * (contact || climbing ? 1 : 0.4) + shiver(s, time) * 0.5;
+      // Con el cuerpo cargado del todo, los brazos tiemblan: es la señal de «ya está».
+      const loaded = contact ? 0.6 * smoothstep(0.85, 1, s.heaveLoad) : 0;
+      const shake = (tiredShake + loaded + smoothstep(0.8, 1.1, force) * 0.4) * (contact || climbing ? 1 : 0.4) + shiver(s, time) * 0.5;
       h.shake = shake;
       const ph = h.side * 1.7;
       const amp = shake * 0.005;
@@ -888,6 +891,11 @@ export class Hands {
       // la piedra, ver contactGap en push.ts): los codos van más doblados.
       const steep = contact ? smoothstep(P.contactGapFromDeg, P.contactGapFullDeg, s.slopeDeg) : 0;
       const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load - 0.09 * this.strideFlex * beat - 0.12 * steep;
+      // El hombro (Espacio): cargando, los brazos se estiran y el cuerpo queda
+      // atrás; al soltar, los codos se doblan de golpe y entra.
+      const back = contact ? Math.max(0, -s.heaveLean) : 0;
+      const into = contact ? Math.max(0, s.heaveLean) : 0;
+      const extH = lerp(ext, 0.985, back) - 0.2 * into;
       // El cuerpo va hacia las manos: adelante y, si están por encima de los
       // hombros (en lo muy empinado se apoyan arriba, sobre el centro de la
       // piedra), también arriba: se endereza y sube en puntas de pie. Solo
@@ -904,13 +912,13 @@ export class Hands {
         const flat = Math.max(0.2, this.tmpD.x * this.tmpF.x + this.tmpD.z * this.tmpF.z);
         this.tmpF.y = up / flat;
         this.tmpF.normalize();
-        const move = this.rig.leanFor(this.targets, ext, undefined, this.tmpF);
+        const move = this.rig.leanFor(this.targets, extH, undefined, this.tmpF);
         const h = Math.hypot(this.tmpF.x, this.tmpF.z);
-        wantLean = clamp(this.lean + move * h, -0.1, 0.26) * (1 - looking);
+        wantLean = clamp(this.lean + move * h, -0.1 - 0.12 * back, 0.26 + 0.04 * into) * (1 - looking);
         wantRise = clamp(this.rise + move * this.tmpF.y, 0, P.reachRise) * (1 - looking);
       }
       // Más rápido empujando, para que el vaivén del paso no se borre.
-      const k = 1 - Math.exp(-dt * lerp(6, 10, this.strideFlex));
+      const k = 1 - Math.exp(-dt * Math.max(lerp(6, 10, this.strideFlex), 20 * into));
       this.lean += (wantLean - this.lean) * k;
       this.rise += (wantRise - this.rise) * k;
       // Escalando: el cuerpo se estira (o se encoge) ladera arriba para que

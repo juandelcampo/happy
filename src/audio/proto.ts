@@ -2,9 +2,11 @@
 // grabaciones de public/audio; el resto sigue sintetizado. Mientras las
 // grabaciones cargan (o si fallan), suena la versión sintetizada.
 
+import { P } from '../config.ts';
 import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { levelTo, seamless } from './loops.ts';
 import { type ChannelId, bus } from './mixer.ts';
+import { StoneBreath, type StonePant } from './stoneBreath.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -28,7 +30,6 @@ export interface AudioFrame {
   exhausted: boolean;
   pushing: boolean;
   surface: string;
-  leash: number; // 0..1, intensidad de la correa
 }
 
 type Vec3 = { x: number; y: number; z: number };
@@ -101,6 +102,20 @@ export class ProtoAudio {
   private breathIn = true;
   private lastHeart = 0;
   private ambient: BiquadFilterNode;
+  /** Lo que la piedra apaga del mundo cuando uno se aleja (stoneBreath.ts). */
+  private worldHush: GainNode;
+  private stone: StoneBreath;
+  /** Los pasos, lejos de la piedra: sordos, como sin suelo. */
+  private stepsLp: BiquadFilterNode;
+  /** Y sin quejidos: en lo negro no se queja (Juan). */
+  private gruntFade: GainNode;
+  /** Y en lo negro, latidos (heartStep): qué pie toca, y cuándo fue el último. */
+  private heartFoot = false;
+  private heartStepAt = -9;
+  private away = 0;
+  private stonePants: StonePant[] = [];
+  /** Cuándo tomó aire él por última vez (reloj del audio). */
+  private inhaledAt = 0;
   private paused = false;
   private silence = 0;
   private volume = 1;
@@ -191,12 +206,13 @@ export class ProtoAudio {
     this.master.connect(this.ctx.destination);
     this.noise = this.makeNoise(3);
     // Sonidos del mundo (viento; después cigarras, pájaros): pasan por un
-    // filtro que la correa va cerrando.
+    // filtro que se va cerrando lejos de la piedra.
     this.ambient = this.ctx.createBiquadFilter();
     this.ambient.type = 'lowpass';
     this.ambient.frequency.value = 20000;
     this.ambient.Q.value = 0.5;
-    this.ambient.connect(this.master);
+    this.worldHush = this.ctx.createGain();
+    this.ambient.connect(this.worldHush).connect(this.master);
 
     // Zumbido eléctrico del cartel: 50 Hz y armónicos, filtrado.
     this.humGain = this.ctx.createGain();
@@ -214,11 +230,18 @@ export class ProtoAudio {
       o.start();
     }
     const ch = (id: ChannelId, dest: AudioNode = this.master) => bus(this.ctx, id, dest);
+    this.gruntFade = this.ctx.createGain();
+    this.gruntFade.connect(this.master);
+    this.stepsLp = this.ctx.createBiquadFilter();
+    this.stepsLp.type = 'lowpass';
+    this.stepsLp.frequency.value = 20000;
+    this.stepsLp.Q.value = 0.5;
+    this.stepsLp.connect(this.master);
     this.out = {
-      pasos: ch('pasos'),
+      pasos: ch('pasos', this.stepsLp),
       manos: ch('manos'),
       respiracion: ch('respiracion'),
-      quejidos: ch('quejidos'),
+      quejidos: ch('quejidos', this.gruntFade),
       corazon: ch('corazon'),
       cuerpo: ch('cuerpo'),
       cartel: ch('cartel'),
@@ -279,6 +302,7 @@ export class ProtoAudio {
     // Partículas: banco de chasquidos de milisegundos (ver particle()).
     this.clicks = this.makeClickBank();
     const brown = this.makeBrown(4);
+    this.stone = new StoneBreath(this.ctx, ch('alientoPiedra'), brown);
 
     // Viento suave de fondo, con vaivén lento.
     const wind = this.loop(brown, 0.5);
@@ -355,6 +379,7 @@ export class ProtoAudio {
         let i = env.indexOf(Math.max(...env));
         while (i > 0 && env[i] > 0.08) i--;
         this.pantOut.set(env, i);
+        this.stonePants.push({ buffer: b, outAt: i * 0.01 });
       }
       this.startWind(wind);
     } catch (err) {
@@ -716,6 +741,8 @@ export class ProtoAudio {
   /** Se le va un pie para atrás en el barro: el pie que patina y el cuerpo
    *  que se ataja. */
   footSlip(surface: string): void {
+    // En lo negro no hay suelo: ni patina ni da un paso de más (sería un latido fuera de ritmo).
+    if (this.away > 0.6) return;
     const now = this.ctx.currentTime;
     this.step(surface, true);
     this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
@@ -1206,6 +1233,7 @@ export class ProtoAudio {
   private chestSeg(t0: number, t1: number, kind: 'in' | 'out' | 'env' | 'hold', depth: number, env?: Float32Array, rate?: number): void {
     this.chest = this.chest.filter((c) => c.t1 > this.ctx.currentTime - 1 && c.t0 < t0);
     this.chest.push({ t0, t1, kind, depth, env, rate, from: this.chestLift });
+    if (kind === 'in' || kind === 'env') this.inhaledAt = t0;
   }
 
   /** Cuánto está inflado el pecho ahora (0..1, ya con la profundidad): para
@@ -1302,7 +1330,7 @@ export class ProtoAudio {
    *  arranque y brillo; más esfuerzo → más fuerte, más largo y más brillante. */
   private grunt(gain: number, minGap: number, rate = 1, opts: { urgent?: boolean; effort?: number } = {}): boolean {
     const now = this.ctx.currentTime;
-    if (!this.samples) return false;
+    if (!this.samples || this.away > 0.8) return false; // en lo negro, ni eso (ni corta la respiración)
     const since = now - this.lastGrunt;
     if (since < minGap) return false;
     if (!opts.urgent && since < 2.5 + Math.random() * 1.5) return false;
@@ -1479,14 +1507,14 @@ export class ProtoAudio {
     for (let i = 0; i < 4; i++) this.burst({ at: t + Math.random() * 0.12, dur: 0.02 + Math.random() * 0.03, gain: 0.08 + Math.random() * 0.1, type: 'highpass', freq: 3000 + Math.random() * 3000, q: 0.5, dest: this.out.cartel });
   }
 
-  /** Correa: el mundo se apaga; en el fundido a blanco, casi silencio. */
-  setLeash(intensity: number, white: number): void {
+  /** Lejos de la piedra el mundo se apaga; en el fundido a negro de volver, casi silencio. */
+  setLeash(intensity: number, black: number): void {
     if (Math.abs(intensity - this.leashK) > 0.005) {
       this.leashK = intensity;
       this.applyAmbient();
     }
-    if (Math.abs(white - this.silence) > 0.01) {
-      this.silence = white;
+    if (Math.abs(black - this.silence) > 0.01) {
+      this.silence = black;
       this.applyMaster(0.1);
     }
   }
@@ -1496,6 +1524,120 @@ export class ProtoAudio {
     this.thump(0.4 + 0.4 * strength, 48, 0.4, 0.7, undefined, this.out.cuerpo);
     if (this.grunt(0.6 + 0.3 * strength, 0.3, 1, { urgent: true, effort: 0.6 + 0.4 * strength })) return;
     this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600, dest: this.out.quejidos });
+  }
+
+  /** Cargar el cuerpo: toma aire hondo y lo aguanta (holdBreath) hasta soltar. */
+  heaveLoad(): void {
+    this.gasp(0.6, 0.11, 1150, 1700);
+  }
+
+  /** Toma aire en `dur` s y lo aguanta: holdBreath, por cuadro, lo sigue aguantando. */
+  private gasp(dur: number, gain: number, freq: number, freqEnd: number): void {
+    const now = this.ctx.currentTime;
+    this.cutVoice(now);
+    const b = this.burst({ at: now + 0.03, dur, gain, type: 'bandpass', freq, freqEnd, q: 0.8, attack: dur * 0.58, dest: this.out.respiracion });
+    this.setVoice([b.src], [b.g], now + dur + 0.03);
+    this.chestSeg(now, now + dur, 'in', 1);
+    this.chestSeg(now + dur, now + dur + 0.4, 'hold', 1);
+    this.heldFrom = now;
+    this.pushTime = 0; // que no suelte el suspiro de dejar de empujar
+    this.holdBreath();
+  }
+
+  /** Por cuadro, cargado: no respira (unos segundos; después no aguanta más). */
+  holdBreath(): void {
+    const now = this.ctx.currentTime;
+    if (now - this.heldFrom < 3.5) this.nextBreath = Math.max(this.nextBreath, now + 0.25);
+  }
+  private heldFrom = 0;
+
+  /**
+   * La piedra se va de lado (push.ts, updateSide), por cuadro. `side`: m que
+   * el cuerpo quedó corrido (+ a la derecha: la piedra se va a la izquierda).
+   * Raspa el ripio de ese lado, más cuanto más se corre (y antes, si se va
+   * rápido); cuando se pone fea se corta el aire, y si la salva lo suelta.
+   */
+  rockSide(side: number, rockSpeed: number, fatigue: number, held: boolean, busy: boolean, surface: string, dt: number): void {
+    const now = this.ctx.currentTime;
+    const off = Math.abs(side);
+    const going = dt > 0 ? Math.max(0, off - this.sideWas) / dt : 0;
+    this.sideWas = off;
+    this.sideGo += (going - this.sideGo) * Math.min(1, dt / 0.3);
+    if (!held) {
+      // Se le fue (o la soltó): sin alivio.
+      this.sideGasp = false;
+      return;
+    }
+    const x = clamp((off + 0.15 * this.sideGo - 0.15) / 0.35, 0, 1);
+    const k = x * x * (3 - 2 * x);
+    if (k > 0.02) {
+      if (!this.sidePan) {
+        this.sidePan = this.ctx.createStereoPanner();
+        this.sidePan.connect(this.rockGrit);
+      }
+      this.sidePan.pan.setTargetAtTime(-Math.sign(side) * 0.75, now, 0.05);
+      // Empieza a ceder: un crujido sordo, antes de que se vea.
+      if (k > 0.15 && !this.sideOn) {
+        this.sideOn = true;
+        if (now - this.sideLast > 4) {
+          this.thump(0.14, 58, 0.22, 0.4, now, this.sidePan);
+          this.avalanche(now, 5, 0.14, 0.28, surface, this.sidePan);
+          this.sideLast = now;
+        }
+      }
+      // Raspa: cascotes sueltos y arenilla (un proceso de Poisson, por cuadro).
+      const move = 0.35 + 0.65 * clamp(rockSpeed / 0.15, 0, 1);
+      const n = 90 * k * move * dt;
+      const amp = 0.14 + 0.14 * k;
+      for (let i = Math.floor(n + Math.random()); i > 0; i--) this.particle(now + Math.random() * dt, amp * powerLaw(), surface, true, this.sidePan);
+      for (let i = Math.floor(n * 2 + Math.random()); i > 0; i--) {
+        const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
+        this.grain(now + Math.random() * dt, buf, 0.7 + Math.random() * 0.2, amp * 0.35 * (0.4 + Math.random() * 0.6), this.sidePan);
+      }
+    }
+    if (k < 0.05) this.sideOn = false;
+    if (!this.sideGasp && k > 0.55 && !busy && now - this.heldFrom > 8) {
+      this.sideGasp = true;
+      this.gasp(0.24, 0.12, 1500, 2300);
+    } else if (this.sideGasp) {
+      if (k > 0.3) this.holdBreath();
+      else if (k < 0.12) {
+        this.sideGasp = false;
+        this.sigh(fatigue, true);
+      }
+    }
+  }
+  private sidePan: StereoPannerNode | null = null;
+  private sideWas = 0;
+  private sideGo = 0;
+  private sideOn = false;
+  private sideLast = 0;
+  private sideGasp = false;
+
+  /** 0..1: cuánto apagó el mundo la piedra (para el clima, que suena aparte). */
+  get stoneHush(): number {
+    return this.stone.hush;
+  }
+
+  /** 0..1: el brillo de la piedra, con la respiración que se le oye. */
+  get stoneGlow(): number {
+    return this.stone.glow;
+  }
+
+  /** Lejos de la piedra, por cuadro. `away`: 0..1; `facing`: −1 de espaldas a ella, 1 mirándola; `lit`: cuánto late con el mundo prendido; `dist`: m hasta ella. */
+  stoneCall(away: number, facing: number, lit = 0, dist = 0): void {
+    this.away = away;
+    this.gruntFade.gain.setTargetAtTime(1 - smoothstep(0.4, 0.8, away), this.ctx.currentTime, 0.1);
+    // Los pasos pierden primero el crujido de la arena y después casi todo.
+    this.stepsLp.frequency.setTargetAtTime(20000 * Math.pow(P.stepsFar / 20000, Math.pow(away, 0.6)), this.ctx.currentTime, 0.2);
+    this.stone.update(this.quietBody ? 0 : away, facing, this.inhaledAt, this.stonePants, this.quietBody ? 0 : lit, dist);
+    this.worldHush.gain.setTargetAtTime(1 - this.stone.hush, this.ctx.currentTime, 0.3);
+  }
+
+  /** Meter el hombro: el golpe sordo del cuerpo contra la piedra y el esfuerzo. */
+  heave(strength: number): void {
+    this.thump(0.2 + 0.45 * strength, 52, 0.28, 0.45, undefined, this.out.cuerpo);
+    if (strength > 0.25) this.grunt(0.45 + 0.4 * strength, 0.4, 1, { urgent: true, effort: 0.4 + 0.6 * strength });
   }
 
   /** La piedra pasa y lo aparta de un golpe. */
@@ -1682,6 +1824,14 @@ export class ProtoAudio {
   }
 
   step(surface: string, pushing: boolean, running = 0): void {
+    // Lejos de la piedra, de la pisada queda el peso: un golpe sordo.
+    // Y en lo negro ya no son pasos: son su corazón.
+    const heart = P.stepsHeart > 0 ? smoothstep(0.6, 0.97, this.away) : 0;
+    const soft = 1 - heart;
+    if (heart > 0) this.heartStep(heart, running);
+    if (soft <= 0) return;
+    const far = smoothstep(0.4, 1, this.away);
+    if (far > 0) this.thump(P.stepsThud * far * soft * (running > 0.5 ? 1.35 : 1) * (0.8 + Math.random() * 0.4), 88 + Math.random() * 14, 0.13, 0.5, undefined, this.out.pasos);
     const gravel = surface === 'gravel';
     if (this.samples) {
       const run = running > 0.5;
@@ -1689,7 +1839,7 @@ export class ProtoAudio {
       // La arena grabada sirve de base; la superficie cambia el tono.
       const rate = (surface === 'rock' ? 1.18 : surface === 'landing' ? 1.06 : 1) * (0.93 + Math.random() * 0.14);
       // Caminando, pasos discretos; empujando, el pie se clava con más peso.
-      const gain = (pushing ? 0.32 : run ? 0.25 : 0.17) * (0.85 + Math.random() * 0.3);
+      const gain = (pushing ? 0.32 : run ? 0.25 : 0.17) * (0.85 + Math.random() * 0.3) * soft;
       this.play(buf, gain, rate, { lowpass: surface === 'rock' ? 2500 : undefined, dest: this.out.pasos });
       // En el pedregal, encima, el crujido de piedritas.
       if (gravel) this.burst({ dur: 0.14, gain: 0.04, type: 'bandpass', freq: 3000, q: 0.6, attack: 0.01, dest: this.out.pasos });
@@ -1704,6 +1854,22 @@ export class ProtoAudio {
       attack: 0.01,
       dest: this.out.pasos,
     });
+  }
+
+  /**
+   * Lejos de la piedra, los pasos se vuelven latidos (Juan): un pie es el
+   * "lub" y el otro el "dub"; caminando, ~60 por minuto. El primero sale un
+   * poco tarde, así el ritmo cojea como el de un corazón y no es parejo como
+   * el de los pasos. Si se queda quieto, se calla.
+   */
+  private heartStep(k: number, running: number): void {
+    const now = this.ctx.currentTime;
+    const gap = clamp(now - this.heartStepAt, 0.25, 0.6);
+    this.heartStepAt = now;
+    this.heartFoot = !this.heartFoot;
+    const g = P.stepsHeart * k * lerp(0.16, 0.24, clamp(running, 0, 1)) * (0.92 + Math.random() * 0.16);
+    if (this.heartFoot) this.thump(g, 54, 0.17, 0.22, now + gap * 0.24 * k, this.out.corazon);
+    else this.thump(g * 0.65, 46, 0.14, 0.18, now, this.out.corazon);
   }
 
   /** Agotado: una exhalación larga y pesada (las manos siguen en la piedra). */
@@ -1727,7 +1893,9 @@ export class ProtoAudio {
     // Se oye según lo acelerado que está: al soltar, el pulso se va
     // espaciando y recién cerca del reposo deja de oírse.
     const racing = clamp((above - 12) / 45, 0, 1) ** 1.1 * 0.45;
-    const g = Math.max(tired, racing);
+    // En lo negro, andando, el corazón son los pasos (heartStep).
+    const walking = this.ctx.currentTime - this.heartStepAt < 1.2 ? smoothstep(0.6, 0.97, this.away) : 0;
+    const g = Math.max(tired, racing) * (1 - walking);
     if (g < 0.01) return;
     const t = this.ctx.currentTime;
     const thud = 0.25 * clamp(racing * 2.2, 0, 1);
@@ -1817,19 +1985,16 @@ export class ProtoAudio {
 
     // Respiración: tranquila → audible → jadeo.
     if (now >= this.nextBreath && now >= this.voiceEnd) {
-      // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
       // Al soltar después de un esfuerzo sigue jadeando y se va calmando.
       const recovering = f.pushing ? 0 : 0.95 * this.exertion;
-      const calm = lerp(4.2, 1.0, Math.pow(Math.max(f.fatigue, recovering * 0.8), 0.8));
-      const period = lerp(calm, 3.4, f.leash);
+      const period = lerp(4.2, 1.0, Math.pow(Math.max(f.fatigue, recovering * 0.8), 0.8));
       const effort = Math.max(Math.pow(f.fatigue, 1.2), 0.6 * clamp(f.strain, 0, 1), recovering);
-      const vol = Math.max(lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
-      // Con esfuerzo alto (o la correa), jadeo grabado en vez del soplido.
-      const heavy = Math.max(effort, 0.9 * f.leash);
-      if (this.samples && heavy > 0.45) {
-        const k = clamp((heavy - 0.45) / 0.55, 0, 1);
+      const vol = lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1);
+      // Con esfuerzo alto, jadeo grabado en vez del soplido.
+      if (this.samples && effort > 0.45) {
+        const k = clamp((effort - 0.45) / 0.55, 0, 1);
         // Muy cansado: respiraciones más hondas y largas, no más cortas.
-        const rate = lerp(1.02, 0.86, Math.pow(Math.max(f.fatigue, recovering), 0.8)) * lerp(1, 0.86, f.leash) * (0.94 + Math.random() * 0.12);
+        const rate = lerp(1.02, 0.86, Math.pow(Math.max(f.fatigue, recovering), 0.8)) * (0.94 + Math.random() * 0.12);
         const dyn = 0.8 + Math.random() * 0.35;
         const d = this.voicePlay(this.pick(this.samples.pant), lerp(0.25, 0.8, k) * (f.pushing ? 1.1 : 1) * dyn, rate, 3000 + Math.random() * 5000);
         this.nextBreath = now + d + lerp(0.7, 0.05, k) * (0.8 + Math.random() * 0.4);

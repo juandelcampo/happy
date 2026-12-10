@@ -53,6 +53,24 @@ export const P = {
   twistShare: 1, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
   twistPull: 1, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
   twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
+  // El hombro (Espacio): mantener carga el cuerpo, soltar lo mete en la piedra.
+  heaveForce: 20000, // N del hombro, a plena carga (encima de las manos)
+  heaveSeconds: 0.8, // s que dura el empujón
+  heaveCharge: 0.9, // s hasta cargar del todo
+  heaveRest: 0.5, // s hasta poder cargar otra vez
+  heaveSpeed: 1.3, // m/s: si la piedra ya va a esto, el hombro no suma
+  heaveUp: 0.55, // m sobre el centro de la piedra donde empuja (la ayuda a volcar)
+  heaveCost: 0.1, // cansancio que cuesta uno a plena carga
+  // La piedra se va de lado (push.ts, updateSide). El cuerpo ya no se
+  // acomoda solo detrás de ella: hay que seguirla con A/D.
+  veer: 1, // 0 como siempre; 1 se va; más, se va más rápido (solo donde el terreno lo pide: veerAt)
+  veerGain: 0.6, // rad de desvío del empuje por m que el cuerpo quedó corrido
+  veerStep: 0.6, // m/s del paso al costado con A/D
+  veerFollow: 1.6, // 1/s: empujando, lo poco que el cuerpo la sigue solo
+  veerSettle: 1.2, // 1/s: sin empujar, el cuerpo se vuelve a acomodar solo
+  veerHold: 0.6, // sin empujar, las palmas la frenan de costado con esto de su fuerza
+  veerLose: 0.6, // m corrido a partir de los que las manos ya no la tienen
+  veerTime: 0.8, // s así hasta que se le va
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
@@ -162,10 +180,24 @@ export const P = {
   contactGapFullDeg: 32, // ... y desde la que ya está a contactGapSteep
   catchSpeed: 2.0, // m/s máximos a los que se puede atajar la piedra
 
-  // La correa
-  leashFree: 30, // m de distancia efectiva sin efectos
-  leashLimit: 45, // m: fundido a blanco y regreso a la piedra
-  leashRise: 2, // s para que la intensidad suba de 0 a 1 (baja al doble)
+  // Lejos de la piedra (player/leash.ts, audio/stoneBreath.ts)
+  leashFree: 5, // m hasta los que no pasa nada
+  leashFull: 80, // m: todo negro, menos ella
+  leashRise: 2.4, // s, como mínimo, para que se apague (vuelve al doble)
+  voidNear: 23, // m: en lo negro, a esta distancia de ella vuelve el mundo
+  voidFar: 120, // m: en lo negro, de ella no se aleja más que esto
+  stoneBreath: 1.25, // cuánto se la oye respirar (0 = no)
+  stoneHush: 0.97, // cuánto se apagan el viento y la lluvia
+  stoneGlow: 4, // su brillo (×)
+  stoneEmber: 0.12, // lo que le queda entre latido y latido (0..1), cerca
+  stoneEmberFar: 0.11, // y de lejos, en lo negro: no se apaga nunca
+  stoneFar: 2, // cuánto más brilla cuanto más lejos (0 = igual a cualquier distancia)
+  stoneFloor: 0.04, // cuánto alumbra el piso al latir
+  stepsFar: 320, // Hz: lo más agudo que queda de los pasos en lo negro
+  stepsThud: 0.03, // y el golpe sordo de cada uno
+  stepsHeart: 1, // en lo negro, los pasos son latidos: cuánto (0 = quedan los sordos)
+  stoneDim: 1, // cuánta luz pierde el mundo (1: negro, y solo se la ve a ella)
+  stoneGrey: 0.85, // cuánto color pierde (0..1)
 
   // Sin la piedra, en lo empinado (player/walk.ts).
   walkMaxDeg: 32, // hasta acá se camina (subiendo, cada vez más lento)

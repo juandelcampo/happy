@@ -8,6 +8,11 @@ import { type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { mountainTerrain } from '../src/world/mountain.ts';
 import { setTerrain, terrain } from '../src/world/terrain.ts';
 import { resetWeather, updateWeather, weather } from '../src/world/weather.ts';
+import { settings } from '../src/settings.ts';
+
+// Las medidas de las pruebas se tomaron con estos multiplicadores (la normal
+// hasta el 2026-12-09, hoy la difícil).
+settings.difficulty = 'dificil';
 
 setTerrain(mountainTerrain());
 const clouds = terrain().clouds!;

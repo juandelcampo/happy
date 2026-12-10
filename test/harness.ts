@@ -8,10 +8,16 @@ import {
   applyRockForces, canCatch, canEngage, catchRock, dodgeRock, placeAtRock, startEngage, updateContact, updateDerived,
 } from '../src/player/push.ts';
 import { type Intent, type PlayerState, type SimEvent, createPlayerState } from '../src/player/state.ts';
+import { updateVoid } from '../src/player/void.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { updateWear } from '../src/player/wear.ts';
+import { settings } from '../src/settings.ts';
 import { rampTerrain } from '../src/world/course.ts';
 import { type TerrainDef, heightAt, setTerrain } from '../src/world/terrain.ts';
+
+// Las medidas de las pruebas se tomaron con estos multiplicadores (la normal
+// hasta el 2026-12-09, hoy la difícil).
+settings.difficulty = 'dificil';
 
 export const DT = 1 / 30; // el juego corre a 30 cuadros
 
@@ -21,7 +27,7 @@ export interface Sim {
   leash: LeashState | null;
   acc: number;
   t: number;
-  /** Veces que la correa devolvió al jugador a la piedra. */
+  /** Veces que volvió a la piedra (leash.ts, returnToRock). */
   leashReturns: number;
   /** Lo que el audio lee de los contactos de la piedra, como en main.ts. */
   feel: RockFeel;
@@ -80,18 +86,16 @@ export function frame(sim: Sim, intent: Intent): SimEvent[] {
       dodgeRock(s, ph, ev);
       break;
     case 'walking':
-      if (intent.push && canEngage(s, ph)) startEngage(s, ph, ev);
+      if (sim.leash?.lost) updateVoid(sim.leash, s, ph, intent, dt, ev);
+      else if (intent.push && canEngage(s, ph)) startEngage(s, ph, ev);
       else if (intent.push && canCatch(s, ph)) catchRock(s, ph, ev);
       else updateWalk(s, ph, intent, dt, ev);
-      if (s.phase === 'walking') dodgeRock(s, ph, ev);
+      if (s.phase === 'walking' && !sim.leash?.lost) dodgeRock(s, ph, ev);
       break;
   }
   updateFatigue(s, dt);
   updateWear(s, ev, dt);
-  if (sim.leash) {
-    if (updateLeash(sim.leash, s, ph, dt)) { placeAtRock(s, ph); sim.leashReturns++; }
-    s.leash = sim.leash.intensity;
-  }
+  if (sim.leash && updateLeash(sim.leash, s, ph, dt)) { placeAtRock(s, ph); sim.leashReturns++; }
   updatePatch(ph);
   sim.acc = Math.min(sim.acc + dt, PHYSICS_DT * 4);
   while (sim.acc >= PHYSICS_DT) {

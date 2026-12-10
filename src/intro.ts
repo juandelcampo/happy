@@ -44,6 +44,8 @@ export class Screens {
   private startBtn: HTMLButtonElement;
   private hasSave = false;
   private confirmNew = false;
+  private returnBtn: HTMLButtonElement;
+  private onReturn: (() => void) | null = null;
   private quitBtn: HTMLButtonElement;
   private confirmQuit = false;
   /** "Menú principal" desde la pausa (lo pone main.ts). */
@@ -81,6 +83,13 @@ export class Screens {
     bind(el(this.pause, 'pause-title', ''), L('pausa', 'paused'));
     this.pauseMenu = new Menu(this.pause, 'main-menu', () => !!this.onResume && !overlay());
     this.pauseMenu.add(L('continuar', 'resume'), () => this.onResume?.());
+    // Lejos de la piedra, para el que se perdió.
+    this.returnBtn = this.pauseMenu.add(L('volver a la piedra', 'return to the stone'), () => {
+      this.onReturn?.();
+      this.onReturn = null;
+      this.onResume?.();
+    });
+    this.returnBtn.classList.add('hidden');
     this.pauseMenu.add(L('opciones', 'options'), () => this.openOver(this.pause, (cb) => this.options.open(cb)));
     // Salir al título pide un segundo clic: lo subido desde el último rellano se pierde.
     this.quitBtn = this.pauseMenu.add(QUIT, () => this.quit());
@@ -278,11 +287,14 @@ export class Screens {
     return new Promise((r) => setTimeout(r, seconds * 1000 + 100));
   }
 
-  showPause(show: boolean, onResume?: () => void): void {
+  /** `onReturn`: volver a la piedra, si está lejos (si no, la opción no aparece). */
+  showPause(show: boolean, onResume?: () => void, onReturn: (() => void) | null = null): void {
     const was = !this.pause.classList.contains('hidden');
     if (!show) this.resetQuit();
     this.pause.classList.toggle('hidden', !show);
     this.onResume = show && onResume ? onResume : null;
+    this.onReturn = show ? onReturn : null;
+    this.returnBtn.classList.toggle('hidden', !this.onReturn);
     if (!show) {
       this.options.close();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

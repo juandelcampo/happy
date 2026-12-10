@@ -29,7 +29,7 @@ export interface ArrivalHooks {
   onImpact(): void;
   /** Bajo el polvo: prender el cráter (el suelo que se ve). */
   onCrater(): void;
-  /** La piedra pasa a la física, apoyada en el cráter; se prende la correa. */
+  /** La piedra pasa a la física, apoyada en el cráter; desde ahí, alejarse apaga el mundo (leash.ts). */
   onRock(): void;
 }
 

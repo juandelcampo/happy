@@ -18,6 +18,8 @@ pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
 **Controles:** mantener W empuja con las dos manos · clic izquierdo o
 derecho la gira sobre su eje (para elegir con qué cara rueda) ·
+Espacio mantenido carga el cuerpo y al soltarlo mete el hombro (para pasar
+una cara cuando se traba) ·
 sin la piedra, en lo muy empinado se resbala (y se cae rodando si va
 rápido) · escalar: cada clic (izquierdo o derecho) lleva esa mano a donde
 se mira, hasta donde llega el brazo (mirando arriba agarra arriba, mirando
@@ -25,7 +27,7 @@ abajo, abajo); W tira del cuerpo hacia las manos, S lo baja hasta quedar
 colgado, A/D de costado; con una sola mano cuesta más y no se suelta la
 única que sostiene · rodando, cuando ya va más despacio, un clic clava
 una mano y frena ·
-el mouse mira y dirige el empuje · A/D giran · soltar W en pendiente la
+el mouse mira y dirige el empuje · A/D giran (y, donde la piedra se va de lado, la siguen con pasos al costado) · soltar W en pendiente la
 sostiene · S suelta la piedra y pasa a caminar · Shift corre · W mirando la piedra de cerca la
 vuelve a agarrar · si baja rodando despacio, ponerse delante y W la
 ataja · Esc pausa.
@@ -100,8 +102,9 @@ queda en `?seguir`, para que la próxima recarga retome lo jugado.
 ## Tests
 
 - `npm test` (~1 min): manos que se gastan ([test/wear.test.ts](test/wear.test.ts)) y, en la
-  rampa, empuje por pendiente, soltar sin que se escape, atajar y la correa
-  ([test/ramp.test.ts](test/ramp.test.ts)).
+  rampa, empuje por pendiente, soltar sin que se escape, atajar y alejarse de la piedra
+  ([test/ramp.test.ts](test/ramp.test.ts)); en la montaña, volver a ella desde lo negro
+  ([test/void.test.ts](test/void.test.ts)).
 - `npm run test:slow`: el jugador simulado sube cada tramo de la montaña
   ([test/slow/](test/slow/)).
 - `npm run test:all`: typecheck + todo lo anterior.
@@ -124,7 +127,7 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `HUMAN=1 node tools/climb-bot.ts 60`: sube la montaña entera; con `HUMAN`, cada tanto suelta W en plena pendiente.
 - `node tools/ascent.ts`: un jugador simulado sube todo el recorrido; registra escapes y su causa.
 - `node tools/anchor-stats.ts`: frecuencia de anclaje al soltar, por pendiente.
-- `node tools/catch-leash.ts`: atajar la piedra y la correa.
+- `node tools/catch-leash.ts`: atajar la piedra.
 - `node tools/browser-check.mjs <url> <carpeta>`: prueba en Chrome sin
   pantalla, con capturas (necesita el servidor de desarrollo andando).
 - `node tools/finale-shots.mjs <url> <carpeta> [tiempos]`: capturas de la
@@ -148,7 +151,8 @@ Las de la rampa (`sim`, `flow`, `ascent`, `anchor-stats`, `catch-leash`,
 - `src/player/body.ts`: cansancio y cámara.
 - `src/player/walk.ts`: caminar sin la piedra, resbalar y caer rodando (el cuerpo rueda como un tronco, rebota y queda tirado de espaldas).
 - `src/player/climb.ts`: escalar con las manos (agarres, tirar, bajar, cansancio) y dónde van los ojos pegados a la ladera.
-- `src/player/leash.ts`: la correa (no alejarse de la piedra).
+- `src/player/leash.ts`: lejos de la piedra el mundo se apaga.
+- `src/player/void.ts`: en lo negro no hay montaña: se camina por la nada hasta llegar a la piedra.
 - `src/meteor.ts`: la piedra que cae del cielo: el vuelo, el calor en su
   material (la cara de adelante al rojo, después grietas que se apagan), la
   estela de fuego y humo, el destello, el polvo y los cascotes

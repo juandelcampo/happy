@@ -18,10 +18,12 @@ export interface Intent {
   /** Clic izquierdo / derecho mantenido: girar la piedra sobre su eje */
   handL?: boolean;
   handR?: boolean;
+  /** Espacio mantenido: cargar el cuerpo (al soltar, mete el hombro). Sin definir: controles trabados. */
+  body?: boolean;
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged';
+export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged' | 'side';
 
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
@@ -29,6 +31,8 @@ export type SimEvent =
   | { type: 'engage' }
   | { type: 'exhausted' }
   | { type: 'catch'; strength: number }
+  | { type: 'heaveLoad' } // empezó a cargar el cuerpo
+  | { type: 'heave'; strength: number } // metió el hombro (0..1)
   | { type: 'knocked' }
   | { type: 'collapse' } // se le aflojaron las piernas
   | { type: 'hit'; strength: number } // cayendo, se golpeó
@@ -124,6 +128,17 @@ export interface PlayerState {
   prevHandR: boolean;
   twist: number; // −1..1: girando la piedra (clics): 1 a la izquierda (suavizado: los brazos cargan de a poco)
   twistLoad: number; // −1..1: cuánto par hacen de verdad las manos (fracción de la fuerza máxima; para el cuerpo y la vista)
+  veer: number; // 0..1: acá la piedra se va de lado (P.veer)
+  side: number; // m que el cuerpo quedó corrido detrás de la piedra (+ a la derecha; P.veer)
+  sideT: number; // s que lleva demasiado corrido
+  heaveLoad: number; // 0..1: cargando el cuerpo para meter el hombro (Espacio)
+  heaveT: number; // s que le quedan al empujón del hombro
+  heaveK: number; // 0..1: con cuánto salió ese empujón
+  heaveRest: number; // s hasta poder cargar otra vez
+  heaveSide: number; // −1/1: qué hombro entra (el del pie que quedó adelante)
+  heaves: number; // cuántos buenos metió (ya sabe: el cuerpo deja de insinuarlo)
+  stallT: number; // s empujando con la piedra trabada
+  heaveLean: number; // −1..1 suavizado: el cuerpo echado atrás (cargando) o metido en la piedra (para la vista)
   strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
   power: number; // W que hacen las manos sobre la piedra (suavizado)
   powerNow: number; // ... en el último paso de física
@@ -152,7 +167,6 @@ export interface PlayerState {
   stillTime: number;
   eye: number; // altura de ojos actual (se inclina al empujar)
   running: number; // 0..1, suavizado
-  leash: number; // 0..1, intensidad de la correa (la calcula leash.ts)
   dirt: [number, number]; // 0..1 por mano: tierra (wear.ts)
   wound: [number, number]; // 0..1 por mano: heridas abiertas
   scar: [number, number]; // por debajo de esto ya no cierran
@@ -206,6 +220,17 @@ export function createPlayerState(): PlayerState {
     prevHandR: false,
     twist: 0,
     twistLoad: 0,
+    veer: 0,
+    side: 0,
+    sideT: 0,
+    heaveLoad: 0,
+    heaveT: 0,
+    heaveK: 0,
+    heaveRest: 0,
+    heaveSide: 1,
+    heaves: 0,
+    stallT: 0,
+    heaveLean: 0,
     strain: 0,
     power: 0,
     powerNow: 0,
@@ -234,7 +259,6 @@ export function createPlayerState(): PlayerState {
     stillTime: 0,
     eye: 1.42,
     running: 0,
-    leash: 0,
     dirt: [0, 0],
     wound: [0, 0],
     scar: [0, 0],

@@ -1,10 +1,12 @@
-// Empuje, anclaje, atajar y correa en la rampa de prueba (?rampa): tramos de
+// Empuje, anclaje, atajar y alejarse de la piedra en la rampa de prueba (?rampa): tramos de
 // pendiente conocida, así los números no dependen de la montaña generada.
 // Los umbrales dejan margen respecto de lo medido (tools/sim.ts, anchor-stats,
 // catch-leash); si un cambio de diseño los mueve a propósito, se ajustan acá.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { P } from '../src/config.ts';
 import { createPhysics } from '../src/physics.ts';
+import { armLeash, canReturn, returnToRock, updateLeash } from '../src/player/leash.ts';
 import { segmentStarts } from '../src/world/course.ts';
 import { groundSlope } from '../src/world/terrain.ts';
 import { DT, type Sim, frame, idle, run, simAtRock, simWalking, useTerrain } from './harness.ts';
@@ -132,36 +134,182 @@ describe('atajar la piedra que baja', () => {
   });
 });
 
-describe('la correa', () => {
-  test('alejarse sin parar frena, termina en blanco y te devuelve a la piedra', () => {
+describe('lejos de la piedra', () => {
+  test('alejarse apaga el mundo de a poco, sin frenar ni devolverlo', () => {
     const sim = simWalking(0, 6, 0, 8, Math.PI, { leash: true, settle: 60 });
     const l = sim.leash!;
-    let maxWhite = 0, slowest = Infinity, lastZ = sim.s.pos.z;
-    for (let f = 0; f < 120 / DT && sim.leashReturns === 0; f++) {
-      frame(sim, idle({ fwd: l.phase === 'out' || l.phase === 'hold' ? 0 : 1 }));
-      maxWhite = Math.max(maxWhite, l.white);
-      if (l.phase === 'none' && f > 30) slowest = Math.min(slowest, (sim.s.pos.z - lastZ) / DT);
-      lastZ = sim.s.pos.z;
+    let near = 0, far = 0;
+    for (let f = 0; f < 120 / DT; f++) {
+      const z = sim.s.pos.z;
+      frame(sim, idle({ fwd: 1 }));
+      const v = Math.abs(sim.s.pos.z - z) / DT;
+      if (l.distance > 0 && l.distance < P.leashFree) {
+        assert.equal(l.intensity, 0, `a ${l.distance.toFixed(0)} m`);
+        near = Math.max(near, v);
+      } else if (l.distance > P.leashFull) far = Math.max(far, v);
     }
-    // Medido: vuelve a los 47 s, a 45 m, caminando a 0,28 m/s al final.
-    assert.equal(sim.leashReturns, 1, 'nunca volvió');
-    assert.ok(sim.t > 25 && sim.t < 80, `volvió a los ${sim.t.toFixed(1)} s`);
-    assert.equal(maxWhite, 1, 'no llegó al blanco');
-    assert.ok(slowest < 0.6, `nunca frenó: ${slowest.toFixed(2)} m/s`);
-    assert.equal(sim.s.phase, 'contact');
+    assert.ok(l.distance > P.leashFull + 20, `llegó a ${l.distance.toFixed(0)} m`);
+    assert.equal(l.intensity, 1);
+    assert.equal(sim.leashReturns, 0);
+    assert.ok(far > near * 0.9, `de ${near.toFixed(2)} a ${far.toFixed(2)} m/s`);
   });
 
-  test('acercarse a la piedra nunca sube la intensidad', () => {
-    const sim = simWalking(0, 6, 0, 50, 0, { leash: true });
-    sim.leash!.intensity = 0.8;
-    sim.leash!.distance = 60;
-    let prev = 0.8;
-    for (let f = 0; f < 20 / DT; f++) {
+  test('acercarse nunca lo apaga más, y al llegar volvió todo', () => {
+    const sim = simWalking(0, 6, 0, 80, 0, { leash: true });
+    sim.leash!.intensity = 1;
+    let prev = 1;
+    for (let f = 0; f < 50 / DT; f++) {
       frame(sim, idle({ fwd: 1 }));
-      assert.ok(sim.leash!.intensity <= prev + 1e-9, `subió de ${prev.toFixed(3)} a ${sim.leash!.intensity.toFixed(3)} a los ${sim.t.toFixed(1)} s`);
+      assert.ok(sim.leash!.intensity <= prev + 1e-9, `subió de ${prev.toFixed(3)} a ${sim.leash!.intensity.toFixed(3)}`);
       prev = sim.leash!.intensity;
     }
     assert.equal(sim.leash!.intensity, 0);
-    assert.equal(sim.leash!.phase, 'none');
+  });
+
+  test('al empezar lejos, no pasa nada yendo hacia ella; alejándose más, sí', () => {
+    const go = (yaw: number) => {
+      const sim = simWalking(0, 6, 0, 100, yaw, { leash: true });
+      armLeash(sim.leash!, sim.s, sim.ph);
+      let top = 0;
+      for (let f = 0; f < 30 / DT; f++) {
+        frame(sim, idle({ fwd: 1 }));
+        top = Math.max(top, sim.leash!.intensity);
+      }
+      return top;
+    };
+    assert.equal(go(0), 0);
+    assert.ok(go(Math.PI) > 0.3);
+  });
+
+  test('si la que se escapó es ella, se baja a buscarla con el mundo prendido', () => {
+    const sim = simWalking(0, 110, 0, 112, 0, { leash: true });
+    const { s, ph } = sim, l = sim.leash!;
+    const roll = (speed: number) => {
+      s.rockSpeed = speed;
+      const r = ph.rock.translation();
+      ph.rock.setTranslation({ x: r.x, y: r.y, z: r.z - speed * DT }, true);
+      updateLeash(l, s, ph, DT);
+      return l.intensity;
+    };
+    for (let t = 0; t < 20; t += DT) assert.ok(roll(5) < 0.03);
+    for (let t = 0; t < 5; t += DT) assert.ok(roll(0) < 0.03); // quieta, a 100 m
+    const { z, y } = { ...s.pos };
+    // Dando un rodeo: un poco para atrás no apaga nada; yéndose de verdad, sí.
+    s.pos.z = z - 40;
+    roll(0);
+    s.pos.z = z - 10;
+    for (let t = 0; t < 5; t += DT) assert.ok(roll(0) < 0.03);
+    s.pos.z = z + 85;
+    for (let t = 0; t < 5; t += DT) roll(0);
+    assert.ok(l.lost);
+    // Caído más abajo que ella: lo negro, para poder volver.
+    Object.assign(l, { lost: false, intensity: 0 });
+    s.pos.z = z - 40;
+    s.pos.y = ph.rock.translation().y - 30;
+    for (let t = 0; t < 5; t += DT) roll(0);
+    assert.ok(l.lost);
+    // Al alcanzarla, la holgura se termina.
+    l.lost = false;
+    s.pos = { x: 0, y, z: ph.rock.translation().z + 5 };
+    s.pos.y = ph.rock.translation().y;
+    for (let t = 0; t < 5; t += DT) roll(0);
+    assert.equal(l.slack + l.ran, 0);
+    assert.ok(l.intensity < 0.03);
+  });
+
+  test('late desde que cae y al alejarse unos metros; sigue al volver y se calma al tocarla', () => {
+    const sim = simWalking(0, 6, 0, 8, 0, { leash: true });
+    const { s, ph } = sim, l = sim.leash!, z = ph.rock.translation().z;
+    s.rockSpeed = 0;
+    const at = (d: number, phase: 'walking' | 'contact' = 'walking') => {
+      s.phase = phase;
+      s.pos.z = z + d;
+      for (let t = 0; t < 3; t += DT) updateLeash(l, s, ph, DT);
+      return l.lit;
+    };
+    assert.ok(at(15) > 0.95); // recién caída
+    at(1, 'contact');
+    assert.equal(at(2), 0);
+    assert.ok(at(15) > 0.95);
+    assert.ok(at(2) > 0.95); // volvió, sin tocarla
+    assert.equal(l.intensity, 0); // y el mundo, prendido
+    assert.equal(at(1, 'contact'), 0);
+  });
+
+  test('volver a la piedra (pausa): a negro y aparece con ella', () => {
+    const sim = simWalking(0, 6, 0, 60, 0, { leash: true, settle: 60 });
+    const l = sim.leash!;
+    frame(sim, idle());
+    assert.ok(canReturn(l, sim.s));
+    returnToRock(l);
+    let black = 0;
+    for (let f = 0; f < 4 / DT; f++) {
+      frame(sim, idle());
+      black = Math.max(black, l.black);
+    }
+    assert.equal(sim.leashReturns, 1);
+    assert.equal(black, 1);
+    assert.equal(l.black, 0);
+    assert.equal(l.phase, 'none');
+    assert.equal(sim.s.phase, 'contact');
+    assert.equal(canReturn(l, sim.s), false);
+  });
+});
+
+describe('el hombro (Espacio)', () => {
+  /** Sostiene 1 s, carga `hold` s, suelta y sigue 2 s sin W: cuánto avanza y lo más rápido que va. */
+  const heave = (seg: number, hold: number) => {
+    const sim = simAtRock(0, SEG(seg) + 4);
+    run(sim, 1, () => idle({ body: false }));
+    const z0 = sim.ph.rock.translation().z;
+    let top = 0;
+    const watch = (body: boolean) => (x: Sim) => {
+      top = Math.max(top, x.s.rockSpeed);
+      return idle({ body });
+    };
+    const ev = [...run(sim, hold, watch(true)), ...run(sim, 2, watch(false))];
+    return { ev, sim, top, d: sim.ph.rock.translation().z - z0 };
+  };
+
+  for (const seg of [1, 3, 5, 7]) {
+    test(`tramo ${seg}: cargado, la mueve cuesta arriba sin dispararla ni perderla`, () => {
+      const { ev, sim, top, d } = heave(seg, 1);
+      assert.ok(ev.some((e) => e.type === 'heave'));
+      assert.ok(!ev.some((e) => e.type === 'escape'), 'se escapó');
+      assert.equal(sim.s.phase, 'contact');
+      assert.ok(d > 0.1, `avanzó ${d.toFixed(2)} m`);
+      assert.ok(top < 1.8, `llegó a ${top.toFixed(2)} m/s`);
+    });
+  }
+
+  test('un toque casi no la mueve', () => {
+    assert.ok(heave(5, 0.1).d < heave(5, 1).d * 0.5);
+  });
+
+  test('si los controles se traban cargando, no empuja', () => {
+    const sim = simAtRock(0, SEG(5) + 4);
+    run(sim, 1, () => idle({ body: false }));
+    run(sim, 1, () => idle({ body: true }));
+    assert.ok(sim.s.heaveLoad > 0.5);
+    const ev = run(sim, 1, () => idle());
+    assert.ok(!ev.some((e) => e.type === 'heave'));
+    assert.equal(sim.s.heaveLoad, 0);
+  });
+
+  test('trabada un rato, el cuerpo lo insinúa solo (y deja de hacerlo cuando ya lo usó)', () => {
+    const back = (heaves: number) => {
+      const sim = simAtRock(0, SEG(5) + 4);
+      sim.s.heaves = heaves;
+      sim.ph.rock.setLinearDamping(200); // trabada de verdad
+      sim.ph.rock.setAngularDamping(200);
+      let min = 0;
+      run(sim, 8, (x) => {
+        min = Math.min(min, x.s.heaveLean);
+        return idle({ push: true, body: false });
+      });
+      return min;
+    };
+    assert.ok(back(0) < -0.15, `se echó atrás ${back(0).toFixed(2)}`);
+    assert.ok(back(3) > -0.01);
   });
 });

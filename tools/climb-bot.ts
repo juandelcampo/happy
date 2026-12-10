@@ -97,8 +97,7 @@ for (let f = 0; f < (minutes * 60) / dt; f++) {
   updateFatigue(s, dt);
   if (s.pushing) { pushTime += dt; vSum += s.rockSpeedAlong * dt; effSum += Math.min(1, s.strain) * dt; const w = ph.rock.angvel(); wSum += Math.hypot(w.x, w.y, w.z) * dt; }
   maxH = Math.max(maxH, ph.rock.translation().y);
-  if (updateLeash(leash, s, ph, dt)) { placeAtRock(s, ph); log.push(`${(t / 60).toFixed(1)} min  la correa lo devolvió a la piedra`); }
-  s.leash = leash.intensity;
+  if (updateLeash(leash, s, ph, dt)) { placeAtRock(s, ph); log.push(`${(t / 60).toFixed(1)} min  volvió a la piedra`); }
   updatePatch(ph);
   acc += dt;
   while (acc >= PHYSICS_DT) { applyRockForces(s, ph); ph.world.step(); acc -= PHYSICS_DT; }

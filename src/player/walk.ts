@@ -114,7 +114,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   let wx = fx * intent.fwd + rx * intent.strafe;
   let wz = fz * intent.fwd + rz * intent.strafe;
   const len = Math.hypot(wx, wz);
-  const wantsRun = intent.run && len > 1e-3 && intent.fwd >= 0 && !s.exhausted && s.fatigue < 0.95 && s.leash < 0.3 && !steep;
+  const wantsRun = intent.run && len > 1e-3 && intent.fwd >= 0 && !s.exhausted && s.fatigue < 0.95 && !steep;
   s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
   if (len < 1e-3 || climbHolding(s)) {
     s.balk *= Math.exp(-dt * 3);
@@ -123,7 +123,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   wx /= len;
   wz /= len;
 
-  let speed = (P.walkSpeed + (P.runSpeed - P.walkSpeed) * s.running) * (1 - 0.3 * s.fatigue) * (1 - 0.8 * s.leash);
+  let speed = (P.walkSpeed + (P.runSpeed - P.walkSpeed) * s.running) * (1 - 0.3 * s.fatigue);
   // Contra la ráfaga, cuesta avanzar.
   speed *= 1 - 0.45 * w.gust * Math.max(0, -(wx * w.windX + wz * w.windZ));
   // La pendiente hacia donde va, promediada en un tramo (medida a medio
@@ -362,7 +362,7 @@ function settle(s: PlayerState, dt: number): void {
   s.hop = 0;
 }
 /** No atravesar la piedra ni los frenos. */
-function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, number] {
+export function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, number] {
   // (Apagada: todavía no cayó del cielo.)
   if (ph.rock.isEnabled()) {
     const t = ph.rock.translation();

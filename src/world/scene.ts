@@ -201,7 +201,7 @@ export function buildWorld(): World3D {
       scene.background = fogCol;
       world.exposure = st.exposure;
 
-      ground.tick();
+      ground.tick(cam.position.x, cam.position.z);
       lodTimer -= dt;
       if (lodTimer <= 0) {
         lodTimer = 0.25;

@@ -30,13 +30,14 @@ export interface Settings {
 /**
  * Lo que cambia cada dificultad (× los valores de diseño): la fuerza de las
  * manos, cuánto aguanta el cuerpo antes de cansarse, cuánto empuja el viento
- * a la piedra y cuánta fuerza se pierde cuando resbala un pie. Difícil es
- * como lo dejó Juan el 2026-12-07.
+ * a la piedra y cuánta fuerza se pierde cuando resbala un pie. Corridas un
+ * escalón el 2026-12-09 (Juan): la normal es la que era fácil y la difícil, la
+ * que era normal; la difícil de antes (todo × 1, los valores de diseño) no está.
  */
 export const DIFFICULTY: Record<Settings['difficulty'], { force: number; aerobic: number; wind: number; slip: number }> = {
-  facil: { force: 1.25, aerobic: 1.6, wind: 0.4, slip: 0.3 },
-  normal: { force: 1.15, aerobic: 1.25, wind: 0.7, slip: 0.6 },
-  dificil: { force: 1, aerobic: 1, wind: 1, slip: 1 },
+  facil: { force: 1.35, aerobic: 2, wind: 0.25, slip: 0.15 },
+  normal: { force: 1.25, aerobic: 1.6, wind: 0.4, slip: 0.3 },
+  dificil: { force: 1.15, aerobic: 1.25, wind: 0.7, slip: 0.6 },
 };
 
 /** Los multiplicadores de la dificultad elegida. */

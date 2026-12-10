@@ -13,6 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { type Landing, type TerrainDef, fbm, smoothstep } from './terrain.ts';
 import { type Place, ringAround } from './propPlaces.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
+import { desertNodes, dunesAt, plainAt } from './desert.ts';
 
 /** Alto (m): el de la nuestra; con ?alto=1.3, estirada para arriba (×1,3: las laderas, más empinadas). */
 const TALL = Math.min(2.5, Math.max(0.5, Number(new URLSearchParams(location.search).get('alto')) || 1));
@@ -105,7 +106,7 @@ export async function assetTerrain(): Promise<TerrainDef> {
     for (let ix = 0; ix < N; ix++) {
       const i = iz * N + ix;
       const x = ix * CELL - EXT, z = iz * CELL - EXT;
-      const plain = (fbm(x / 90, z / 90, 3) - 0.5) * 3;
+      const plain = plainAt(x, z);
       H[i] = H[i] === -Infinity ? plain : Math.max(H[i], plain);
     }
   // Lo que no es la montaña (el piso del asset, a 1-3 m): dunas redondeadas.
@@ -116,17 +117,21 @@ export async function assetTerrain(): Promise<TerrainDef> {
       const x = ix * CELL - EXT, z = iz * CELL - EXT;
       const w = 1 - smoothstep(3, 14, H[i]);
       if (w <= 0) continue;
-      // Lomos largos, de través al viento (alargados en x), con el borde torcido.
-      const wx = x + 40 * (fbm(x / 260 + 3.1, z / 260 - 1.7, 2) - 0.5);
-      const wz = z + 40 * (fbm(x / 260 - 4.3, z / 260 + 2.2, 2) - 0.5);
-      const big = smoothstep(0.32, 0.78, fbm(wx / 150, wz / 95, 3));
-      const small = smoothstep(0.3, 0.8, fbm(wx / 55 + 7, wz / 40 - 3, 2));
-      H[i] += w * (7 * big + 2 * small);
+      H[i] += w * dunesAt(x, z);
     }
+  // Afuera de la grilla, el mismo desierto, sin fin: en los puntos de la
+  // misma grilla seguida para afuera (empalma justo en el borde).
+  const desert = desertNodes(-EXT, -EXT, CELL);
+  const node = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < N && iz < N ? H[iz * N + ix] : desert(ix, iz));
 
   const gridAt = (x: number, z: number): number => {
-    const fx = Math.min(N - 1.001, Math.max(0, (x + EXT) / CELL)), fz = Math.min(N - 1.001, Math.max(0, (z + EXT) / CELL));
+    const fx = (x + EXT) / CELL, fz = (z + EXT) / CELL;
     const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz, i = iz * N + ix;
+    if (!(ix >= 0 && iz >= 0 && ix < N - 1 && iz < N - 1)) {
+      if (!Number.isFinite(x + z)) return NaN;
+      if (ax === 0 && az === 0) return node(ix, iz);
+      return (node(ix, iz) * (1 - ax) + node(ix + 1, iz) * ax) * (1 - az) + (node(ix, iz + 1) * (1 - ax) + node(ix + 1, iz + 1) * ax) * az;
+    }
     return (H[i] * (1 - ax) + H[i + 1] * ax) * (1 - az) + (H[i + N] * (1 - ax) + H[i + N + 1] * ax) * az;
   };
   let heightAt = gridAt;
@@ -166,6 +171,38 @@ export async function assetTerrain(): Promise<TerrainDef> {
         if (k > 0) H[iz * N + ix] += (y - H[iz * N + ix]) * k;
       }
   };
+  // Un descanso en la subida al rellano 3 (Juan, 2026-12-09): un escalón de
+  // unos metros, apenas hundido, donde la piedra se queda sola. Lo que se
+  // aplana ahí se reparte en el resto de la subida, sin un paredón arriba.
+  // Desde (x, z) mirando a `yawDeg` (como en F8): rehace la subida entre `from` y
+  // `to` m, con el escalón en `at`, de `len` m de largo.
+  const ledge = (x: number, z: number, yawDeg: number, from: number, to: number, at: number, len: number) => {
+    const yaw = (yawDeg * Math.PI) / 180, ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+    const base: number[] = [];
+    for (let d = from; d <= to; d++) base.push(heightAt(x + ux * d, z + uz * d));
+    const orig = (d: number) => { const f = Math.min(to - from - 0.001, Math.max(0, d - from)), i = Math.floor(f); return base[i] + (base[i + 1] - base[i]) * (f - i); };
+    const y0 = orig(from), y1 = orig(to), g = (y1 - y0) / (to - from - len);
+    const line = (d: number) => y0 + g * (d < at - len / 2 ? d - from : d > at + len / 2 ? d - from - len : at - len / 2 - from);
+    const next = new Map<number, number>();
+    const R = 16, mx = x + ux * (from + to) / 2, mz = z + uz * (from + to) / 2, c = Math.ceil(((to - from) / 2 + R) / CELL);
+    const cx = Math.round((mx + EXT) / CELL), cz = Math.round((mz + EXT) / CELL);
+    for (let iz = cz - c; iz <= cz + c; iz++)
+      for (let ix = cx - c; ix <= cx + c; ix++) {
+        const dx = ix * CELL - EXT - x, dz = iz * CELL - EXT - z;
+        const d = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
+        if (d < from || d > to || lat > R) continue;
+        const i = iz * N + ix;
+        const near = 1 - smoothstep(len / 2, len / 2 + 5, Math.abs(d - at));
+        // En el escalón, parejo también de costado y con el medio apenas hundido.
+        const flat = near * (1 - smoothstep(2.5, 9, lat));
+        const ends = smoothstep(from, from + 4, d) * (1 - smoothstep(to - 4, to, d));
+        const h1 = H[i] + (line(d) - orig(d)) * ends * (1 - smoothstep(4, R, lat));
+        const dip = 0.25 * (1 - smoothstep(0, 3, Math.hypot(d - at, lat)));
+        next.set(i, h1 + (line(d) - h1) * flat - dip);
+      }
+    for (const [i, h] of next) H[i] = h;
+  };
+  ledge(-268.2 * BIG, 166.9 * BIG, -24, 2, 52, 24, 6);
   pad(START.x, START.z, 5, 6);
   for (const l of STOPS) pad(l.x, l.z, 5, 6);
   pad(SEAT.x, SEAT.z, 2, 4);
@@ -278,9 +315,27 @@ export async function assetTerrain(): Promise<TerrainDef> {
   };
   const places: Place[] = [...ring, ...marks, ...seat, baby];
 
+  // Cuánto se va de lado la piedra, [altura en m, cuánto]: despareja, para que
+  // haya de qué descansar. Medido con un jugador simulado: a 0,5 no se nota;
+  // a 0,75 se mueve, y descuidada casi nunca se pierde; a 1 hay que seguirla.
+  const VEER: [number, number][] = [
+    [27, 0], [31, 0.7], [47, 0.7], [52, 0], // al rellano 2: se aprende (al 3: veerAt)
+    [120, 0], [123, 0.75], [140, 0.75], [143, 1], [149, 1], [152, 0], // al 4: al final, el suelo de costado
+    [173, 0], [176, 0.75], [184, 0.75], [187, 1], [192, 1], [195, 0], // al 5 (la tormenta de nieve, sin esto)
+    [200, 0], [204, 0.75], [224, 0.75], [228, 1], [237, 1], [241, 0], // a la cima: la cara más empinada
+    [250, 0], [254, 0.75], [280, 0.75], [286, 0], // el último tramo, en calma
+  ].map(([h, k]) => [h * BIG, k]);
+  const byHeight = (keys: [number, number][], h: number) => {
+    const i = keys.findIndex((k) => k[0] > h);
+    if (i <= 0) return 0;
+    const [h0, k0] = keys[i - 1], [h1, k1] = keys[i];
+    return k0 + (k1 - k0) * smoothstep(h0, h1, h);
+  };
+
   return {
     name: 'prueba',
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
+    endless: true,
     heightAt,
     surfaceAt: (x, z) => (slopeAt(x, z) > 38 ? 'rock' : 'dirt'),
     colorAt(x, z, slopeDeg, out) {
@@ -296,6 +351,16 @@ export async function assetTerrain(): Promise<TerrainDef> {
         if (ct.dust > 0) out[j] += (CRATER_DUST[j] - out[j]) * ct.dust * 0.55;
         if (ct.burn > 0) out[j] += (CRATER_BURN[j] - out[j]) * ct.burn * 0.8;
       }
+    },
+    // La piedra que se va de lado (P.veer): por altura (VEER) y, en la subida
+    // al rellano 3, en lo empinado (la del descanso, `ledge`; a Juan le gustó
+    // así). En lo llano no se va en ningún lado (push.ts, veerNow).
+    veerAt(x, z) {
+      const yaw = (-24 * Math.PI) / 180, ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+      const dx = x + 268.2 * BIG, dz = z - 166.9 * BIG;
+      const d = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
+      const third = smoothstep(-10, -4, d) * (1 - smoothstep(50, 56, d)) * (1 - smoothstep(22, 30, lat));
+      return Math.max(third, byHeight(VEER, heightAt(x, z)));
     },
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
