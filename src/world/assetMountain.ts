@@ -289,6 +289,23 @@ export async function assetTerrain(): Promise<TerrainDef> {
   ];
   const places: Place[] = [...ring, ...marks, ...seat];
 
+  // Cuánto se va de lado la piedra, [altura en m, cuánto]: despareja, para que
+  // haya de qué descansar. Medido con un jugador simulado: a 0,5 no se nota;
+  // a 0,75 se mueve, y descuidada casi nunca se pierde; a 1 hay que seguirla.
+  const VEER: [number, number][] = [
+    [27, 0], [31, 0.7], [47, 0.7], [52, 0], // al rellano 2: se aprende (al 3: veerAt)
+    [120, 0], [123, 0.75], [140, 0.75], [143, 1], [149, 1], [152, 0], // al 4: al final, el suelo de costado
+    [173, 0], [176, 0.75], [184, 0.75], [187, 1], [192, 1], [195, 0], // al 5 (la tormenta de nieve, sin esto)
+    [200, 0], [204, 0.75], [224, 0.75], [228, 1], [237, 1], [241, 0], // a la cima: la cara más empinada
+    [250, 0], [254, 0.75], [280, 0.75], [286, 0], // el último tramo, en calma
+  ].map(([h, k]) => [h * BIG, k]);
+  const byHeight = (keys: [number, number][], h: number) => {
+    const i = keys.findIndex((k) => k[0] > h);
+    if (i <= 0) return 0;
+    const [h0, k0] = keys[i - 1], [h1, k1] = keys[i];
+    return k0 + (k1 - k0) * smoothstep(h0, h1, h);
+  };
+
   return {
     name: 'prueba',
     bounds: { xMin: -EXT, xMax: EXT, zMin: -EXT, zMax: EXT },
@@ -309,13 +326,15 @@ export async function assetTerrain(): Promise<TerrainDef> {
         if (ct.burn > 0) out[j] += (CRATER_BURN[j] - out[j]) * ct.burn * 0.8;
       }
     },
-    // La piedra que se va de lado (P.veer): por ahora, solo en lo empinado de la
-    // subida del rellano 2 al 3 (la del descanso, `ledge`).
+    // La piedra que se va de lado (P.veer): por altura (VEER) y, en la subida
+    // al rellano 3, en lo empinado (la del descanso, `ledge`; a Juan le gustó
+    // así). En lo llano no se va en ningún lado (push.ts, veerNow).
     veerAt(x, z) {
       const yaw = (-24 * Math.PI) / 180, ux = -Math.sin(yaw), uz = -Math.cos(yaw);
       const dx = x + 268.2 * BIG, dz = z - 166.9 * BIG;
       const d = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
-      return smoothstep(-10, -4, d) * (1 - smoothstep(50, 56, d)) * (1 - smoothstep(22, 30, lat));
+      const third = smoothstep(-10, -4, d) * (1 - smoothstep(50, 56, d)) * (1 - smoothstep(22, 30, lat));
+      return Math.max(third, byHeight(VEER, heightAt(x, z)));
     },
     // Arriba, la nieve gris (la cima), donde no es a pique.
     snowAt: (x, z, slopeDeg) => smoothstep(summitY * 0.85, summitY * 0.97, heightAt(x, z)) * (1 - smoothstep(35, 50, slopeDeg)),
