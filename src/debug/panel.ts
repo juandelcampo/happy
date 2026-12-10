@@ -25,7 +25,7 @@ export interface DebugHooks {
   rockfallNow?: () => void;
   moments: {
     list: () => string[];
-    /** false si ahora no se puede (en el final o en el blanco de la correa). */
+    /** false si ahora no se puede (en el final o volviendo a la piedra). */
     save: (name: string) => boolean;
     load: (name: string) => void;
     remove: (name: string) => void;
@@ -46,6 +46,15 @@ const STORAGE_KEY = 'happy.debug.params';
  * navegador y montaña); después, lo que se toque en el panel queda.
  */
 const MIGRATIONS: { id: string; set: Partial<typeof P> }[] = [
+  // Lejos de la piedra, todo negro menos ella (Juan, 2026-12-10).
+  // (Los valores, elegidos por él en F2.)
+  {
+    id: '2026-12-10-late',
+    set: {
+      leashFree: 5, leashFull: 80, leashRise: 2.4, voidNear: 23, voidFar: 120, stoneBreath: 1.25, stoneGlow: 4, stoneEmber: 0.12,
+      stoneEmberFar: 0.11, stoneFar: 2, stoneFloor: 0.04, stoneHush: 0.97, stoneDim: 1, stoneGrey: 0.85,
+    },
+  },
   // Que no se suelte sola (Juan, 2026-12-07): 0,3 s arrastrándola ya la
   // soltaba; las manos y los pies resbalaban diez veces más que en el juego.
   { id: '2026-12-07-soltar', set: { loseTime: 0.8, handSlip: 0.04, footSlip: 0.06 } },
@@ -99,7 +108,7 @@ export class DebugPanel {
       go: () => {
         const name = prompt('Nombre del momento (si ya existe, se reemplaza):', `momento ${hooks.moments.list().length + 1}`);
         if (!name) return;
-        if (!hooks.moments.save(name.trim())) alert('Ahora no se puede guardar (final o blanco de la correa).');
+        if (!hooks.moments.save(name.trim())) alert('Ahora no se puede guardar (final, o volviendo a la piedra).');
         refreshMoments();
       },
     }, 'go').name('Guardar este momento…');
@@ -144,16 +153,6 @@ export class DebugPanel {
     ve.add(P, 'veerSettle', 0, 4, 0.1).name('parado, se acomoda');
     ve.add(P, 'veerLose', 0.3, 0.75, 0.01).name('se pierde desde (m)');
     ve.add(P, 'veerTime', 0.2, 3, 0.05).name('... tras (s)');
-
-    const sb = g.addFolder('La piedra respira');
-    sb.add(P, 'stoneBreath', 0, 3, 0.05).name('cuánto se oye (0 = no)');
-    sb.add(P, 'stoneSeconds', 1, 90, 1).name('entra en (s con las manos)');
-    sb.add(P, 'stoneStay', 0, 90, 1).name('se queda (s)');
-    sb.add(P, 'stoneHold', 0, 8, 0.1).name('aguanta el aire (s)');
-    sb.add(P, 'stoneRest', 0, 900, 10).name('no vuelve por (s)');
-    sb.add(P, 'stoneHush', 0, 1, 0.05).name('apaga el viento y la lluvia');
-    sb.add(P, 'stoneGlow', 0, 4, 0.05).name('brillo de la piedra ×');
-    sb.add(P, 'stoneDim', 0, 1, 0.05).name('apaga la luz del mundo');
 
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');
@@ -282,10 +281,24 @@ export class DebugPanel {
     cam.add(P, 'runSpeed', 1, 7, 0.05).name('correr (m/s)');
     cam.add(P, 'lookYawLimitDeg', 10, 90, 1).name('mirada lateral (°)');
 
-    const lf = g.addFolder('Correa');
-    lf.add(P, 'leashFree', 5, 80, 1).name('libre hasta (m)');
-    lf.add(P, 'leashLimit', 10, 120, 1).name('límite (m)');
-    lf.add(P, 'leashRise', 0.3, 8, 0.1).name('subida (s)');
+    const lf = g.addFolder('Lejos de la piedra');
+    lf.add(P, 'leashFree', 5, 150, 1).name('no pasa nada hasta (m)');
+    lf.add(P, 'leashFull', 10, 300, 1).name('todo negro a (m)');
+    lf.add(P, 'leashRise', 0.3, 20, 0.1).name('se apaga en, mínimo (s)');
+    lf.add(P, 'voidNear', 3, 25, 0.5).name('vuelve el mundo a (m)');
+    lf.add(P, 'voidFar', 20, 300, 5).name('en lo negro, lo más lejos (m)');
+    lf.add(P, 'stoneBreath', 0, 3, 0.05).name('respiración: cuánto se oye');
+    lf.add(P, 'stoneGlow', 0, 4, 0.05).name('brillo de la piedra ×');
+    lf.add(P, 'stoneEmber', 0, 0.5, 0.005).name('brillo entre latidos, cerca');
+    lf.add(P, 'stoneEmberFar', 0, 1, 0.01).name('brillo entre latidos, en lo negro');
+    lf.add(P, 'stoneFar', 0, 2, 0.05).name('más brillo cuanto más lejos');
+    lf.add(P, 'stoneFloor', 0, 1, 0.01).name('cuánto alumbra el piso');
+    lf.add(P, 'stoneHush', 0, 1, 0.01).name('apaga el viento y la lluvia');
+    lf.add(P, 'stepsFar', 80, 4000, 10).name('pasos: agudo que queda (Hz)');
+    lf.add(P, 'stepsThud', 0, 0.3, 0.005).name('pasos: golpe sordo');
+    lf.add(P, 'stepsHeart', 0, 4, 0.05).name('pasos en lo negro: latidos (0 = sordos)');
+    lf.add(P, 'stoneDim', 0, 1, 0.05).name('apaga la luz');
+    lf.add(P, 'stoneGrey', 0, 1, 0.05).name('apaga el color');
     lf.add(P, 'catchSpeed', 0, 4, 0.05).name('atajar hasta (m/s)');
 
     const ren = g.addFolder('Render');
@@ -356,7 +369,7 @@ export class DebugPanel {
       `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
-      `correa      ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +
+      `lejos       ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +
       `subida      ${this.hooks.ascent().phase} · altura máx ${this.hooks.ascent().maxHeight.toFixed(0)} m · hora ${this.hooks.ascent().timeOfDay().toFixed(2)} · últ. rellano ${this.hooks.ascent().lastLanding + 1}\n` +
       `clima       nubes ${weather().cloud.toFixed(2)} · lluvia ${weather().rain.toFixed(2)} · nieve ${weather().snow.toFixed(2)} · viento ${weather().wind.toFixed(2)} · ráfaga ${weather().gust.toFixed(2)} · sol ${weather().heat.toFixed(2)} · suelo mojado ${weather().wet.toFixed(2)}\n` +
       `fps         ${this.hooks.fps().toFixed(0)}`;

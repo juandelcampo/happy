@@ -167,7 +167,6 @@ export interface PlayerState {
   stillTime: number;
   eye: number; // altura de ojos actual (se inclina al empujar)
   running: number; // 0..1, suavizado
-  leash: number; // 0..1, intensidad de la correa (la calcula leash.ts)
   dirt: [number, number]; // 0..1 por mano: tierra (wear.ts)
   wound: [number, number]; // 0..1 por mano: heridas abiertas
   scar: [number, number]; // por debajo de esto ya no cierran
@@ -260,7 +259,6 @@ export function createPlayerState(): PlayerState {
     stillTime: 0,
     eye: 1.42,
     running: 0,
-    leash: 0,
     dirt: [0, 0],
     wound: [0, 0],
     scar: [0, 0],

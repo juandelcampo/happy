@@ -699,13 +699,13 @@ export class Inscriptions {
     return this.list.map((e) => ({ at: e.at.clone(), normal: e.normal.clone() }));
   }
 
-  /** Por cuadro: si se mira una de cerca, lo que dice abajo. */
-  update(cam: THREE.Camera): void {
+  /** Por cuadro: si se mira una de cerca, lo que dice abajo (`dark`: todo negro, no se ven). */
+  update(cam: THREE.Camera, dark = false): void {
     // Rocas sin grabar o que cambiaron de forma (cargó su modelo): grabar.
     for (const f of this.faces) if (f.mesh.geometry !== f.geometry) this.engraveFace(f);
     const dir = cam.getWorldDirection(new THREE.Vector3());
     let best = -1;
-    this.list.forEach((ins, i) => {
+    if (!dark) this.list.forEach((ins, i) => {
       const to = ins.at.clone().sub(cam.position);
       const d = to.length();
       if (d > 3.5) return;

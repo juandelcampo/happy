@@ -55,7 +55,7 @@ import { RockfallView } from './world/rockfallView.ts';
 import { Props } from './world/props.ts';
 import { locate } from './world/propPlaces.ts';
 import { buildCave } from './world/caveView.ts';
-import { armLeash, createLeash, leashLocked, updateLeash } from './player/leash.ts';
+import { armLeash, canReturn, createLeash, leashLocked, returnToRock, updateLeash } from './player/leash.ts';
 import {
   applyMouseLook,
   applyRockForces,
@@ -69,6 +69,7 @@ import {
   updateDerived,
 } from './player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, smoothstep, tiredness } from './player/state.ts';
+import { updateVoid } from './player/void.ts';
 import { updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
@@ -158,8 +159,7 @@ async function main(): Promise<void> {
   if (rockGlowLight) world.scene.add(rockGlowLight);
   let rockGlowLevel = 1;
   let rockGlowSpent = false;
-  // La piedra respira (audio/stoneBreath.ts): su brillo y el mundo que se apaga, suavizados.
-  const stoneLook = { glow: 0, dim: 0 };
+  let stoneGlow = 0; // su brillo cuando llama de lejos (audio/stoneBreath.ts), suavizado
   if (rockGlow > 0)
     onRockModel(({ material }) => {
       const prev = material.onBeforeCompile;
@@ -461,7 +461,8 @@ async function main(): Promise<void> {
   if (!dev.menu) applyTweaks(dev, s, ascent);
   if (import.meta.env.DEV) {
     const snap = () => {
-      if (!tour.on) saveSnapshot(T.name, takeSnapshot(s, leash, ascent, ph));
+      if (tour.on || (arrival && !arrival.rockReady)) return; // (sin la piedra en el suelo no hay qué retomar)
+      saveSnapshot(T.name, takeSnapshot(s, leash, ascent, ph));
     };
     setInterval(snap, 2000);
     addEventListener('pagehide', snap);
@@ -596,7 +597,7 @@ async function main(): Promise<void> {
 
   const setPaused = (p: boolean) => {
     paused = p;
-    screens.showPause(p, () => input.requestLock());
+    screens.showPause(p, () => input.requestLock(), started && ascent.phase === 'climb' && !arrival && canReturn(leash, s) ? () => returnToRock(leash) : null);
     audio?.setPaused(p);
     weatherAudio?.setPaused(p);
     credits.setPaused(p);
@@ -906,10 +907,11 @@ async function main(): Promise<void> {
         dodgeRock(s, ph, events);
         break;
       case 'walking':
-        if (!ascent.pushLocked && intent.push && canEngage(s, ph)) startEngage(s, ph, events);
+        if (leash.lost) updateVoid(leash, s, ph, intent, dt, events); // en lo negro no hay montaña
+        else if (!ascent.pushLocked && intent.push && canEngage(s, ph)) startEngage(s, ph, events);
         else if (!ascent.pushLocked && intent.push && canCatch(s, ph)) catchRock(s, ph, events);
         else updateWalk(s, ph, intent, dt, events);
-        if (s.phase === 'walking') dodgeRock(s, ph, events);
+        if (s.phase === 'walking' && !leash.lost) dodgeRock(s, ph, events);
         break;
     }
     updateFatigue(s, dt);
@@ -921,9 +923,8 @@ async function main(): Promise<void> {
     const clearSky = T.clouds ? T.clouds.top + 25 : Infinity;
     updateWeather(cine ? Math.min(cine.pos.y, clearSky) : s.pos.y, dt, cine ? cine.pos.x : s.pos.x, cine ? cine.pos.z : s.pos.z);
 
-    // La correa: si se pasa del límite, vuelve a la piedra en mitad del blanco.
+    // Lejos de la piedra el mundo se apaga (y, si lo pidió en la pausa, vuelve a ella en el negro).
     if (updateLeash(leash, s, ph, dt)) placeAtRock(s, ph);
-    s.leash = leash.intensity;
 
     // Física a paso fijo, con el pedazo de terreno alrededor de la piedra.
     // En la cinemática la piedra la mueve finale.ts: sin física.
@@ -1027,8 +1028,6 @@ async function main(): Promise<void> {
 
     if (s.heaveLoad > 0) audio?.holdBreath();
     audio?.rockSide(s.side, s.rockSpeed, s.fatigue, s.phase === 'contact', s.heaveLoad > 0 || s.exhausted, surfaceAt(ph.rock.translation().x, ph.rock.translation().z), dt);
-    // La piedra respira: del rellano 2 hasta poco antes del 3 (por ahora, solo ahí).
-    audio?.stoneTouch(s.phase === 'contact', landingY.length > 2 && s.pos.y > landingY[1] - 3 && s.pos.y < landingY[2] - 3, dt);
 
     const t = ph.rock.translation();
     const rw = ph.rock.angvel();
@@ -1063,11 +1062,15 @@ async function main(): Promise<void> {
         exhausted: s.exhausted,
         pushing: s.pushing || s.climbPull,
         surface: s.surface,
-        leash: leash.intensity,
       },
       dt,
     );
-    audio?.setLeash(leash.intensity, leash.white);
+    audio?.setLeash(leash.intensity, leash.black);
+    {
+      // Hacia dónde mira respecto de ella: de frente se la oye clara.
+      const dx = t.x - s.pos.x, dz = t.z - s.pos.z;
+      audio?.stoneCall(leash.intensity, (-Math.sin(s.lookYaw) * dx - Math.cos(s.lookYaw) * dz) / Math.max(0.1, Math.hypot(dx, dz)), leash.lit, Math.hypot(dx, dz));
+    }
     // Manos: cada vez que una palma se apoya o se despega de la piedra.
     for (let i = 0; i < 2; i++) {
       const planted = s.grips[i].planted;
@@ -1181,7 +1184,7 @@ async function main(): Promise<void> {
     shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.leading ? hands.group : null, hands.ownShadow);
     profiler.cpu('s:shadowBody', false);
     profiler.cpu('s:inscriptions', true);
-    inscriptions.update(camera);
+    inscriptions.update(camera, leash.intensity > 0.9);
     profiler.cpu('s:inscriptions', false);
     // La cinemática del final: la cámara deja al jugador y sigue a la piedra.
     const finale = ascent.finale;
@@ -1200,7 +1203,8 @@ async function main(): Promise<void> {
     if (!paused) skyFire.update(sdt, camera, sceneH);
     if (!paused) credits.update(sdt);
     if (started && !paused)
-      zoneMusic.update(sdt, s.pos.y, terrain().clouds?.top ?? null, world.inCloud, !!finale);
+      zoneMusic.update(sdt, Math.min(s.pos.y, world.rock.position.y), // subiendo sin la piedra, no
+         terrain().clouds?.top ?? null, world.inCloud, !!finale);
     // Cámara libre: pisa la del jugador después de ubicar cuerpo y manos.
     freeCam.update(camera, input, paused ? 0 : dt);
     profiler.cpu('s:world', true);
@@ -1252,10 +1256,10 @@ async function main(): Promise<void> {
       post.glareWide = 0.18 * P.sunGlare;
       renderer.toneMappingExposure = world.exposure * settings.brightness * (1 - P.glareDim * glareEye);
     }
-    post.desat = 0.9 * leash.intensity;
+    post.desat = finale ? 0 : P.stoneGrey * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.
     const beat = P.fatigueEnabled ? heartPulse(s.heartPhase) * smoothstep(0.5, 1, s.fatigue) * (s.exhausted ? 0.35 : 0.2) : 0;
-    post.vignette = finale ? 0 : Math.max(0.65 * leash.intensity, beat);
+    post.vignette = finale ? 0 : Math.max(0.35 * leash.intensity, beat);
     // Cansado, la vista se nubla como cuando baja la presión: en las
     // flojeras, más con el cansancio alto, y del todo agotado; late con el
     // corazón. Vuelve despacio.
@@ -1291,13 +1295,31 @@ async function main(): Promise<void> {
       const w = weather();
       post.gradeSat = 1 - (terrain().rainGrey ?? 0) * Math.max(w.cloud, w.rain, w.storm);
     }
+    // Lejos de la piedra el mundo se va a negro; ella no.
+    post.hush = finale ? 0 : P.stoneDim * leash.intensity;
+    post.stonePos.copy(world.rock.position);
+    if (post.hush > 0.001) {
+      // ¿Hay una loma entre el ojo y ella? Mientras se vea el terreno, la
+      // tapa; se la ve a través recién cuando del terreno no queda nada, pero
+      // sin demora: apenas está todo negro, ella ya está (Juan).
+      const a = camera.position, b = world.rock.position;
+      const far = a.distanceTo(b), n = Math.min(60, Math.ceil(far / 2));
+      let seen = 1;
+      for (let i = 1; i < n && seen; i++) {
+        const u = i / n;
+        if (heightAt(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u) > a.y + (b.y + 0.5 - a.y) * u) seen = 0;
+      }
+      const h = paused ? 0 : sdt;
+      post.stoneSeen += (seen - post.stoneSeen) * (1 - Math.exp(-h / 0.2));
+      post.through = smoothstep(0.86, 0.96, post.hush);
+    } else post.through = 0;
     {
-      const want = finale ? null : audio?.stoneLook;
-      const a = 1 - Math.exp(-(paused ? 0 : sdt) / 0.15);
-      stoneLook.glow += ((want?.glow ?? 0) - stoneLook.glow) * a;
-      stoneLook.dim += ((want?.dim ?? 0) - stoneLook.dim) * a;
-      post.hush = P.stoneDim * stoneLook.dim;
+      // Hasta 2, sin tope seco: si no, el halo quedaba prendido parejo media
+      // respiración en vez de seguirla.
+      const g = P.stoneGlow * stoneGlow;
+      post.stoneGlow = g / Math.hypot(1, g / 2);
     }
+    stoneGlow += ((finale ? 0 : (audio?.stoneGlow ?? 0)) - stoneGlow) * (1 - Math.exp(-(paused ? 0 : sdt) / 0.15));
     if (rockGlow > 0) {
       // Respira: sube y baja cada ~5 s, más rato abajo que arriba.
       const b = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * ((2 * Math.PI) / 5));
@@ -1312,11 +1334,15 @@ async function main(): Promise<void> {
         const lost = weather().storm * (T.stormDark ?? 0) * smoothstep(4, 14, d);
         const want = Math.max(rockGlowSpent ? 0 : 0.25 + 0.75 * smoothstep(6, 30, d), lost);
         rockGlowLevel += (want - rockGlowLevel) * (1 - Math.exp(-sdt / (rockGlowSpent && lost < 0.01 ? 3 : 1.5)));
-        // Con las manos puestas, el brillo es el de la respiración que se oye.
-        k = k * rockGlowLevel * (1 - stoneLook.dim) + 0.3 * P.stoneGlow * stoneLook.glow;
+        // Lejos, el brillo es el de la respiración que se oye, siempre solo en
+        // las grietas (Juan: no toda iluminada; de muy lejos la muestra el halo).
+        const away = leash.intensity;
+        const beat = 0.48 * P.stoneGlow * stoneGlow;
+        k *= rockGlowLevel * (1 - Math.max(away, leash.lit));
+        rockGlowLight.intensity = 60 * (k + beat * P.stoneFloor); // el latido, casi sin alumbrar el piso
+        k += beat;
         rockGlowLight.position.copy(rp);
-        rockGlowLight.visible = world.rock.visible && k > 0.002;
-        rockGlowLight.intensity = 60 * k;
+        rockGlowLight.visible = world.rock.visible && (k > 0.002 || away > 0 || leash.lit > 0); // (prenderla y apagarla en cada latido recompila)
       }
       const m = world.rock.material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) {
@@ -1329,8 +1355,8 @@ async function main(): Promise<void> {
     post.doreCool = P.doreCool;
     post.doreMid = P.doreMid;
     if ((P.engrave > 0.001) !== engraveFull && !titleShown && !spaceShown) resize();
-    post.white = Math.max(leash.white, skyFire.white);
-    post.black = ascent.black;
+    post.white = skyFire.white;
+    post.black = Math.max(ascent.black, leash.black);
     post.iris = finale ? finale.irisAt(renderer.domElement.width / Math.max(1, renderer.domElement.height)) : 9;
     const inSpace = !!finale && finale.inSpace;
     if (inSpace !== spaceShown) {

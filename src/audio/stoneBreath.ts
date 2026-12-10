@@ -1,31 +1,31 @@
-// La piedra respira (Juan, 2026-12-10): con las manos apoyadas un rato largo,
-// el viento se apaga de a poco y adentro de la cabeza queda una respiración.
-// Es la de él, más grave y lenta: primero va con la suya, después se atrasa, y
-// cuando él aguanta el aire, sigue. Es un episodio: se queda un rato, toma aire
-// una última vez y lo aguanta (silencio), y vuelve todo junto. Después no pasa
-// por varios minutos. Si la suelta antes, se corta. (Antes duraba hasta que la
-// soltara, y en la subida soltarla es perderla.)
-// Se ve: el brillo de la piedra va con esa respiración y el mundo pierde luz
-// (main.ts, post.ts). No se explica en ningún lado.
+// La piedra respira (Juan, 2026-12-10): cuando uno se aleja, el mundo se calla
+// (player/leash.ts) y adentro de la cabeza se la oye respirar. Es la respiración
+// de él, más grave y lenta: primero va con la suya; más lejos, se atrasa.
+// Mirando hacia ella se oye clara; de espaldas, sorda: así se la encuentra
+// aunque no se la vea. El brillo (main.ts) y la respiración son una sola cosa:
+// laten juntos, crecen juntos cuanto más lejos, y ninguno pasa sin el otro.
+// No se explica en ningún lado.
 
 import { P } from '../config.ts';
 import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { seamless } from './loops.ts';
 
-/** s que tarda en irse si se termina el tramo con las manos puestas (sin golpe). */
-const LEAVE_SECONDS = 8;
+/** Desde cuánto (0..1, lo lejos que está) respira. */
+const FROM = 0.12;
 
-/** Cuánto entró y cuándo toma aire la piedra (sin sonido: se prueba solo). */
+/**
+ * Cuánto brilla en lo más alto del latido, a `d` metros: cuanto más lejos, más
+ * (Juan). De a poco: si bajara más rápido de lo que ella crece en la pantalla,
+ * volver sería verla apagarse.
+ */
+export function stoneReach(d: number): number {
+  const k = 0.75 + 0.65 * clamp((d - 4) / Math.max(1, P.voidFar - 4), 0, 1);
+  return Math.max(0, lerp(1, k, P.stoneFar));
+}
+
+/** Cuándo toma aire la piedra (sin sonido: se prueba solo). */
 export class StoneRhythm {
-  /** 0..1: cuánto entró. */
-  k = 0;
-  /** Aguantando el aire: el silencio del final. */
-  holding = false;
-  private stayed = 0; // s desde que entró del todo
-  private held = 0; // s aguantando el aire
-  private rested = Infinity; // s desde el último episodio
-  private peak = 0;
-  private last = false; // ya tomó el último aire
+  private awake = false;
   private next = 0;
   private busy = 0;
   private period = 4;
@@ -37,54 +37,34 @@ export class StoneRhythm {
   private end = -1;
 
   /**
-   * Por cuadro. `his`: cuándo tomó aire él por última vez (s, mismo reloj que
-   * `now`). Devuelve si la piedra empieza una respiración, o la última (la
-   * que no suelta).
+   * Por cuadro. `on`: si respira; `away`: 0..1, lo lejos que está; `his`:
+   * cuándo tomó aire él por última vez (s, mismo reloj que `now`). Devuelve si
+   * la piedra empieza una respiración.
    */
-  update(now: number, dt: number, held: boolean, here: boolean, his: number): 'breath' | 'last' | null {
-    this.rested += dt;
-    if (!held) this.finish();
-    else if (this.last) {
-      this.holding = now >= this.top;
-      if (this.holding) this.held += dt;
-      if (this.held >= P.stoneHold) this.finish();
-      return null;
-    } else if (here && (this.k > 0 || this.rested >= P.stoneRest)) this.k = Math.min(1, this.k + dt / Math.max(0.1, P.stoneSeconds));
-    else if (this.k > 0) {
-      this.k = Math.max(0, this.k - dt / LEAVE_SECONDS);
-      if (this.k === 0) this.finish();
-    }
-    this.peak = Math.max(this.peak, this.k);
-    if (this.k === 1) this.stayed += dt;
+  update(now: number, on: boolean, away: number, his: number): boolean {
     if (his > this.heard) {
       const gap = his - this.heard;
       if (gap < 8) this.period = lerp(this.period, clamp(gap, 2.6, 5), 0.4);
       this.heard = his;
-      // Lo sigue: al principio encima, después cada vez más tarde. Si
-      // todavía está soltando el aire de la anterior, termina primero.
+      // Lo sigue: cerca, encima; más lejos, cada vez más tarde. Si todavía
+      // está soltando el aire de la anterior, termina primero.
       if (!this.follows) {
         this.follows = true;
-        this.next = Math.max(this.busy, his + 1.3 * smoothstep(0.45, 1, this.k));
+        this.next = Math.max(this.busy, his + 1.3 * smoothstep(0.35, 1, away));
       }
     }
-    if (this.k < 0.2) {
-      // La primera entra justo con una de él (o sola, si no está respirando).
-      this.follows = false;
-      this.next = now + 6;
-      return null;
+    if (!on) {
+      this.awake = this.follows = false;
+      return false;
     }
-    if (now < this.next || now < this.busy) return null;
+    if (!this.awake) {
+      // La primera entra justo con una de él (o sola, si no está respirando).
+      this.awake = true;
+      if (!this.follows) this.next = Math.max(this.busy, now + 6);
+    }
+    if (now < this.next || now < this.busy) return false;
     this.follows = false;
-    this.last = this.stayed >= P.stoneStay;
-    return this.last ? 'last' : 'breath';
-  }
-
-  /** Se terminó, o la soltó. Si llegó a notarse, no vuelve por un rato. */
-  private finish(): void {
-    if (this.peak > 0.5) this.rested = 0;
-    this.k = this.peak = this.stayed = this.held = 0;
-    this.last = this.holding = false;
-    this.from = this.top = this.end = -1;
+    return true;
   }
 
   /** La respiración que empezó en `now`: toma aire `rise` s y en total dura `dur`. Si él no vuelve a respirar, la próxima llega sola. */
@@ -99,8 +79,7 @@ export class StoneRhythm {
   /** 0..1: cuánto aire tiene adentro ahora. */
   lift(now: number): number {
     if (this.from < 0) return 0;
-    if (now < this.top || this.last) return smoothstep(this.from, this.top, now);
-    return 1 - smoothstep(this.top, this.end, now);
+    return now < this.top ? smoothstep(this.from, this.top, now) : smoothstep(this.end, this.top, now);
   }
 }
 
@@ -118,8 +97,10 @@ export class StoneBreath {
   private pressure: GainNode;
   private low: AudioBuffer;
   private lowSrc: AudioBufferSourceNode | null = null;
-  private src: AudioBufferSourceNode | null = null;
   private last = -1;
+  private lit = 0;
+  private dist = 0;
+  private away = 0;
 
   /** `out`: directo a la salida, sin paneo ni lugar: adentro de la cabeza. */
   constructor(ctx: AudioContext, out: AudioNode, brown: AudioBuffer) {
@@ -144,39 +125,43 @@ export class StoneBreath {
     this.pressure.connect(out);
   }
 
-  /** 0..1: cuánto se apagó el mundo. */
+  /** 0..1: cuánto calla el viento y la lluvia. */
   get hush(): number {
-    const h = P.stoneHush * smoothstep(0, 1, this.rhythm.k);
-    return this.rhythm.holding ? Math.max(h, 0.97 * Math.min(1, P.stoneHush / 0.85)) : h;
+    return P.stoneHush * this.away;
   }
 
-  /** 0..1: el brillo de la piedra, con el aire que tiene. */
+  /** Cuánto late: el brillo y el volumen salen los dos de acá. */
+  private get force(): number {
+    return Math.max(this.lit, smoothstep(FROM * 0.6, 0.5, this.away)) * stoneReach(this.dist);
+  }
+
+  /** 0..1 (de muy lejos, algo más): el brillo, con el aire que tiene adentro. Vacía, queda una brasa. */
   get glow(): number {
-    return smoothstep(0.15, 0.8, this.rhythm.k) * this.rhythm.lift(this.ctx.currentTime);
+    const reach = stoneReach(this.dist);
+    const ember = lerp(P.stoneEmber, P.stoneEmberFar, smoothstep(0.3, 0.9, this.away));
+    return (this.force / Math.max(0.01, reach)) * lerp(ember, reach, this.rhythm.lift(this.ctx.currentTime) ** 1.5);
   }
 
-  /** 0..1: cuánto se apaga el mundo a la vista. */
-  get dim(): number {
-    return smoothstep(0.1, 1, this.rhythm.k);
-  }
-
-  /** Aguantando el aire: el silencio del final. */
-  get holding(): boolean {
-    return this.rhythm.holding;
-  }
-
-  /** Por cuadro. `held`: las manos en la piedra; `here`: en el tramo donde pasa. */
-  update(dt: number, held: boolean, here: boolean, his: number, pants: StonePant[]): void {
+  /**
+   * Por cuadro. `away`: 0..1, lo lejos que está; `facing`: −1 de espaldas a
+   * ella, 1 mirándola; `his`: cuándo tomó aire él; `lit`: 0..1, cuánto late
+   * aunque no esté lejos; `dist`: m hasta ella.
+   */
+  update(away: number, facing: number, his: number, pants: StonePant[], lit = 0, dist = 0): void {
     const now = this.ctx.currentTime;
-    const begins = this.rhythm.update(now, dt, held && P.stoneBreath > 0, here, his);
-    const k = this.rhythm.k;
-    const tau = k > 0 ? 0.3 : 0.04; // al soltar, de golpe
-    this.level.gain.setTargetAtTime(0.27 * P.stoneBreath * smoothstep(0.15, 0.9, k), now, tau);
-    // Aguantando el aire, ni el grave: silencio.
-    this.pressure.gain.setTargetAtTime(this.rhythm.holding ? 0 : 0.1 * P.stoneBreath * smoothstep(0.05, 0.8, k), now, tau);
-    if (k > 0 && !this.lowSrc) this.startLow();
-    else if (k === 0) this.stop(now);
-    if (begins && pants.length) this.breathe(now, pants, begins === 'last');
+    this.away = away;
+    this.lit = lit;
+    this.dist = dist;
+    const on = P.stoneBreath * this.force;
+    const begins = this.rhythm.update(now, this.force > 0.02, away, his);
+    // Hacia ella, clara; de espaldas, como del otro lado de una pared.
+    const f = smoothstep(-0.5, 0.95, facing);
+    this.level.gain.setTargetAtTime(0.3 * on * lerp(0.5, 1, f), now, 0.3);
+    this.body.frequency.setTargetAtTime(lerp(300, 1100, f * f), now, 0.2);
+    this.pressure.gain.setTargetAtTime(0.1 * on * smoothstep(FROM, 0.6, away), now, 1.2);
+    if (away > FROM && !this.lowSrc) this.startLow();
+    else if (away < FROM * 0.5 && this.lowSrc) this.stopLow(now);
+    if (begins && pants.length) this.breathe(now, pants);
   }
 
   private startLow(): void {
@@ -191,31 +176,31 @@ export class StoneBreath {
     this.lowSrc = s;
   }
 
-  private stop(now: number): void {
-    this.src?.stop(now + 0.3);
-    this.lowSrc?.stop(now + 0.3);
-    this.src = this.lowSrc = null;
+  /** El grave de fondo, cuando ya no se oye. (La respiración nunca se corta: termina sola, más bajo.) */
+  private stopLow(now: number): void {
+    this.pressure.gain.setTargetAtTime(0, now, 0.4);
+    this.lowSrc?.stop(now + 2.5);
+    this.lowSrc = null;
   }
 
-  /** Un jadeo suyo, estirado: se oye más tomar el aire, y lo suelta sin el golpe (`last`: no lo suelta). */
-  private breathe(now: number, pants: StonePant[], last: boolean): void {
+  /** Un jadeo suyo, estirado: se oye más tomar el aire, y lo suelta sin el golpe. */
+  private breathe(now: number, pants: StonePant[]): void {
     let i = Math.floor(Math.random() * pants.length);
     if (pants.length > 1 && i === this.last) i = (i + 1) % pants.length;
     this.last = i;
     const { buffer, outAt } = pants[i];
     const rate = 0.56 + Math.random() * 0.05;
-    const dur = buffer.duration / rate, out = now + outAt / rate;
+    const rise = outAt / rate, out = now + rise;
+    this.rhythm.started(now, rise, buffer.duration / rate);
     const s = this.ctx.createBufferSource();
     s.buffer = buffer;
     s.playbackRate.value = rate;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(1.9, now);
     g.gain.setValueAtTime(1.9, Math.max(now, out - 0.15));
-    g.gain.linearRampToValueAtTime(last ? 0 : 0.3, out);
-    if (!last) g.gain.linearRampToValueAtTime(0.8, out + 0.6);
+    g.gain.linearRampToValueAtTime(0.3, out);
+    g.gain.linearRampToValueAtTime(0.8, out + 0.6);
     s.connect(g).connect(this.body);
     s.start(now);
-    this.src = s;
-    this.rhythm.started(now, outAt / rate, dur);
   }
 }

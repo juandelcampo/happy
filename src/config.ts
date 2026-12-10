@@ -168,15 +168,6 @@ export const P = {
   windWalk: 0.8, // m/s que una ráfaga fuerte corre al cuerpo caminando
   heatAerobic: 0.35, // sol del desierto: lo que se aguanta sin cansarse baja esto (×)
   heatRecover: 0.3, // ... y se recupera esto más lento (×)
-  // La piedra respira (audio/stoneBreath.ts): subida del rellano 2 al 3.
-  stoneBreath: 1, // cuánto se oye (0 = no hay)
-  stoneSeconds: 25, // s con las manos apoyadas hasta que entra del todo
-  stoneStay: 18, // s que se queda, ya entrada, hasta que toma el último aire
-  stoneHold: 2.5, // s que lo aguanta (silencio) antes de que vuelva todo
-  stoneRest: 240, // s hasta que pueda pasar otra vez
-  stoneHush: 0.85, // cuánto se apagan el viento y la lluvia
-  stoneGlow: 1, // el brillo de la piedra con esa respiración (×)
-  stoneDim: 0.5, // cuánta luz pierde el mundo (0..1; y el color, con ella)
   breathVapor: 1, // el vaho en el frío, cuánto se ve (render/breathVapor.ts)
   rockfall: true, // desprendimientos en el desierto (world/rockfall.ts)
 
@@ -189,10 +180,24 @@ export const P = {
   contactGapFullDeg: 32, // ... y desde la que ya está a contactGapSteep
   catchSpeed: 2.0, // m/s máximos a los que se puede atajar la piedra
 
-  // La correa
-  leashFree: 30, // m de distancia efectiva sin efectos
-  leashLimit: 45, // m: fundido a blanco y regreso a la piedra
-  leashRise: 2, // s para que la intensidad suba de 0 a 1 (baja al doble)
+  // Lejos de la piedra (player/leash.ts, audio/stoneBreath.ts)
+  leashFree: 5, // m hasta los que no pasa nada
+  leashFull: 80, // m: todo negro, menos ella
+  leashRise: 2.4, // s, como mínimo, para que se apague (vuelve al doble)
+  voidNear: 23, // m: en lo negro, a esta distancia de ella vuelve el mundo
+  voidFar: 120, // m: en lo negro, de ella no se aleja más que esto
+  stoneBreath: 1.25, // cuánto se la oye respirar (0 = no)
+  stoneHush: 0.97, // cuánto se apagan el viento y la lluvia
+  stoneGlow: 4, // su brillo (×)
+  stoneEmber: 0.12, // lo que le queda entre latido y latido (0..1), cerca
+  stoneEmberFar: 0.11, // y de lejos, en lo negro: no se apaga nunca
+  stoneFar: 2, // cuánto más brilla cuanto más lejos (0 = igual a cualquier distancia)
+  stoneFloor: 0.04, // cuánto alumbra el piso al latir
+  stepsFar: 320, // Hz: lo más agudo que queda de los pasos en lo negro
+  stepsThud: 0.03, // y el golpe sordo de cada uno
+  stepsHeart: 1, // en lo negro, los pasos son latidos: cuánto (0 = quedan los sordos)
+  stoneDim: 1, // cuánta luz pierde el mundo (1: negro, y solo se la ve a ella)
+  stoneGrey: 0.85, // cuánto color pierde (0..1)
 
   // Sin la piedra, en lo empinado (player/walk.ts).
   walkMaxDeg: 32, // hasta acá se camina (subiendo, cada vez más lento)

@@ -2,6 +2,7 @@
 // grabaciones de public/audio; el resto sigue sintetizado. Mientras las
 // grabaciones cargan (o si fallan), suena la versión sintetizada.
 
+import { P } from '../config.ts';
 import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { levelTo, seamless } from './loops.ts';
 import { type ChannelId, bus } from './mixer.ts';
@@ -29,7 +30,6 @@ export interface AudioFrame {
   exhausted: boolean;
   pushing: boolean;
   surface: string;
-  leash: number; // 0..1, intensidad de la correa
 }
 
 type Vec3 = { x: number; y: number; z: number };
@@ -102,9 +102,17 @@ export class ProtoAudio {
   private breathIn = true;
   private lastHeart = 0;
   private ambient: BiquadFilterNode;
-  /** Lo que la piedra apaga del mundo cuando se la oye respirar (stoneBreath.ts). */
+  /** Lo que la piedra apaga del mundo cuando uno se aleja (stoneBreath.ts). */
   private worldHush: GainNode;
   private stone: StoneBreath;
+  /** Los pasos, lejos de la piedra: sordos, como sin suelo. */
+  private stepsLp: BiquadFilterNode;
+  /** Y sin quejidos: en lo negro no se queja (Juan). */
+  private gruntFade: GainNode;
+  /** Y en lo negro, latidos (heartStep): qué pie toca, y cuándo fue el último. */
+  private heartFoot = false;
+  private heartStepAt = -9;
+  private away = 0;
   private stonePants: StonePant[] = [];
   /** Cuándo tomó aire él por última vez (reloj del audio). */
   private inhaledAt = 0;
@@ -198,7 +206,7 @@ export class ProtoAudio {
     this.master.connect(this.ctx.destination);
     this.noise = this.makeNoise(3);
     // Sonidos del mundo (viento; después cigarras, pájaros): pasan por un
-    // filtro que la correa va cerrando.
+    // filtro que se va cerrando lejos de la piedra.
     this.ambient = this.ctx.createBiquadFilter();
     this.ambient.type = 'lowpass';
     this.ambient.frequency.value = 20000;
@@ -222,11 +230,18 @@ export class ProtoAudio {
       o.start();
     }
     const ch = (id: ChannelId, dest: AudioNode = this.master) => bus(this.ctx, id, dest);
+    this.gruntFade = this.ctx.createGain();
+    this.gruntFade.connect(this.master);
+    this.stepsLp = this.ctx.createBiquadFilter();
+    this.stepsLp.type = 'lowpass';
+    this.stepsLp.frequency.value = 20000;
+    this.stepsLp.Q.value = 0.5;
+    this.stepsLp.connect(this.master);
     this.out = {
-      pasos: ch('pasos'),
+      pasos: ch('pasos', this.stepsLp),
       manos: ch('manos'),
       respiracion: ch('respiracion'),
-      quejidos: ch('quejidos'),
+      quejidos: ch('quejidos', this.gruntFade),
       corazon: ch('corazon'),
       cuerpo: ch('cuerpo'),
       cartel: ch('cartel'),
@@ -726,6 +741,8 @@ export class ProtoAudio {
   /** Se le va un pie para atrás en el barro: el pie que patina y el cuerpo
    *  que se ataja. */
   footSlip(surface: string): void {
+    // En lo negro no hay suelo: ni patina ni da un paso de más (sería un latido fuera de ritmo).
+    if (this.away > 0.6) return;
     const now = this.ctx.currentTime;
     this.step(surface, true);
     this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
@@ -1313,7 +1330,7 @@ export class ProtoAudio {
    *  arranque y brillo; más esfuerzo → más fuerte, más largo y más brillante. */
   private grunt(gain: number, minGap: number, rate = 1, opts: { urgent?: boolean; effort?: number } = {}): boolean {
     const now = this.ctx.currentTime;
-    if (!this.samples) return false;
+    if (!this.samples || this.away > 0.8) return false; // en lo negro, ni eso (ni corta la respiración)
     const since = now - this.lastGrunt;
     if (since < minGap) return false;
     if (!opts.urgent && since < 2.5 + Math.random() * 1.5) return false;
@@ -1490,14 +1507,14 @@ export class ProtoAudio {
     for (let i = 0; i < 4; i++) this.burst({ at: t + Math.random() * 0.12, dur: 0.02 + Math.random() * 0.03, gain: 0.08 + Math.random() * 0.1, type: 'highpass', freq: 3000 + Math.random() * 3000, q: 0.5, dest: this.out.cartel });
   }
 
-  /** Correa: el mundo se apaga; en el fundido a blanco, casi silencio. */
-  setLeash(intensity: number, white: number): void {
+  /** Lejos de la piedra el mundo se apaga; en el fundido a negro de volver, casi silencio. */
+  setLeash(intensity: number, black: number): void {
     if (Math.abs(intensity - this.leashK) > 0.005) {
       this.leashK = intensity;
       this.applyAmbient();
     }
-    if (Math.abs(white - this.silence) > 0.01) {
-      this.silence = white;
+    if (Math.abs(black - this.silence) > 0.01) {
+      this.silence = black;
       this.applyMaster(0.1);
     }
   }
@@ -1602,18 +1619,19 @@ export class ProtoAudio {
     return this.stone.hush;
   }
 
-  /** Lo que se ve de eso: el brillo de la piedra y cuánto se apaga el mundo (0..1). */
-  get stoneLook(): { glow: number; dim: number } {
-    return this.stone;
+  /** 0..1: el brillo de la piedra, con la respiración que se le oye. */
+  get stoneGlow(): number {
+    return this.stone.glow;
   }
 
-  /** La piedra respira, por cuadro. `held`: las manos puestas; `here`: en el tramo donde pasa. */
-  stoneTouch(held: boolean, here: boolean, dt: number): void {
-    this.stone.update(dt, held && !this.quietBody, here, this.inhaledAt, this.stonePants);
-    // Cuando la piedra aguanta el aire, él también.
-    if (this.stone.holding) this.nextBreath = Math.max(this.nextBreath, this.ctx.currentTime + 0.3);
-    const h = this.stone.hush;
-    this.worldHush.gain.setTargetAtTime(1 - h, this.ctx.currentTime, h > 0 ? 0.3 : 0.05);
+  /** Lejos de la piedra, por cuadro. `away`: 0..1; `facing`: −1 de espaldas a ella, 1 mirándola; `lit`: cuánto late con el mundo prendido; `dist`: m hasta ella. */
+  stoneCall(away: number, facing: number, lit = 0, dist = 0): void {
+    this.away = away;
+    this.gruntFade.gain.setTargetAtTime(1 - smoothstep(0.4, 0.8, away), this.ctx.currentTime, 0.1);
+    // Los pasos pierden primero el crujido de la arena y después casi todo.
+    this.stepsLp.frequency.setTargetAtTime(20000 * Math.pow(P.stepsFar / 20000, Math.pow(away, 0.6)), this.ctx.currentTime, 0.2);
+    this.stone.update(this.quietBody ? 0 : away, facing, this.inhaledAt, this.stonePants, this.quietBody ? 0 : lit, dist);
+    this.worldHush.gain.setTargetAtTime(1 - this.stone.hush, this.ctx.currentTime, 0.3);
   }
 
   /** Meter el hombro: el golpe sordo del cuerpo contra la piedra y el esfuerzo. */
@@ -1806,6 +1824,14 @@ export class ProtoAudio {
   }
 
   step(surface: string, pushing: boolean, running = 0): void {
+    // Lejos de la piedra, de la pisada queda el peso: un golpe sordo.
+    // Y en lo negro ya no son pasos: son su corazón.
+    const heart = P.stepsHeart > 0 ? smoothstep(0.6, 0.97, this.away) : 0;
+    const soft = 1 - heart;
+    if (heart > 0) this.heartStep(heart, running);
+    if (soft <= 0) return;
+    const far = smoothstep(0.4, 1, this.away);
+    if (far > 0) this.thump(P.stepsThud * far * soft * (running > 0.5 ? 1.35 : 1) * (0.8 + Math.random() * 0.4), 88 + Math.random() * 14, 0.13, 0.5, undefined, this.out.pasos);
     const gravel = surface === 'gravel';
     if (this.samples) {
       const run = running > 0.5;
@@ -1813,7 +1839,7 @@ export class ProtoAudio {
       // La arena grabada sirve de base; la superficie cambia el tono.
       const rate = (surface === 'rock' ? 1.18 : surface === 'landing' ? 1.06 : 1) * (0.93 + Math.random() * 0.14);
       // Caminando, pasos discretos; empujando, el pie se clava con más peso.
-      const gain = (pushing ? 0.32 : run ? 0.25 : 0.17) * (0.85 + Math.random() * 0.3);
+      const gain = (pushing ? 0.32 : run ? 0.25 : 0.17) * (0.85 + Math.random() * 0.3) * soft;
       this.play(buf, gain, rate, { lowpass: surface === 'rock' ? 2500 : undefined, dest: this.out.pasos });
       // En el pedregal, encima, el crujido de piedritas.
       if (gravel) this.burst({ dur: 0.14, gain: 0.04, type: 'bandpass', freq: 3000, q: 0.6, attack: 0.01, dest: this.out.pasos });
@@ -1828,6 +1854,22 @@ export class ProtoAudio {
       attack: 0.01,
       dest: this.out.pasos,
     });
+  }
+
+  /**
+   * Lejos de la piedra, los pasos se vuelven latidos (Juan): un pie es el
+   * "lub" y el otro el "dub"; caminando, ~60 por minuto. El primero sale un
+   * poco tarde, así el ritmo cojea como el de un corazón y no es parejo como
+   * el de los pasos. Si se queda quieto, se calla.
+   */
+  private heartStep(k: number, running: number): void {
+    const now = this.ctx.currentTime;
+    const gap = clamp(now - this.heartStepAt, 0.25, 0.6);
+    this.heartStepAt = now;
+    this.heartFoot = !this.heartFoot;
+    const g = P.stepsHeart * k * lerp(0.16, 0.24, clamp(running, 0, 1)) * (0.92 + Math.random() * 0.16);
+    if (this.heartFoot) this.thump(g, 54, 0.17, 0.22, now + gap * 0.24 * k, this.out.corazon);
+    else this.thump(g * 0.65, 46, 0.14, 0.18, now, this.out.corazon);
   }
 
   /** Agotado: una exhalación larga y pesada (las manos siguen en la piedra). */
@@ -1851,7 +1893,9 @@ export class ProtoAudio {
     // Se oye según lo acelerado que está: al soltar, el pulso se va
     // espaciando y recién cerca del reposo deja de oírse.
     const racing = clamp((above - 12) / 45, 0, 1) ** 1.1 * 0.45;
-    const g = Math.max(tired, racing);
+    // En lo negro, andando, el corazón son los pasos (heartStep).
+    const walking = this.ctx.currentTime - this.heartStepAt < 1.2 ? smoothstep(0.6, 0.97, this.away) : 0;
+    const g = Math.max(tired, racing) * (1 - walking);
     if (g < 0.01) return;
     const t = this.ctx.currentTime;
     const thud = 0.25 * clamp(racing * 2.2, 0, 1);
@@ -1941,19 +1985,16 @@ export class ProtoAudio {
 
     // Respiración: tranquila → audible → jadeo.
     if (now >= this.nextBreath && now >= this.voiceEnd) {
-      // La correa: respiración pesada y lenta, de agotamiento, aunque no lo esté.
       // Al soltar después de un esfuerzo sigue jadeando y se va calmando.
       const recovering = f.pushing ? 0 : 0.95 * this.exertion;
-      const calm = lerp(4.2, 1.0, Math.pow(Math.max(f.fatigue, recovering * 0.8), 0.8));
-      const period = lerp(calm, 3.4, f.leash);
+      const period = lerp(4.2, 1.0, Math.pow(Math.max(f.fatigue, recovering * 0.8), 0.8));
       const effort = Math.max(Math.pow(f.fatigue, 1.2), 0.6 * clamp(f.strain, 0, 1), recovering);
-      const vol = Math.max(lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1), 0.17 * f.leash);
-      // Con esfuerzo alto (o la correa), jadeo grabado en vez del soplido.
-      const heavy = Math.max(effort, 0.9 * f.leash);
-      if (this.samples && heavy > 0.45) {
-        const k = clamp((heavy - 0.45) / 0.55, 0, 1);
+      const vol = lerp(0.012, 0.16, effort) * (f.pushing ? 1.2 : 1);
+      // Con esfuerzo alto, jadeo grabado en vez del soplido.
+      if (this.samples && effort > 0.45) {
+        const k = clamp((effort - 0.45) / 0.55, 0, 1);
         // Muy cansado: respiraciones más hondas y largas, no más cortas.
-        const rate = lerp(1.02, 0.86, Math.pow(Math.max(f.fatigue, recovering), 0.8)) * lerp(1, 0.86, f.leash) * (0.94 + Math.random() * 0.12);
+        const rate = lerp(1.02, 0.86, Math.pow(Math.max(f.fatigue, recovering), 0.8)) * (0.94 + Math.random() * 0.12);
         const dyn = 0.8 + Math.random() * 0.35;
         const d = this.voicePlay(this.pick(this.samples.pant), lerp(0.25, 0.8, k) * (f.pushing ? 1.1 : 1) * dyn, rate, 3000 + Math.random() * 5000);
         this.nextBreath = now + d + lerp(0.7, 0.05, k) * (0.8 + Math.random() * 0.4);
