@@ -200,13 +200,19 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inContact = s.phase === 'contact' ? 1 : 0;
   const fMax = Math.max(1, P.handForce);
   const side = ((s.forceR - s.forceL) / fMax) * inContact;
+  // El hombro (Espacio): cargando, la cabeza baja entre los brazos; al soltar,
+  // entra un hombro y la vista se ladea con él. Cuánto va para atrás o se
+  // mete el cuerpo lo dan los codos (hands.ts).
+  const heaveBack = inContact * Math.max(0, -s.heaveLean);
+  const heaveIn = inContact * Math.max(0, s.heaveLean);
+  const heaveDown = heaveBack * 0.1 + heaveIn * 0.05;
   // Girándola, el torso rota con el esfuerzo: el hombro que empuja entra,
   // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
   // que empuja.
   const torso = s.twistLoad * inContact;
-  const shift = side * 0.06 + torso * 0.05 + gSide * 0.05 + buffet;
-  const roll = -side * 0.025 - torso * 0.02 - gSide * 0.03;
-  const torsoYaw = torso * 0.06;
+  const shift = heaveIn * s.heaveSide * 0.06 + side * 0.06 + torso * 0.05 + gSide * 0.05 + buffet;
+  const roll = -heaveIn * s.heaveSide * 0.075 - side * 0.025 - torso * 0.02 - gSide * 0.03;
+  const torsoYaw = torso * 0.06 + heaveIn * s.heaveSide * 0.05;
   const strainDip = Math.min(1, s.strain) * 0.05 * inContact;
 
   // Cayendo o tirado, a ras del suelo (la posición rodando la pone `tumbleCam`).
@@ -227,7 +233,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - slipDrop - s.balk * 0.12 - give * 0.055,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - heaveDown - slipDrop - s.balk * 0.12 - give * 0.055,
     s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
   );
 
@@ -254,7 +260,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
+  tmpEuler.set(s.pitch - dip - heaveBack * 0.07 - heaveIn * 0.04 + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al

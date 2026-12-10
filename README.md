@@ -18,6 +18,8 @@ pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
 **Controles:** mantener W empuja con las dos manos · clic izquierdo o
 derecho la gira sobre su eje (para elegir con qué cara rueda) ·
+Espacio mantenido carga el cuerpo y al soltarlo mete el hombro (para pasar
+una cara cuando se traba) ·
 sin la piedra, en lo muy empinado se resbala (y se cae rodando si va
 rápido) · escalar: cada clic (izquierdo o derecho) lleva esa mano a donde
 se mira, hasta donde llega el brazo (mirando arriba agarra arriba, mirando

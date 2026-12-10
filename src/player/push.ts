@@ -212,6 +212,43 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
   s.pos = { x: target.x, y: heightAt(target.x, target.z), z: target.z };
 }
 
+/**
+ * El hombro (Espacio). Mantenido, el cuerpo se echa atrás y carga mientras
+ * las manos sostienen; al soltar, se mete entero contra la piedra: un empujón
+ * corto, encima de las manos. La fuerza crece más rápido que lo que cuesta:
+ * a toques no sirve. (Frenar la piedra que se viene es cosa de las manos, no
+ * de esta tecla: Juan, 2026-12-09.)
+ */
+function updateHeave(s: PlayerState, intent: Intent, able: boolean, dt: number, events: SimEvent[]): void {
+  s.heaveT = Math.max(0, s.heaveT - dt);
+  s.heaveRest = Math.max(0, s.heaveRest - dt);
+  const held = !!intent.body && able;
+  if (held && s.heaveRest <= 0 && s.heaveT <= 0) {
+    if (s.heaveLoad === 0) events.push({ type: 'heaveLoad' });
+    s.heaveLoad = Math.min(1, s.heaveLoad + dt / P.heaveCharge);
+  } else if (s.heaveLoad > 0 && !held) {
+    // Soltó (si los controles se trabaron o no puede más, se deshace sin empujar).
+    if (able && intent.body === false) {
+      s.heaveK = Math.pow(s.heaveLoad, 1.6);
+      s.heaveT = P.heaveSeconds;
+      s.heaveSide = Math.floor(s.stepPhase / Math.PI) % 2 ? 1 : -1;
+      if (s.heaveLoad > 0.6) s.heaves++;
+      s.heaveRest = P.heaveSeconds + P.heaveRest;
+      if (P.fatigueEnabled) s.fatigue = Math.min(1, s.fatigue + P.heaveCost * (0.25 + 0.75 * s.heaveLoad));
+      events.push({ type: 'heave', strength: s.heaveK * (1 - s.weak) });
+    }
+    s.heaveLoad = 0;
+  }
+  // Trabada un rato, el cuerpo lo insinúa solo: se echa un poco atrás, como
+  // buscando envión, y vuelve (solo se ve; hasta que aprende a usarlo).
+  const stalled = s.pushing && s.heaves < 3 && s.strain > 0.5 && Math.abs(s.rockSpeedAlong) < 0.06;
+  s.stallT = stalled ? s.stallT + dt : Math.max(0, s.stallT - dt * 3);
+  const h = (s.stallT - 2) % 4.5;
+  const hint = s.stallT > 2 && h < 1 ? 0.4 * Math.sin(Math.PI * h) : 0;
+  const lean = s.heaveT > 0 ? s.heaveK * (1 - 0.6 * s.weak) : -Math.max(s.heaveLoad, hint);
+  s.heaveLean += (lean - s.heaveLean) * (1 - Math.exp(-dt * (s.heaveT > 0 ? 16 : 6)));
+}
+
 /** Lógica por cuadro en contacto con la piedra (o acercándose a ella). */
 /** s que las manos aguantan sin soltarla por una ráfaga (ver updateContact). */
 let gustHold = 0;
@@ -263,8 +300,10 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   s.twist += (twistWant - s.twist) * (1 - Math.exp(-dt / P.twistRise));
   if (Math.abs(s.twist) < 0.01 && twistWant === 0) s.twist = 0;
   if ((left || right) && s.freeLook) s.freeLook = false;
-  // De rodillas: tampoco, hasta haberse levantado.
-  const wantsPush = (left || right) && !s.exhausted && !s.collapsed && s.kneel < 0.15;
+  updateHeave(s, intent, able, dt, events);
+  // De rodillas: tampoco, hasta haberse levantado. Cargando el cuerpo, las
+  // manos solo sostienen.
+  const wantsPush = (left || right) && s.heaveLoad === 0 && !s.exhausted && !s.collapsed && s.kneel < 0.15;
 
   // Se le aflojan las piernas: agotado en pendiente, si insiste en empujar
   // (o se agota en plena flojera), cae de rodillas contra la piedra. Las
@@ -576,6 +615,7 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number, _events: Si
 
 /** Suelta las dos manos (al soltar la piedra o perderla). */
 function letGo(s: PlayerState): void {
+  s.heaveLoad = s.heaveT = s.heaveLean = s.stallT = 0;
   s.collapsed = false; // sin la piedra, se levanta
   for (const g of s.grips) {
     g.planted = false;
@@ -735,6 +775,19 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       if (i === 0) s.forceL = load;
       else s.forceR = load;
     }
+  }
+  // El hombro: entra rápido y afloja al final; pierde lo mismo que las manos
+  // por la flojera, el barro o un pie que resbala.
+  if (holding && s.heaveT > 0) {
+    const u = 1 - s.heaveT / P.heaveSeconds;
+    const along = v.x * dx + v.y * dy + v.z * dz;
+    const F =
+      P.heaveForce * s.heaveK * smoothstep(0, 0.12, u) * (1 - smoothstep(0.75, 1, u)) *
+      (handForceMax(s) / P.handForce) * difficulty().force * clamp(1 - along / P.heaveSpeed, 0, 1);
+    const at = { x: com.x - hx * 0.5, y: com.y + P.heaveUp, z: com.z - hz * 0.5 };
+    rock.applyImpulseAtPoint({ x: dx * F * dt, y: dy * F * dt, z: dz * F * dt }, at, true);
+    s.forceL += F / 2;
+    s.forceR += F / 2;
   }
   // Cuánto par hacen de verdad las manos (para el cuerpo y la vista).
   s.twistLoad = s.twist !== 0 ? clamp(twistLoad * Math.sign(s.twist), 0, 1) * Math.sign(s.twist) : 0;

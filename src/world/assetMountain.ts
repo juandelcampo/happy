@@ -166,6 +166,38 @@ export async function assetTerrain(): Promise<TerrainDef> {
         if (k > 0) H[iz * N + ix] += (y - H[iz * N + ix]) * k;
       }
   };
+  // Un descanso en la subida al rellano 3 (Juan, 2026-12-09): un escalón de
+  // unos metros, apenas hundido, donde la piedra se queda sola. Lo que se
+  // aplana ahí se reparte en el resto de la subida, sin un paredón arriba.
+  // Desde (x, z) mirando a `yawDeg` (como en F8): rehace la subida entre `from` y
+  // `to` m, con el escalón en `at`, de `len` m de largo.
+  const ledge = (x: number, z: number, yawDeg: number, from: number, to: number, at: number, len: number) => {
+    const yaw = (yawDeg * Math.PI) / 180, ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+    const base: number[] = [];
+    for (let d = from; d <= to; d++) base.push(heightAt(x + ux * d, z + uz * d));
+    const orig = (d: number) => { const f = Math.min(to - from - 0.001, Math.max(0, d - from)), i = Math.floor(f); return base[i] + (base[i + 1] - base[i]) * (f - i); };
+    const y0 = orig(from), y1 = orig(to), g = (y1 - y0) / (to - from - len);
+    const line = (d: number) => y0 + g * (d < at - len / 2 ? d - from : d > at + len / 2 ? d - from - len : at - len / 2 - from);
+    const next = new Map<number, number>();
+    const R = 16, mx = x + ux * (from + to) / 2, mz = z + uz * (from + to) / 2, c = Math.ceil(((to - from) / 2 + R) / CELL);
+    const cx = Math.round((mx + EXT) / CELL), cz = Math.round((mz + EXT) / CELL);
+    for (let iz = cz - c; iz <= cz + c; iz++)
+      for (let ix = cx - c; ix <= cx + c; ix++) {
+        const dx = ix * CELL - EXT - x, dz = iz * CELL - EXT - z;
+        const d = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
+        if (d < from || d > to || lat > R) continue;
+        const i = iz * N + ix;
+        const near = 1 - smoothstep(len / 2, len / 2 + 5, Math.abs(d - at));
+        // En el escalón, parejo también de costado y con el medio apenas hundido.
+        const flat = near * (1 - smoothstep(2.5, 9, lat));
+        const ends = smoothstep(from, from + 4, d) * (1 - smoothstep(to - 4, to, d));
+        const h1 = H[i] + (line(d) - orig(d)) * ends * (1 - smoothstep(4, R, lat));
+        const dip = 0.25 * (1 - smoothstep(0, 3, Math.hypot(d - at, lat)));
+        next.set(i, h1 + (line(d) - h1) * flat - dip);
+      }
+    for (const [i, h] of next) H[i] = h;
+  };
+  ledge(-268.2 * BIG, 166.9 * BIG, -24, 2, 52, 24, 6);
   pad(START.x, START.z, 5, 6);
   for (const l of STOPS) pad(l.x, l.z, 5, 6);
   pad(SEAT.x, SEAT.z, 2, 4);

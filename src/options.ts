@@ -16,6 +16,7 @@ const KEYS: [Text | string, Text][] = [
   ['A · D', L('de costado', 'sidestep')],
   [L('mouse', 'mouse'), L('mirar y dirigir el empuje', 'look and steer the push')],
   [L('clic izq. · der.', 'left · right click'), L('girar la piedra sobre su eje · sin ella, escalar alternando', 'turn the rock on its axis · without it, climb hand over hand')],
+  [L('espacio', 'space'), L('cargar el cuerpo (mantener) y meter el hombro (soltar)', 'load your weight (hold) and heave (release)')],
   ['Shift', L('correr', 'run')],
   ['Esc', L('pausa', 'pause')],
 ];

@@ -861,10 +861,11 @@ async function main(): Promise<void> {
           run: input.isDown('ShiftLeft') || input.isDown('ShiftRight'),
           handL: input.isDown('Mouse0') || fakeClick === 0,
           handR: input.isDown('Mouse2') || fakeClick === 1,
+          body: input.isDown('Space'),
         };
     if (first) fakeClick = -1;
     // Antes de que caiga la piedra no hay nada que empujar.
-    if (arrival && !arrival.rockReady) intent.push = intent.handL = intent.handR = intent.leave = false;
+    if (arrival && !arrival.rockReady) intent.push = intent.handL = intent.handR = intent.leave = intent.body = false;
 
     if (first && !freeCam.on && !leashLocked(leash) && ascent.phase !== 'end') {
       const k = settings.sensitivity;
@@ -892,7 +893,7 @@ async function main(): Promise<void> {
     switch (s.phase) {
       case 'contact':
       case 'engaging':
-        updateContact(s, ph, ascent.pushLocked ? { ...intent, push: false, handL: false, handR: false, leave: false } : intent, dt, events);
+        updateContact(s, ph, ascent.pushLocked ? { ...intent, push: false, handL: false, handR: false, leave: false, body: undefined } : intent, dt, events);
         if (s.phase === 'contact' && s.pushing) {
           advanceSteps(s, Math.hypot(s.pos.x - before.x, s.pos.z - before.z), events);
         }
@@ -1006,6 +1007,8 @@ async function main(): Promise<void> {
       else if (e.type === 'step') audio.step(e.surface, e.pushing, e.running);
       else if (e.type === 'exhausted') audio.exhausted();
       else if (e.type === 'catch') audio.catchRock(e.strength);
+      else if (e.type === 'heaveLoad') audio.heaveLoad();
+      else if (e.type === 'heave') audio.heave(e.strength);
       else if (e.type === 'knocked') audio.knocked();
       else if (e.type === 'hit') {
         // Cayendo: golpes contra el suelo y las rocas.
@@ -1019,6 +1022,8 @@ async function main(): Promise<void> {
         audio.exhausted();
       }
     }
+
+    if (s.heaveLoad > 0) audio?.holdBreath();
 
     const t = ph.rock.translation();
     const rw = ph.rock.angvel();

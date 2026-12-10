@@ -165,3 +165,61 @@ describe('la correa', () => {
     assert.equal(sim.leash!.phase, 'none');
   });
 });
+
+describe('el hombro (Espacio)', () => {
+  /** Sostiene 1 s, carga `hold` s, suelta y sigue 2 s sin W: cuánto avanza y lo más rápido que va. */
+  const heave = (seg: number, hold: number) => {
+    const sim = simAtRock(0, SEG(seg) + 4);
+    run(sim, 1, () => idle({ body: false }));
+    const z0 = sim.ph.rock.translation().z;
+    let top = 0;
+    const watch = (body: boolean) => (x: Sim) => {
+      top = Math.max(top, x.s.rockSpeed);
+      return idle({ body });
+    };
+    const ev = [...run(sim, hold, watch(true)), ...run(sim, 2, watch(false))];
+    return { ev, sim, top, d: sim.ph.rock.translation().z - z0 };
+  };
+
+  for (const seg of [1, 3, 5, 7]) {
+    test(`tramo ${seg}: cargado, la mueve cuesta arriba sin dispararla ni perderla`, () => {
+      const { ev, sim, top, d } = heave(seg, 1);
+      assert.ok(ev.some((e) => e.type === 'heave'));
+      assert.ok(!ev.some((e) => e.type === 'escape'), 'se escapó');
+      assert.equal(sim.s.phase, 'contact');
+      assert.ok(d > 0.1, `avanzó ${d.toFixed(2)} m`);
+      assert.ok(top < 1.8, `llegó a ${top.toFixed(2)} m/s`);
+    });
+  }
+
+  test('un toque casi no la mueve', () => {
+    assert.ok(heave(5, 0.1).d < heave(5, 1).d * 0.5);
+  });
+
+  test('si los controles se traban cargando, no empuja', () => {
+    const sim = simAtRock(0, SEG(5) + 4);
+    run(sim, 1, () => idle({ body: false }));
+    run(sim, 1, () => idle({ body: true }));
+    assert.ok(sim.s.heaveLoad > 0.5);
+    const ev = run(sim, 1, () => idle());
+    assert.ok(!ev.some((e) => e.type === 'heave'));
+    assert.equal(sim.s.heaveLoad, 0);
+  });
+
+  test('trabada un rato, el cuerpo lo insinúa solo (y deja de hacerlo cuando ya lo usó)', () => {
+    const back = (heaves: number) => {
+      const sim = simAtRock(0, SEG(5) + 4);
+      sim.s.heaves = heaves;
+      sim.ph.rock.setLinearDamping(200); // trabada de verdad
+      sim.ph.rock.setAngularDamping(200);
+      let min = 0;
+      run(sim, 8, (x) => {
+        min = Math.min(min, x.s.heaveLean);
+        return idle({ push: true, body: false });
+      });
+      return min;
+    };
+    assert.ok(back(0) < -0.15, `se echó atrás ${back(0).toFixed(2)}`);
+    assert.ok(back(3) > -0.01);
+  });
+});

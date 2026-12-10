@@ -10,8 +10,13 @@ import {
 import { type Intent, type PlayerState, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { updateWalk } from '../src/player/walk.ts';
 import { updateWear } from '../src/player/wear.ts';
+import { settings } from '../src/settings.ts';
 import { rampTerrain } from '../src/world/course.ts';
 import { type TerrainDef, heightAt, setTerrain } from '../src/world/terrain.ts';
+
+// Las medidas de las pruebas se tomaron con estos multiplicadores (la normal
+// hasta el 2026-12-09, hoy la difícil).
+settings.difficulty = 'dificil';
 
 export const DT = 1 / 30; // el juego corre a 30 cuadros
 

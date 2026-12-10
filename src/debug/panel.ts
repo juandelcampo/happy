@@ -137,6 +137,14 @@ export class DebugPanel {
     push.add(P, 'turnRate', 0.1, 3, 0.05).name('giro cuerpo');
     push.add(P, 'steerRate', 0.1, 3, 0.05).name('giro con A/D');
 
+    const sh = g.addFolder('Hombro (Espacio)');
+    sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');
+    sh.add(P, 'heaveSeconds', 0.1, 1.5, 0.05).name('dura (s)');
+    sh.add(P, 'heaveCharge', 0.2, 2, 0.05).name('carga en (s)');
+    sh.add(P, 'heaveRest', 0, 2, 0.05).name('espera entre uno y otro (s)');
+    sh.add(P, 'heaveUp', -0.3, 0.8, 0.05).name('empuja sobre el centro (m)');
+    sh.add(P, 'heaveCost', 0, 0.2, 0.005).name('cansa');
+
     const rel = g.addFolder('Soltar');
     rel.add(P, 'landingDeg', 0, 10, 0.5).name('rellano bajo (°)');
     rel.add(P, 'holdDamping', 0, 10, 0.1).name('freno al soltar');

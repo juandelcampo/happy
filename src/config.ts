@@ -53,6 +53,14 @@ export const P = {
   twistShare: 1, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
   twistPull: 1, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
   twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
+  // El hombro (Espacio): mantener carga el cuerpo, soltar lo mete en la piedra.
+  heaveForce: 20000, // N del hombro, a plena carga (encima de las manos)
+  heaveSeconds: 0.8, // s que dura el empujón
+  heaveCharge: 0.9, // s hasta cargar del todo
+  heaveRest: 0.5, // s hasta poder cargar otra vez
+  heaveSpeed: 1.3, // m/s: si la piedra ya va a esto, el hombro no suma
+  heaveUp: 0.55, // m sobre el centro de la piedra donde empuja (la ayuda a volcar)
+  heaveCost: 0.1, // cansancio que cuesta uno a plena carga
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar

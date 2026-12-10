@@ -1498,6 +1498,32 @@ export class ProtoAudio {
     this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600, dest: this.out.quejidos });
   }
 
+  /** Cargar el cuerpo: toma aire hondo y lo aguanta (holdBreath) hasta soltar. */
+  heaveLoad(): void {
+    const now = this.ctx.currentTime;
+    this.cutVoice(now);
+    const b = this.burst({ at: now + 0.03, dur: 0.6, gain: 0.11, type: 'bandpass', freq: 1150, freqEnd: 1700, q: 0.8, attack: 0.35, dest: this.out.respiracion });
+    this.setVoice([b.src], [b.g], now + 0.63);
+    this.chestSeg(now, now + 0.6, 'in', 1);
+    this.chestSeg(now + 0.6, now + 1, 'hold', 1);
+    this.heldFrom = now;
+    this.pushTime = 0; // que no suelte el suspiro de dejar de empujar
+    this.holdBreath();
+  }
+
+  /** Por cuadro, cargado: no respira (unos segundos; después no aguanta más). */
+  holdBreath(): void {
+    const now = this.ctx.currentTime;
+    if (now - this.heldFrom < 3.5) this.nextBreath = Math.max(this.nextBreath, now + 0.25);
+  }
+  private heldFrom = 0;
+
+  /** Meter el hombro: el golpe sordo del cuerpo contra la piedra y el esfuerzo. */
+  heave(strength: number): void {
+    this.thump(0.2 + 0.45 * strength, 52, 0.28, 0.45, undefined, this.out.cuerpo);
+    if (strength > 0.25) this.grunt(0.45 + 0.4 * strength, 0.4, 1, { urgent: true, effort: 0.4 + 0.6 * strength });
+  }
+
   /** La piedra pasa y lo aparta de un golpe. */
   knocked(): void {
     this.thump(0.5, 60, 0.3, 0.6, undefined, this.out.cuerpo);
