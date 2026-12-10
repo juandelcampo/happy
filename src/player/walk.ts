@@ -371,7 +371,7 @@ function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [number, 
   for (const b of BLOCKERS) [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r);
   for (const f of FALLEN) [nx, nz] = pushOut(nx, nz, f.x, f.z, f.r + 0.35);
   for (const b of PROP_BLOCKERS) {
-    if (Math.abs(b.x - nx) > 4 || Math.abs(b.z - nz) > 4) continue;
+    if (Math.abs(b.x - nx) > b.r + 1 || Math.abs(b.z - nz) > b.r + 1) continue;
     [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r + 0.35);
   }
   for (const o of terrain().obstacles) {

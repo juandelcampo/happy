@@ -27,6 +27,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
   [L('la nieve', 'the snow'), L('“Snow Material” de Rares Orza', '“Snow Material” by Rares Orza'), 'CC BY 4.0'],
   [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],
+  [L('el bebé de piedra', 'the stone baby'), L('“Reachy-Stone Baby Series” de Carriage Way Cemetery', '“Reachy-Stone Baby Series” by Carriage Way Cemetery'), 'CC BY 4.0'],
   [L('el cuerpo de la sombra', 'the shadow’s body'), L('assetfactory (cuerpo) · Quaternius (movimientos)', 'assetfactory (body) · Quaternius (motion)'), 'Sketchfab Standard · CC0'],
   [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la silla, el vino y el equipo', 'the chair, the wine and the stereo'), 'wamala · Sakthivel G · tomasl', 'Sketchfab · CC BY 4.0'],
@@ -46,9 +47,9 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
   { head: L('música', 'music'), from: 2, to: 5, at: 18, until: 24.5 },
-  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 14, at: 25.3, until: 33.8 },
-  { head: L('sonido', 'sound'), from: 14, to: 21, at: 34.6, until: 43.8 },
-  { head: null, from: 21, to: 22, at: 44.8, until: 49.5 },
+  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 16, at: 25.3, until: 33.8 },
+  { head: L('sonido', 'sound'), from: 16, to: 23, at: 34.6, until: 43.8 },
+  { head: null, from: 23, to: 24, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {

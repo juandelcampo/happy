@@ -18,6 +18,8 @@ import { slabModel } from './scene.ts';
 
 /** m: más lejos que esto no se dibujan (la niebla ya los tapó). */
 const FAR = 220;
+/** s: lo que tarda en salir de la bruma lo que tiene `reveal`. */
+const REVEAL_SECONDS = 5;
 
 /** Partes que sobran de algunos modelos (el piso blanco de la foto de Sketchfab). */
 const HIDE: Partial<Record<PropKey, RegExp>> = {
@@ -137,9 +139,11 @@ function flattenParapet(model: THREE.Group): void {
  * proyectada desde los tres ejes en coordenadas del mundo, a la misma
  * escala que en la pared, así la casa parece tallada en la misma piedra.
  * `color`: el de la pared de al lado (como los vértices del terreno).
+ * `own`: la textura del modelo, sólo su claro y oscuro (una estatua escaneada
+ * trae ahí las grietas y los huecos), también como relieve de `relief` m.
  */
 let cliffTex: { map: THREE.Texture; arm: THREE.Texture } | null = null;
-export function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
+export function carvedMaterial(color: THREE.Color, own: THREE.Texture | null = null, relief = 0): THREE.MeshStandardMaterial {
   if (!cliffTex) {
     const loader = new THREE.TextureLoader();
     const tex = (name: string, srgb: boolean) => {
@@ -152,6 +156,11 @@ export function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
     cliffTex = { map: tex('marble_cliff_03_diff_1k.jpg', true), arm: tex('marble_cliff_03_arm_1k.jpg', false) };
   }
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 });
+  if (own) {
+    own.anisotropy = 8;
+    mat.map = mat.bumpMap = own;
+    mat.bumpScale = relief;
+  }
   const { map, arm } = cliffTex;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.cliffMap = { value: map };
@@ -175,7 +184,12 @@ export function carvedMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
         vec3 tRock = side * cliffGain * mix(1.0, ao, 0.8);
         vec3 over = max(tRock - 1.0, 0.0);
         tRock = min(tRock, vec3(1.0)) + over / (1.0 + over * 1.4);
-        diffuseColor.rgb *= tRock;`,
+        diffuseColor.rgb *= tRock;
+        #ifdef USE_MAP
+          // Su color no (trae la luz de la foto: un lado azul, el otro marrón).
+          float own = sqrt(dot(texture2D(map, vMapUv).rgb, vec3(0.2126, 0.7152, 0.0722)));
+          diffuseColor.rgb *= clamp(own / 0.33, 0.15, 1.9);
+        #endif`,
       );
   };
   return mat;
@@ -525,7 +539,8 @@ function visibleUp(o: THREE.Object3D): boolean {
 
 export class Props {
   readonly group = new THREE.Group();
-  private items: { r: Resolved; obj: THREE.Object3D | null }[] = [];
+  private items: { r: Resolved; obj: THREE.Object3D | null; shown?: number }[] = [];
+  private lastT = 0;
   /** Las que van apoyadas sobre algo (no sobre el suelo): dónde. */
   private perched = new Map<string, { x: number; y: number; z: number }>();
   /** Los que llevan una frase tallada, cuando ya están puestos (inscriptions.ts). */
@@ -616,10 +631,13 @@ export class Props {
         T.colorAt(r.x + Math.cos(a) * R, r.z + Math.sin(a) * R, 70, rgb, y);
         for (let j = 0; j < 3; j++) sum[j] += rgb[j] / 8;
       }
-      const mat = carvedMaterial(new THREE.Color().setRGB(sum[0], sum[1], sum[2]));
+      const tone = new THREE.Color().setRGB(sum[0], sum[1], sum[2]);
+      const mat = p.relief ? null : carvedMaterial(tone);
       inner.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh) m.material = mat;
+        if (!m.isMesh) return;
+        m.material = mat ?? carvedMaterial(tone, (m.material as THREE.MeshStandardMaterial).map, p.relief);
+        if (p.reveal) m.material.transparent = true; // aparece de a poco (update)
       });
     }
     // Volcado alrededor de su base.
@@ -682,6 +700,15 @@ export class Props {
   addColliders(ph: Physics): void {
     const R = ph.R;
     for (const { r } of this.items) {
+      // Lo grande, en la ladera: de lo más bajo a bien arriba de lo más alto
+      // de su pie (con un cilindro bajo, la piedra le pasaba por encima).
+      for (const c of r.place.blocks ?? []) {
+        const low = groundUnder(c.x, c.z, c.r) - 1;
+        let high = heightAt(c.x, c.z);
+        for (let i = 0; i < 12; i++) high = Math.max(high, heightAt(c.x + Math.cos((i / 6) * Math.PI) * c.r, c.z + Math.sin((i / 6) * Math.PI) * c.r));
+        const half = (high + 5 - low) / 2;
+        ph.world.createCollider(R.ColliderDesc.cylinder(half, c.r).setTranslation(c.x, low + half, c.z).setFriction(0.8));
+      }
       const b = r.place.block;
       if (!b) continue;
       const y = groundUnder(r.x, r.z, b);
@@ -698,6 +725,8 @@ export class Props {
   update(cam: THREE.Vector3, sky?: THREE.Color): void {
     // El agua: lo hondo, oscuro y del color del cielo (de noche, negro); las ondas.
     const t = performance.now() / 1000;
+    const dt = Math.min(0.1, t - this.lastT);
+    this.lastT = t;
     for (const w of LAKES) {
       // Lejos no se ve el reflejo: no se calcula (es dibujar todo otra vez).
       const e = w.matrixWorld.elements;
@@ -714,7 +743,22 @@ export class Props {
     for (const it of this.items) {
       if (!it.obj) continue;
       const d = Math.hypot(it.r.x - cam.x, it.r.z - cam.z);
-      it.obj.visible = d < FAR;
+      const near = it.r.place.reveal;
+      if (near === undefined) {
+        it.obj.visible = d < FAR;
+        continue;
+      }
+      // Ya visto, aguanta un poco más lejos (que no titile en el borde).
+      const on = d < (it.shown ? near * 1.2 : near);
+      const was = it.shown;
+      it.shown = was === undefined ? Number(on) : Math.min(1, Math.max(0, was + (on ? dt : -dt) / REVEAL_SECONDS));
+      it.obj.visible = it.shown > 0;
+      if (it.shown === was) continue;
+      const k = it.shown * it.shown * (3 - 2 * it.shown);
+      it.obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) (m.material as THREE.Material).opacity = k;
+      });
     }
   }
 }
