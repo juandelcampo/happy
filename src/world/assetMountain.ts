@@ -230,10 +230,13 @@ export async function assetTerrain(): Promise<TerrainDef> {
   const ring = ringAround(START.x, START.z, towards(START, STOPS[0]));
   // El muñón bajo (3 m) se veía como un palito: del alto de las otras.
   for (const p of ring) if (p.size < 4 && !p.tilt && p.block === 0.9) p.size = 9.4;
-  // La columna caída hace mucho (acostada en la ronda, medio enterrada): la
-  // primera frase, del lado de adentro del anillo.
-  const fallen = ring.find((p) => p.tilt?.[0] === Math.PI / 2 && p.size === 9.1);
-  if (fallen) fallen.carve = { phrase: 'hope', from: { x: START.x, z: START.z } };
+  // La invocación (Juan, 2026-12-10): un verso por columna, del lado de
+  // adentro. Se lee en ronda desde el hueco de la montaña (los índices, en el
+  // orden de RING); el último, en el muñón de la que rompe la piedra (0). Lo
+  // que se le partió (1) no lleva nada.
+  [2, 3, 4, 5, 6, 7, 8, 0].forEach((k, i) => {
+    ring[k].carve = { phrase: `call${i + 1}`, from: { x: START.x, z: START.z } };
+  });
   // La silla de plástico mirando afuera, el vino a un costado y el equipo al
   // otro, apenas girado: de ahí sale la canción (main.ts: placeMusic).
   const look = (SEAT.look * Math.PI) / 180;

@@ -10,13 +10,15 @@ let nextId = 0;
 interface Job {
   lines: string[];
   wear: number;
+  height: number;
+  sand: boolean;
   fill: (pixels: Uint8ClampedArray<ArrayBuffer>) => void;
 }
 const pending = new Map<number, Job>();
 
 /** Sin trabajador: acá mismo, de a una, cuando haya un momento libre. */
 function carveHere(job: Job): void {
-  setTimeout(() => job.fill(carvePixels(job.lines, job.wear)), 0);
+  setTimeout(() => job.fill(carvePixels(job.lines, job.wear, job.height, job.sand)), 0);
 }
 
 function getWorker(): Worker | null {
@@ -43,25 +45,26 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-/** Lo grabado en `lines`, gastado `wear` (0..1). */
-export function carvedText(lines: string[], wear: number): THREE.CanvasTexture {
+/** Lo grabado en `lines`, gastado `wear` (0..1). `tall`: cara cuadrada (el doble de alta). `sand`: arena clara en los surcos. */
+export function carvedText(lines: string[], wear: number, tall = false, sand = false): THREE.CanvasTexture {
+  const height = tall ? CARVING_H * 2 : CARVING_H;
   const canvas = document.createElement('canvas');
   canvas.width = CARVING_W;
-  canvas.height = CARVING_H;
+  canvas.height = height;
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const fill = (pixels: Uint8ClampedArray<ArrayBuffer>) => {
-    canvas.getContext('2d')!.putImageData(new ImageData(pixels, CARVING_W, CARVING_H), 0, 0);
+    canvas.getContext('2d')!.putImageData(new ImageData(pixels, CARVING_W, height), 0, 0);
     tex.needsUpdate = true;
     tex.userData.carved = true;
   };
-  const job = { lines, wear, fill };
+  const job = { lines, wear, height, sand, fill };
   const w = getWorker();
   if (w) {
     const id = nextId++;
     pending.set(id, job);
-    w.postMessage({ id, lines, wear });
+    w.postMessage({ id, lines, wear, height, sand });
   } else carveHere(job);
   return tex;
 }

@@ -160,10 +160,84 @@ const PHRASES: { at: number; greek: string[]; sub: Text; pose: Pose; size: numbe
 /**
  * Las frases talladas en las columnas de la montaña del juego (Juan,
  * 2026-12-07): la clave es la de `carve` en propPlaces.ts.
+ * `verse`: texto largo, en una cara cuadrada y con arena en los surcos.
  */
-const CARVED: Record<string, { greek: string[]; sub: Text; wear: number }> = {
-  // Menos gastada: sobre la piedra manchada de la columna casi no se veía.
-  hope: { greek: ['ΑΦΕΣ ΠΑΣΑΝ ΕΛΠΙΔΑ', 'Ω ΣΥ Ο ΩΘΩΝ'], sub: L('Abandona toda esperanza, tú que empujas.', 'Abandon all hope, ye who push.'), wear: 0.2 },
+const CARVED: Record<string, { greek: string[]; sub: Text; wear: number; verse?: boolean }> = {
+  // La invocación del anillo del principio, un verso por columna (el texto es
+  // de Juan). Con arena clara en
+  // los surcos: en hueco oscuro no se veían sobre estas columnas casi negras.
+  call1: {
+    greek: ['Ω ΣΥ Ο ΕΙΚΗ', 'ΠΛΑΝΩΜΕΝΟΣ ΔΙΑ', 'ΝΥΚΤΟΣ ΑΙΩΝΙΑΣ', 'ΑΛΗΤΑ ΑΡΡΗΤΕ', 'ΚΛΥΘΙ ΗΜΩΝ', 'ΚΑΛΟΥΝΤΩΝ'],
+    sub: L(
+      '¡Tú, que vagas sin rumbo por la noche eterna, errante, innombrable, escucha nuestro llamado!',
+      'You who drift without course through the eternal night, wanderer, unnameable, hear our call!',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call2: {
+    greek: ['ΣΧΙΣΟΝ ΤΟ ΤΟΥ', 'ΟΥΡΑΝΟΥ ΚΑΛΥΜΜΑ', 'ΚΑΙ ΡΙΨΟΝ ΤΟΝ', 'ΣΟΝ ΣΙΔΗΡΟΝ ΕΠΙ', 'ΤΟΝΔΕ ΤΟΝ', 'ΠΕΡΙΒΟΛΟΝ'],
+    sub: L(
+      'Desgarra el velo del cielo y arroja tu hierro sobre este recinto.',
+      'Tear the veil of the sky and hurl your iron upon this enclosure.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call3: {
+    greek: ['ΜΗΔΕΙΣ ΣΕ ΑΣΤΗΡ', 'ΚΑΤΕΧΕΤΩ ΜΗΔΕ', 'ΝΕΦΟΣ ΚΡΥΠΤΕΤΩ', 'ΖΗΤΕΙ ΤΟΝ', 'ΟΦΘΑΛΜΟΝ ΤΩΝΔΕ', 'ΤΩΝ ΕΡΕΙΠΙΩΝ ΚΑΙ', 'ΤΕΛΟΣ ΠΟΙΟΥ ΤΟΥ', 'ΔΡΟΜΟΥ'],
+    sub: L(
+      'Que ninguna estrella te retenga y ninguna nube te oculte; busca el ojo de estas ruinas y hazlo el fin de tu órbita.',
+      'Let no star hold you and no cloud hide you; seek the eye of these ruins and make it the end of your orbit.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call4: {
+    greek: ['ΟΡΚΙΖΩ ΣΕ ΚΑΤΑ', 'ΝΟΜΟΥ ΚΟΝΕΩΣ', 'ΠΑΝΤΑ ΕΣΘΙΟΥΣΗΣ', 'ΚΑΙ ΚΑΤΑ ΣΙΓΗΣ', 'ΕΡΗΜΟΥ ΜΕΝΟΥΣΗΣ', 'ΤΟ ΣΟΝ ΤΡΑΥΜΑ', 'ΚΑΤΑΒΗΘΙ'],
+    sub: L(
+      'Por la ley del polvo que todo lo devora, por el silencio del desierto que aguarda tu herida: ¡desciende!',
+      'By the law of the dust that devours all things, by the silence of the desert that awaits your wound: descend!',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call5: {
+    greek: ['ΡΗΞΟΝ ΤΗΝ ΤΟΥ', 'ΚΟΣΜΟΥ ΣΤΕΓΗΝ', 'ΠΑΤΑΓΩΙ ΠΥΡΟΣ', 'ΕΓΕΙΡΕ ΤΟΥΣ', 'ΝΕΚΡΟΥΣ ΤΗΚΕ ΤΗΝ', 'ΑΜΜΟΝ ΕΞΑΛΕΙΦΕ', 'ΤΑ ΟΝΟΜΑΤΑ ΗΜΩΝ'],
+    sub: L(
+      '¡Rompe el techo del mundo con tu estrépito de fuego! Despierta a los muertos, funde la arena, borra nuestros nombres.',
+      'Break the roof of the world with your crash of fire! Wake the dead, melt the sand, erase our names.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call6: {
+    greek: ['ΚΑΤΑΡΑΤΟΙ ΟΙ', 'ΝΑΟΙ ΟΙ ΣΚΙΑΝ', 'ΚΑΙ ΑΝΑΠΑΥΣΙΝ', 'ΥΠΙΣΧΝΟΥΜΕΝΟΙ', 'ΗΜΕΙΣ ΔΕ ΤΟ', 'ΒΑΡΟΣ ΚΑΛΟΥΜΕΝ', 'ΤΟ ΤΟΥΣ ΕΥΔΟΝΤΑΣ', 'ΕΓΕΙΡΟΝ'],
+    sub: L(
+      'Malditos sean los templos que prometen sombra y descanso; nosotros invocamos el peso que despierta a los dormidos.',
+      'Cursed be the temples that promise shade and rest; we invoke the weight that wakes the sleeping.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call7: {
+    greek: ['ΟΥΚ ΑΝΕΣΙΝ ΟΥΔΕ', 'ΕΛΕΟΝ ΑΙΤΟΥΜΕΝ', 'ΤΩΙ ΗΞΟΝΤΙ Ο', 'ΡΥΘΜΟΣ ΤΟΥ', 'ΒΗΜΑΤΟΣ ΜΟΝΟΣ', 'ΝΟΜΟΣ ΕΣΤΩ ΑΥΤΩΙ'],
+    sub: L(
+      'No pedimos tregua ni clemencia para el que venga: que sea el ritmo de su paso su única ley.',
+      'We ask neither truce nor mercy for the one who comes: let the rhythm of his step be his only law.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
+  call8: {
+    greek: ['ΑΝΔΡΑ ΑΘΕΟΝ ΚΑΙ', 'ΕΡΗΜΟΝ ΑΒΙΟΝ ΣΟΙ', 'ΑΝΑΤΙΘΕΜΕΝ ΛΑΒΕ', 'ΤΑΣ ΧΕΙΡΑΣ', 'ΚΑΜΨΟΝ ΤΟ ΝΩΤΟΝ', 'ΚΑΙ ΠΟΙΕΙ ΑΥΤΟΝ', 'ΑΙΩΝΙΟΝ ΕΝ ΤΩΙ', 'ΩΘΕΙΝ'],
+    sub: L(
+      'Aquí te ofrendamos un hombre sin dioses y un desierto sin vida; toma sus manos, curva su espalda y hazlo eterno en tu empuje.',
+      'Here we offer you a man without gods and a desert without life; take his hands, bend his back and make him eternal in your push.',
+    ),
+    wear: 0.2,
+    verse: true,
+  },
   alone: { greek: ['ΠΩΣ ΕΧΕΙΣ', 'ΜΟΝΟΣ ΩΝ;'], sub: L('¿Qué se siente estar solo?', 'What does it feel like being on your own?'), wear: 0.38 },
   notYours: { greek: ['ΟΥΤΟΣ Ο ΛΙΘΟΣ', 'ΟΥ ΣΟΣ ΕΣΤΙΝ'], sub: L('Esta no es tu piedra.', 'This is not your stone.'), wear: 0.36 },
   doing: {
@@ -276,6 +350,10 @@ interface Face {
   depth?: number;
   /** El arriba del texto, si es otro (una columna: hacia su punta, aunque esté acostada). */
   up?: THREE.Vector3;
+  /** Ancho sobre alto de lo grabado (2 si no se dice). */
+  ratio?: number;
+  /** Cuánto se aclara (las columnas van aclaradas: propPlaces.ts, `bright`). */
+  bright?: number;
   decal: THREE.Mesh | null;
   entry: Inscription | null;
 }
@@ -543,7 +621,9 @@ export class Inscriptions {
       roll: 0,
       minW: maxW,
       maxW,
-      map: greekTexture(ph.greek, ph.wear),
+      map: carvedText(ph.greek, ph.wear, ph.verse, ph.verse),
+      ratio: ph.verse ? 1 : 2,
+      bright: ph.verse ? 3.2 : 1,
       paint: false,
       depth: radius * 1.2,
       up: axis,
@@ -602,7 +682,8 @@ export class Inscriptions {
     const at = sp.at.clone().addScaledVector(side, (wr - wl) / 2).addScaledVector(up, (hu - hd) / 2);
     const w = Math.min(f.maxW, Math.max(f.minW, Math.min((wl + wr) * 0.85, (hd + hu) * 0.85 * 2)));
     const rot = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, n));
-    f.decal = engrave(f.mesh, at, rot, w, w / 2, f.map, f.paint, f.depth);
+    f.decal = engrave(f.mesh, at, rot, w, w / (f.ratio ?? 2), f.map, f.paint, f.depth);
+    if (f.bright) (f.decal.material as THREE.MeshStandardMaterial).color.setScalar(f.bright);
     this.group.add(f.decal);
     if (f.entry) {
       f.entry.at.copy(at);

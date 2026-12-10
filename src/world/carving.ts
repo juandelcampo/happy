@@ -41,7 +41,12 @@ export const CARVING = {
 
 export const CARVING_W = 1024;
 export const CARVING_H = 512;
-const W = CARVING_W, H = CARVING_H;
+const W = CARVING_W;
+/** El alto de la que se está tallando (carvePixels lo fija al empezar: CARVING_H, o el doble). */
+let H = CARVING_H;
+
+/** Arena asentada en los surcos: letras claras, para la piedra oscura. */
+const SAND = [226, 196, 148];
 
 /** Azar fijo a partir de un número (mulberry32). */
 function rng(seed: number): () => number {
@@ -158,7 +163,7 @@ function letters(lines: string[], rand: () => number): Float32Array {
   let size = 84;
   for (; size > 36; size -= 2) {
     ctx.font = `500 ${size}px ${CARVING.font}`;
-    if (Math.max(...glyphs.map((l) => widthOf(l, size))) <= 900 && lines.length * size * 1.6 <= 450) break;
+    if (Math.max(...glyphs.map((l) => widthOf(l, size))) <= 900 && lines.length * size * 1.6 <= H * 0.88) break;
   }
   const lh = size * 1.6, top = H / 2 - ((lines.length - 1) * lh) / 2;
   glyphs.forEach((line, i) => {
@@ -231,8 +236,10 @@ function dent(depth: Float32Array, cx: number, cy: number, r: number, d: number,
 /**
  * El texto tallado y gastado: los píxeles (RGBA, CARVING_W × CARVING_H),
  * listos para una textura. `wear`: 0 recién tallado, ~0,4 viejo, 1 casi borrado.
+ * `height`: el alto en píxeles. `sand`: con arena clara en los surcos.
  */
-export function carvePixels(lines: string[], wear: number): Uint8ClampedArray<ArrayBuffer> {
+export function carvePixels(lines: string[], wear: number, height = CARVING_H, sand = false): Uint8ClampedArray<ArrayBuffer> {
+  H = height;
   const seed = hashString(lines.join('\n'));
   const rand = rng(seed);
   const noise = valueNoise(seed);
@@ -347,6 +354,15 @@ export function carvePixels(lines: string[], wear: number): Uint8ClampedArray<Ar
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const d = deep[i];
+      if (sand) {
+        // La arena llena el surco; la pared de arriba a la izquierda le hace sombra.
+        if (d <= 0.003) continue;
+        const wall = deep[Math.max(0, y - 3) * W + Math.max(0, x - 2)];
+        const k = 1 - 0.8 * Math.max(0, d - wall);
+        for (let c = 0; c < 3; c++) p[i * 4 + c] = SAND[c] * k;
+        p[i * 4 + 3] = d * 0.95 * 255;
+        continue;
+      }
       // El filo: la pared de abajo a la derecha del surco recibe la luz.
       const up = deep[Math.max(0, y - 3) * W + Math.max(0, x - 2)];
       const lit = up > d ? (up - d) * 0.6 : 0;
