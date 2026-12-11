@@ -273,12 +273,16 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   // Contra lo que no se sube caminando, el cuerpo se agacha hacia la ladera.
   // Tomando envión, la cabeza se va un poco más atrás que los hombros (que
   // quedan estirados hacia la piedra: hands.ts) y al entrar va con ellos.
-  const fwd = lunge + inLean + s.balk * 0.1 + breathFwd - heaveBack * HEAVE_BACK + heaveIn * 0.06;
+  // Con las manos en la piedra, el cuerpo se echa hacia ella, mire a donde mire.
+  const toStone = lunge + inLean - heaveBack * HEAVE_BACK + heaveIn * 0.06;
+  const bx = s.phase === 'walking' ? fx : -Math.sin(s.bodyYaw);
+  const bz = s.phase === 'walking' ? fz : -Math.cos(s.bodyYaw);
+  const fwd = s.balk * 0.1 + breathFwd;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
-    s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
+    s.pos.x + fx * fwd + bx * toStone + rx * (bobSide * walkBob + shift),
     s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - heaveDown - slipDrop - s.balk * 0.12 - give * 0.055,
-    s.pos.z + fz * fwd + rz * (bobSide * walkBob + shift),
+    s.pos.z + fz * fwd + bz * toStone + rz * (bobSide * walkBob + shift),
   );
 
   let climbRoll = 0;

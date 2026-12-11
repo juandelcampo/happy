@@ -7,6 +7,7 @@ import { ArmRig } from '../src/player/armRig.ts';
 import { placeCamera } from '../src/player/body.ts';
 import { Hands } from '../src/player/hands.ts';
 import { placeAtRock } from '../src/player/push.ts';
+import { accelerateRaycast } from '../src/world/fastRaycast.ts';
 import type { TerrainDef } from '../src/world/terrain.ts';
 import { loadGlb, loadRock } from './glb.ts';
 import { DT, frame, idle, simAtRock, useTerrain } from './harness.ts';
@@ -64,5 +65,84 @@ describe('los brazos no se cruzan', () => {
       T.veerAt = was;
       P.veer = 0;
     }
+  });
+});
+
+describe('las manos, siempre por afuera de la piedra', () => {
+  it('empujando y girándola: ni adentro, ni de un salto', async () => {
+    await useTerrain('ramp');
+    const rock = await loadRock();
+    accelerateRaycast(rock);
+    const rig = ArmRig.fromModel(await loadGlb('public/models/arms.glb'));
+    const hands = new Hands(rig), cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 500);
+    new THREE.Scene().add(cam, hands.group, rock);
+    const sim = simAtRock(0, 64), { s, ph } = sim;
+    for (let k = 0; k < 20; k++) ph.world.step();
+    placeAtRock(s, ph);
+    const palms = (hands as unknown as { hands: { at: THREE.Vector3 }[] }).hands;
+    const was = [new THREE.Vector3(), new THREE.Vector3()], w = new THREE.Vector3(), d = new THREE.Vector3();
+    const ray = new THREE.Raycaster();
+    let inside = 0, jump = 0;
+    for (let f = 0; f < 360; f++) {
+      // (Girándola a los dos lados: la piedra se lleva las manos de costado.)
+      const turn = Math.floor(f / 60) % 3;
+      frame(sim, idle({ push: true, handL: turn === 1, handR: turn === 2 }));
+      const t = ph.rock.translation(), q = ph.rock.rotation();
+      rock.position.set(t.x, t.y, t.z);
+      rock.quaternion.set(q.x, q.y, q.z, q.w);
+      rock.updateMatrixWorld();
+      placeCamera(cam, s, f * DT, DT, hands.lean, hands.dip, hands.climbLean, hands.rise);
+      cam.updateMatrixWorld();
+      hands.update(cam, s, rock, DT, f * DT);
+      palms.forEach((h, i) => {
+        if (f > 40 && s.phase === 'contact') {
+          d.copy(hands.group.localToWorld(w.copy(h.at))).sub(rock.position);
+          const r = d.length();
+          d.normalize();
+          ray.set(w.copy(rock.position).addScaledVector(d, 1.2), d.clone().negate());
+          const hit = ray.intersectObject(rock, false)[0];
+          inside = Math.max(inside, 1.2 - hit.distance - r);
+          jump = Math.max(jump, h.at.distanceTo(was[i]));
+        }
+        was[i].copy(h.at);
+      });
+    }
+    assert.ok(inside < 0.005, `entró ${(inside * 100).toFixed(1)} cm`);
+    assert.ok(jump < 0.2, `saltó ${(jump * 100).toFixed(0)} cm en un cuadro`);
+  });
+
+  it('mirar para otro lado no las mueve', async () => {
+    await useTerrain('ramp');
+    const rock = await loadRock();
+    accelerateRaycast(rock);
+    const rig = ArmRig.fromModel(await loadGlb('public/models/arms.glb'));
+    const hands = new Hands(rig), cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 500);
+    new THREE.Scene().add(cam, hands.group, rock);
+    const sim = simAtRock(0, 5), { s, ph } = sim;
+    for (let k = 0; k < 20; k++) ph.world.step();
+    placeAtRock(s, ph);
+    const palms = (hands as unknown as { hands: { at: THREE.Vector3; anim: number }[] }).hands;
+    const was = [new THREE.Vector3(), new THREE.Vector3()], w = new THREE.Vector3();
+    let moved = 0;
+    for (let f = 0; f < 180; f++) {
+      if (f > 60) {
+        s.lookYaw = s.bodyYaw + 0.6 * Math.sin((f - 60) * 0.08);
+        s.pitch = -0.05 + 0.28 * Math.sin((f - 60) * 0.11);
+      }
+      frame(sim, idle());
+      const t = ph.rock.translation(), q = ph.rock.rotation();
+      rock.position.set(t.x, t.y, t.z);
+      rock.quaternion.set(q.x, q.y, q.z, q.w);
+      rock.updateMatrixWorld();
+      placeCamera(cam, s, f * DT, DT, hands.lean, hands.dip, hands.climbLean, hands.rise);
+      cam.updateMatrixWorld();
+      hands.update(cam, s, rock, DT, f * DT);
+      palms.forEach((h, i) => {
+        rock.worldToLocal(hands.group.localToWorld(w.copy(h.at)));
+        if (f > 61 && !h.anim) moved = Math.max(moved, w.distanceTo(was[i]));
+        was[i].copy(w);
+      });
+    }
+    assert.ok(moved < 0.01, `se corrió ${(moved * 100).toFixed(1)} cm en un cuadro`);
   });
 });

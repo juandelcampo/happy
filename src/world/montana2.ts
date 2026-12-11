@@ -149,11 +149,9 @@ const FOURTH_BARE: Spec = {
   // adentro caía a pique; queda uno de 1,5 m, para entrar y salir con la piedra.
   cuts: [{ half: 3, bank: 6, path: [{ x: -524, z: 399, y: 0.2 }, { x: -526.5, z: 407, y: 1 }, { x: -528, z: 413, y: 1.5 }, { x: -528, z: 421, y: 0.5 }, { x: -527, z: 427, y: 0 }] }],
   // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
-  // pared, hacia la entrada, la cara en las rodillas; al lado, sus monedas.
+  // pared, hacia la entrada, la cara en las rodillas.
   things: [
     { key: 'skeleton', at: { x: -466.75, z: 447.25 }, size: 1.05, worldYaw: (123 * Math.PI) / 180, sink: 0.02, dirt: 0.5, block: 0.5 },
-    // (`y`: sin sombra de contacto, que las taparía.)
-    { key: 'coins', at: { x: -467.65, z: 447.8 }, y: 0, size: 0.42, worldYaw: 0.4, sink: 0.01, bright: 1.6 },
   ],
   viewFar: 1800,
   startAir: 0.1,

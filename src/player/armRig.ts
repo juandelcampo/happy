@@ -22,6 +22,8 @@ export interface HandTarget {
   curl: number;
   /** 0..1: cuánto está apoyada la mano sobre la piedra (los dedos se acuestan en ella). */
   contact: number;
+  /** 0..1: cuánto se la cuida de meterse en la piedra aunque no esté apoyada (cambiando de apoyo). */
+  guard?: number;
   /** 0..1: cuánta fuerza hace esa mano (nudillos arriba, puntas dobladas). */
   press: number;
   /** Curvatura de la piedra bajo la mano (1/m; > 0 convexa). */
@@ -636,6 +638,12 @@ export class ArmRig {
     return pos(this.arms[i].upper, out);
   }
 
+  /** Lo que mide un brazo estirado, del hombro a la muñeca (m). */
+  armLength(i: number): number {
+    const a = this.arms[i];
+    return pos(a.upper, _a).distanceTo(pos(a.lower, _b)) + _b.distanceTo(pos(a.hand, _c));
+  }
+
   /** Dónde queda la muñeca para que la palma apoye en el objetivo. */
   private wrist(t: HandTarget, out: THREE.Vector3): THREE.Vector3 {
     _fd.copy(t.fingers).normalize();
@@ -1135,8 +1143,9 @@ if (uRelief > 0.0) {
 
   private solveArm(arm: Arm, t: HandTarget): void {
     // La piedra alrededor de esta mano (para medir dedos y palma contra ella).
-    arm.patch.update(t.contact > 0 ? this.stone : null, t.palm);
-    this.patch = t.contact > 0 && this.stone ? arm.patch : null;
+    const guard = Math.max(t.contact, t.guard ?? 0);
+    arm.patch.update(guard > 0 ? this.stone : null, t.palm);
+    this.patch = guard > 0 && this.stone ? arm.patch : null;
     // Muñeca: detrás del centro de la palma (deja _fd y _nd ortogonales:
     // la palma mira perpendicular a los dedos).
     this.wrist(t, _t);
@@ -1146,7 +1155,7 @@ if (uRelief > 0.0) {
     // de la palma o los nudillos quedarían adentro (y con ellos la base de
     // los dedos). Se levanta la mano lo justo para que no.
     // Sube enseguida; baja despacio, así no tiembla al pasar junto a un bulto.
-    const lift = (arm.lift = Math.max(this.palmLift(arm) * t.contact, arm.lift * 0.85));
+    const lift = (arm.lift = Math.max(this.palmLift(arm) * guard, arm.lift * 0.85));
     if (lift > 1e-4) {
       t.palm.addScaledVector(_nd, -lift);
       this.wrist(t, _t);
@@ -1233,7 +1242,7 @@ if (uRelief > 0.0) {
         const r = FINGER_R[Math.min(k, FINGER_R.length - 1)];
         this.onStone(_a, want, len, contact, k > 0 ? 1 - lift : flat * (1 - lift), bendJ, r);
         // Y cada falange, además, contra la piedra real.
-        this.outOfStone(_a, want, len, contact, r);
+        this.outOfStone(_a, want, len, guard, r);
         aim(chain[k], cur, want);
       }
     }
@@ -1274,7 +1283,7 @@ if (uRelief > 0.0) {
         if (k === 2) want.lerp(_nd, (0.2 + 0.2 * t.press) * use).normalize();
       }
       this.onStone(_a, want, len, contact, 0, t.bend, THUMB_R);
-      this.outOfStone(_a, want, len, contact, THUMB_R);
+      this.outOfStone(_a, want, len, guard, THUMB_R);
       const turn = cur.angleTo(want);
       // (Apoyado, algo más de margen: con el tope de reposo a veces no
       // llegaba a la piedra y quedaba en el aire.)
@@ -1359,7 +1368,7 @@ if (uRelief > 0.0) {
       const h = _d.subVectors(pt, hit).dot(_out);
       lift = Math.max(lift, PALM_GAP - h);
     }
-    return Math.min(lift, 0.06);
+    return Math.min(lift, 0.1);
   }
 
   /**
