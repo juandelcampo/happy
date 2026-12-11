@@ -180,6 +180,7 @@ export class ProtoAudio {
   /** Cuánto llegan desde esos lugares ahora (0..1). */
   private cicadaNear = 1;
   private cicadaOn = false; // la primera vuelta la prende
+  private cicadaStarted = false; // ya hubo una tanda desde que clareó
   // Sucesos sueltos: una mosca de mañana, lobos lejanos de noche.
   private fly: { buf: AudioBuffer; trim: number } | null = null;
   private nextFly = 0;
@@ -1009,18 +1010,26 @@ export class ProtoAudio {
     const life = 1 - smoothstep(0.3, 0.75, progress);
     const bell = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
     // Las chicharras arrancan con el amanecer y crecen mientras sale el sol (Juan, 2026-12-11).
-    const cicadas = life * smoothstep(0.035, 0.1, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
+    // Rápido: el amanecer de la llegada avanza muy despacio y con 0.035–0.1 recién
+    // se oían a los ~4 min, cuando ya se había ido del llano.
+    const cicadas = life * smoothstep(0.03, 0.06, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.75 + 0.25 * bell(tod, 0.42, 0.15));
     const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
     this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
     const dry = 1 - smoothstep(0.1, 0.5, rain);
     // A ratos, como de verdad: un rato cantan (15–40 s) y otro callan (20–60 s); entran y se van despacio.
     // (De noche esperan calladas: la primera tanda entra apenas clarea.)
-    if (cicadas < 0.02) {
+    // La primera tanda espera a que se oigan (si no, se gastaba en silencio) y es larga.
+    if (cicadas < 0.3 && !this.cicadaStarted) {
       this.cicadaOn = false;
+      this.cicadaNext = now;
+    } else if (cicadas < 0.02) {
+      this.cicadaOn = false;
+      this.cicadaStarted = false;
       this.cicadaNext = now;
     } else if (now >= this.cicadaNext) {
       this.cicadaOn = !this.cicadaOn;
-      this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
+      this.cicadaNext = now + (this.cicadaOn ? (this.cicadaStarted ? 15 + Math.random() * 25 : 45 + Math.random() * 20) : 12 + Math.random() * 25);
+      this.cicadaStarted = true;
     }
     this.cicadaBus.gain.setTargetAtTime(cicadas * dry * this.cicadaNear * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
     // Cerca de la cima el mundo se apaga: queda la respiración y el viento.
@@ -1064,11 +1073,12 @@ export class ProtoAudio {
       this.nextBird = now + src.buffer.duration + lerp(16, 4, this.birdLevel) * (0.6 + Math.random() * 0.8);
     }
 
-    // Mosca: por momentos, de mañana, en el segundo y tercer tramo (la hora
-    // los ubica: 0.18 termina el primero, 0.62 el tercero), si no llueve.
-    const flyLevel = smoothstep(0.17, 0.22, tod) * (1 - smoothstep(0.5, 0.6, tod)) * dry;
+    // Mosca: por momentos, de mañana, si no llueve. Desde que clarea, en el
+    // llano de la salida (antes, desde la hora 0.17, que ahí nunca llega), y
+    // hasta el tercer tramo (0.62); más arriba, menos.
+    const flyLevel = smoothstep(0.03, 0.06, tod) * (1 - smoothstep(0.5, 0.6, tod)) * (0.3 + 0.7 * life) * dry;
     if (!this.fly || flyLevel < 0.05) this.nextFly = 0;
-    else if (this.nextFly === 0) this.nextFly = now + 8 + Math.random() * 15;
+    else if (this.nextFly === 0) this.nextFly = now + 4 + Math.random() * 8;
     else if (now >= this.nextFly) {
       const dur = this.flyBy(flyLevel);
       this.nextFly = now + dur + 25 + Math.random() * 60;
