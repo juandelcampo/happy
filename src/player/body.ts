@@ -110,7 +110,35 @@ export function advanceSteps(s: PlayerState, moved: number, events: SimEvent[]):
   }
 }
 
+/** m que la cabeza retrocede de más al tomar envión para el hombro (Espacio). */
+export const HEAVE_BACK = 0.07;
+let heaveLow = 0; // 0..1 suavizado: cuánto va agachado en ese gesto
+
 const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/**
+ * El bamboleo al andar, para un momento del paso. En 0, 2π… apoya el pie
+ * izquierdo y en π, 3π… el derecho: ahí el cuerpo está abajo (cede un poco
+ * después de pisar); entre pisada y pisada sube y se carga sobre la pierna
+ * apoyada. `run`: 0 caminando, 1 corriendo. En m y rad; `side`, + a la derecha.
+ */
+export function gaitBob(phase: number, run: number): { y: number; side: number; roll: number; pitch: number } {
+  const L = (a: number, b: number) => a + (b - a) * run;
+  const low = 0.5 + 0.5 * Math.cos(2 * (phase - L(0.3, 0.5)));
+  const over = Math.sin(phase - 0.2); // + sobre la izquierda
+  // Ningún paso igual al otro.
+  const odd = 1 + 0.14 * Math.sin(phase * 0.37) + 0.1 * Math.sin(phase * 0.83 + 1.7);
+  return {
+    y: -L(0.036, 0.075) * low * odd,
+    side: -L(0.021, 0.03) * over * odd,
+    roll: L(0.0075, 0.014) * over * odd,
+    pitch: -L(0.004, 0.011) * (low - 0.5) * odd,
+  };
+}
+
+// Cuánto se bambolea ahora: entra al arrancar y se va al frenar, sin saltos.
+let gait = 0;
+let gaitPhase = 0;
 
 /**
  * Frío: en la nieve el cuerpo tirita, a ratos (tandas de unos segundos), no
@@ -141,13 +169,21 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   s.shake = Math.max(0, s.shake - dt * 0.9);
   const b = P.bobAmount;
   const push = s.phase === 'contact' && s.pushing ? 1 : 0;
-  const walking = s.phase === 'walking' ? 1 + s.running * 1.2 : 0;
 
   // Paso: más corto y con un empujón hacia adelante si se empuja.
   const stepS = Math.sin(s.stepPhase);
   const tread = Math.max(push, s.brake);
-  const bobY = -Math.abs(stepS) * 0.028 * b * (tread + walking * 0.8);
-  const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * (tread + walking);
+  if (dt > 0) {
+    const rate = Math.abs(s.stepPhase - gaitPhase) / dt; // rad/s; caminando, ~6
+    gaitPhase = s.stepPhase;
+    const want = s.phase === 'walking' && s.tumble <= 0 ? smoothstep(0.5, 4.5, rate) : 0;
+    gait += (want - gait) * (1 - Math.exp(-dt * 7));
+  }
+  // Cansado, se bambolea más.
+  const gk = b * gait * (1 + 0.3 * s.fatigue);
+  const gb = gaitBob(s.stepPhase, s.running);
+  const bobY = -Math.abs(stepS) * 0.028 * b * tread + gb.y * gk;
+  const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * tread + gb.side * gk;
   const lunge = Math.abs(stepS) * 0.03 * b * push * (1 - s.brake);
 
   // Respiración: el pecho sube al inhalar y baja al exhalar, al ritmo de lo
@@ -207,7 +243,10 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const heaveBack = inContact * Math.max(0, -s.heaveLean);
   const heaveIn = inContact * Math.max(0, s.heaveLean);
   // Reteniéndola en bajada, las rodillas dobladas: la cadera baja.
-  const heaveDown = heaveBack * 0.1 + heaveIn * 0.05 + s.brake * 0.08;
+  // Agachado al tomar envión, entra agachado: no se endereza en el medio.
+  const low = Math.max(heaveBack, heaveIn * 0.6);
+  heaveLow += (low - heaveLow) * (1 - Math.exp(-dt * (low > heaveLow ? 20 : 5)));
+  const heaveDown = heaveLow * 0.08 + s.brake * 0.08;
   // Girándola, el torso rota con el esfuerzo: el hombro que empuja entra,
   // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
   // que empuja.
@@ -232,7 +271,9 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const inRise = s.phase !== 'walking' ? rise : 0;
   const ct = smoothstep(0, 1, s.climbT);
   // Contra lo que no se sube caminando, el cuerpo se agacha hacia la ladera.
-  const fwd = lunge + inLean + s.balk * 0.1 + breathFwd;
+  // Tomando envión, la cabeza se va un poco más atrás que los hombros (que
+  // quedan estirados hacia la piedra: hands.ts) y al entrar va con ellos.
+  const fwd = lunge + inLean + s.balk * 0.1 + breathFwd - heaveBack * HEAVE_BACK + heaveIn * 0.06;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + rx * (bobSide * walkBob + shift),
@@ -263,7 +304,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip - heaveBack * 0.07 - heaveIn * 0.04 + tremY + shY + breath * 0.5 - give * 0.02, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide, 'YXZ');
+  tmpEuler.set(s.pitch - dip - heaveLow * 0.07 + tremY + shY + breath * 0.5 - give * 0.02 + gb.pitch * gk * walkBob, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide + gb.roll * gk * walkBob, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al

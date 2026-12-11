@@ -23,6 +23,8 @@ export interface Physics {
   terrain: RAPIER.Collider;
   rock: RAPIER.RigidBody;
   rockCollider: RAPIER.Collider;
+  /** Asentada: no se mueve (lockRock). */
+  locked?: boolean;
   /** Vértices del casco en coordenadas locales de la piedra. */
   hull: Float32Array;
   patch: { cx: number; cz: number; bare: boolean };
@@ -195,7 +197,20 @@ export function createPhysics(): Physics {
 }
 
 /** Recoloca la piedra quieta en un punto. */
+/** Clavada donde está (asentada) o libre. */
+export function lockRock(ph: Physics, on: boolean): void {
+  if (ph.locked === on) return;
+  ph.locked = on;
+  if (on) {
+    ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    ph.rock.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+  ph.rock.lockTranslations(on, true);
+  ph.rock.lockRotations(on, true);
+}
+
 export function placeRock(ph: Physics, x: number, z: number): void {
+  lockRock(ph, false);
   ph.rock.setTranslation({ x, y: heightAt(x, z) + ROCK_AXES.y + 0.05, z }, true);
   ph.rock.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
   ph.rock.setLinvel({ x: 0, y: 0, z: 0 }, true);

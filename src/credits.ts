@@ -34,7 +34,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la silla, el vino y el equipo', 'the chair, the wine and the stereo'), 'wamala · Sakthivel G · tomasl', 'Sketchfab · CC BY 4.0'],
   [L('la luna', 'the moon'), L('“The Moon” de SebastianSosnowski · NASA LRO', '“The Moon” by SebastianSosnowski · NASA LRO'), L('CC BY 4.0 · dominio público', 'CC BY 4.0 · public domain')],
-  [L('la galaxia', 'the galaxy'), L('“Night Sky Visible Spectrum Monochromatic” de commonfactory', '“Night Sky Visible Spectrum Monochromatic” by commonfactory'), 'CC BY 4.0'],
+  [L('el cielo de noche', 'the night sky'), L('“The Milky Way panorama” de ESO/S. Brunier', '“The Milky Way panorama” by ESO/S. Brunier'), 'CC BY 4.0'],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
   [L('quejidos', 'groans'), 'DeqstersLab', 'Freesound · CC0'],

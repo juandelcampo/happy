@@ -16,7 +16,7 @@
 //   ?intro              con título, fundido y pista, como el público
 //   ?llegada            la presentación: la piedra cae del cielo (sin título)
 
-import type { Ascent } from '../ascent.ts';
+import type { Ascent, SavedDawn } from '../ascent.ts';
 import { P } from '../config.ts';
 import { type Physics, updatePatch } from '../physics.ts';
 import { type LeashState, armLeash, createLeash } from '../player/leash.ts';
@@ -150,7 +150,7 @@ export interface Snapshot {
   v: number;
   state: PlayerState;
   leash: LeashState;
-  ascent: { maxHeight: number; drift: number; lastLanding: number };
+  ascent: { maxHeight: number; drift: number; lastLanding: number; dawn?: SavedDawn };
   rock: { t: V3; q: V3 & { w: number }; lv: V3; av: V3 };
 }
 
@@ -162,7 +162,7 @@ export function takeSnapshot(s: PlayerState, leash: LeashState, ascent: Ascent, 
     v: VERSION,
     state: s,
     leash,
-    ascent: { maxHeight: ascent.maxHeight, drift: ascent.drift, lastLanding: ascent.lastLanding },
+    ascent: { maxHeight: ascent.maxHeight, drift: ascent.drift, lastLanding: ascent.lastLanding, dawn: ascent.saveDawn() },
     rock: { t: r.translation(), q: r.rotation(), lv: r.linvel(), av: r.angvel() },
   });
 }
@@ -183,6 +183,7 @@ export function restoreSnapshot(snap: Snapshot, ph: Physics, ascent: Ascent): { 
   ascent.maxHeight = snap.ascent.maxHeight;
   ascent.drift = snap.ascent.drift;
   ascent.lastLanding = snap.ascent.lastLanding;
+  ascent.restoreDawn(snap.ascent.dawn);
   // Sobre los valores de fábrica: si el estado ganó campos nuevos, arrancan bien.
   const c = structuredClone(snap);
   const state = Object.assign(createPlayerState(), c.state), leash = Object.assign(createLeash(), c.leash);

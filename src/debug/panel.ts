@@ -68,11 +68,15 @@ const MIGRATIONS: { id: string; set: Partial<typeof P> }[] = [
   { id: '2026-12-10-manos', set: { handMaxSpeed: 0.9 } },
   // El hombro, de un toque (Juan, 2026-12-10).
   { id: '2026-12-10-toque', set: { heaveCharge: 0.25, heaveRest: 0.7 } },
+  // ... y que se vea tomar envión (Juan, 2026-12-11).
+  { id: '2026-12-11-envion', set: { heaveCharge: 0.32 } },
   // La fuerza en dificultad normal (Juan, 2026-12-10).
   { id: '2026-12-10-fuerza', set: { handForce: 15200, handForceHard: 10300 } },
   // El sol encandila más y no oscurece el resto (Juan, 2026-12-10).
   { id: '2026-12-10-sol', set: { sunGlare: 3, glareDim: 0 } },
   // El aire, elegido en la salida de ?montana4limpia (Juan, 2026-12-11).
+  // Que no se vaya de lado (Juan, 2026-12-11).
+  { id: '2026-12-11-lado', set: { veer: 0, sideHill: 1, veerStep: 0.6, veerSettle: 1.2, veerLose: 0.46, veerTime: 1.05 } },
   { id: '2026-12-11-aire', set: { weatherForce: -1, hazeK: 1.5, hazeLow: 0.06, hazeLowH: 80, hazeSun: 1.5, hazeMass: 0.4, hazeMassDark: 0.05 } },
 ];
 
@@ -173,6 +177,12 @@ export class DebugPanel {
     ve.add(P, 'veerLose', 0.3, 0.75, 0.01).name('se pierde desde (m)');
     ve.add(P, 'veerTime', 0.2, 3, 0.05).name('... tras (s)');
 
+    const de = g.addFolder('Dejar la piedra');
+    de.add(P, 'seatMaxDeg', 0, 35, 1).name('se queda sola hasta (°)');
+    de.add(P, 'seatSeconds', 0, 3, 0.1).name('se asienta tras (s)');
+    de.add(P, 'yieldSeconds', 0.1, 20, 0.5).name('empinado: aguanta (s)');
+    de.add(P, 'yieldSpeed', 0.05, 0.29, 0.01).name('... cediendo a (m/s)');
+
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');
     sh.add(P, 'heaveSeconds', 0.1, 1.5, 0.05).name('dura (s)');
@@ -238,6 +248,7 @@ export class DebugPanel {
     wx.add(P, 'hazeSand', 0, 1, 0.01).name('aire: ocre abajo');
     wx.add(P, 'skyVeil', 0, 1, 0.01).name('aire: velo del cielo');
     wx.add(P, 'skyClouds', 0, 1, 0.01).name('nubes del cielo');
+    wx.add(P, 'skyRoof', 0, 2, 0.05).name('cielo tapado: relieve');
     wx.add(P, 'skyWhite', 0, 1, 0.01).name('aire: cielo blanco grisáceo');
     wx.add(P, 'sandDiffuse', 0, 1, 0.01).name('aire: luz difusa abajo');
     wx.add(P, 'airNight', 0, 1, 0.01).name('aire: bruma de noche (abajo)');
@@ -319,6 +330,7 @@ export class DebugPanel {
     lf.add(P, 'voidNear', 3, 25, 0.5).name('vuelve el mundo a (m)');
     lf.add(P, 'voidFar', 20, 300, 5).name('en lo negro, lo más lejos (m)');
     lf.add(P, 'stoneBreath', 0, 3, 0.05).name('respiración: cuánto se oye');
+    lf.add(P, 'stoneWhisper', 0, 4, 0.05).name('susurro (de espaldas): cuánto se oye');
     lf.add(P, 'stoneGlow', 0, 4, 0.05).name('brillo de la piedra ×');
     lf.add(P, 'stoneEmber', 0, 0.5, 0.005).name('brillo entre latidos, cerca');
     lf.add(P, 'stoneEmberFar', 0, 1, 0.01).name('brillo entre latidos, en lo negro');
@@ -397,7 +409,7 @@ export class DebugPanel {
       `esfuerzo    ${bar(s.effort)} ${(s.effort * 100).toFixed(0)}%${s.effort > aerobicNow() ? ' · cansa' : ''}\n` +
       (P.fatigueEnabled ? `cansancio   ${bar(s.fatigue)} ${s.fatigue.toFixed(2)}${s.exhausted ? ' · AGOTADO' : ''}${s.weak > 0.1 ? ` · flojera ${(s.weak * 100).toFixed(0)}%` : ''} · ${s.heartRate.toFixed(0)} lpm${s.spent > 0.01 ? ` · al límite ${(s.spent * 100).toFixed(0)}%` : ''}\n` : '') +
       `manos       tierra ${s.dirt.map((d) => d.toFixed(2)).join('/')} · heridas ${s.wound.map((w) => w.toFixed(2)).join('/')} · vueltas ${s.turns.toFixed(0)}\n` +
-      `sostén      ${s.holdT.toFixed(1)} s${s.anchored ? ' · anclada' : ''}\n` +
+      `sostén      ${s.holdT.toFixed(1)} s${s.seated ? ' · asentada' : s.anchored ? ' · anclada' : ''}\n` +
       `empujado    ${s.pushedDistance.toFixed(1)} m\n` +
       `últ. escape ${s.lastEscape ? ESCAPE_NAMES[s.lastEscape] : '—'}\n` +
       `lejos       ${bar(this.hooks.leash().intensity)} ${this.hooks.leash().distance.toFixed(0)} m${this.hooks.leash().phase !== 'none' ? ' · ' + this.hooks.leash().phase : ''}\n` +

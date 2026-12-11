@@ -29,6 +29,7 @@ uniform float desat;
 uniform float hush;   // 0..1: el mundo se va a negro; la piedra no
 uniform float through; // 0..1: ya en lo negro, la piedra se ve aunque haya algo delante
 uniform sampler2D tRock; // la piedra sola: su fulgor, sin luces ni niebla
+uniform vec3 call;    // su fulgor con el mundo prendido: cuánto, si se la ve (0: hay una loma delante), y cuánto lo tomó ya lo negro
 uniform vec4 stone;   // dónde está en la pantalla, su radio (en altos de pantalla) y cuánto brilla
 uniform float vignette;
 uniform float white;
@@ -472,6 +473,18 @@ void main() {
       gl_FragColor.rgb = 1.0 - (1.0 - clamp(gl_FragColor.rgb, 0.0, 1.0)) * (1.0 - g * vec3(1.0, 0.87, 0.64));
     }
   }
+  // La piedra late y se la ve desde donde sea (Juan, 2026-12-11), también con
+  // el mundo prendido. Encima de todo, para que no la borren ni la bruma ni el
+  // sol; detrás de una loma no se la ve a ella: solo el resplandor, más abierto.
+  if (call.x > 0.001) {
+    float hr = length((vUv - stone.xy) * vec2(aspect, 1.0));
+    float size = max(stone.z, 0.01);
+    float core = exp(-pow(hr / (size * 1.5), 2.0)) * call.y;
+    float wide = exp(-hr / mix(0.085, 0.045 + size * 1.5, call.y));
+    float g = call.x * (0.75 * core + mix(0.6, 0.4, call.y) * wide) * (1.0 - call.z);
+    g *= smoothstep(1.5, 3.0, linZ(uv)) * (1.0 - faint); // las manos quedan delante
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.68, 0.36), core * call.x), clamp(g, 0.0, 1.0));
+  }
   if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
   // Un grano mínimo: sin él, el cielo y la bruma se ven en franjas (en lo negro, nada).
   gl_FragColor.rgb += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 37.3) - 1.0) / 255.0 * smoothstep(0.004, 0.03, dot(gl_FragColor.rgb, vec3(0.34)));
@@ -489,6 +502,8 @@ export class Post {
   /** La piedra: dónde está (mundo) y cuánto brilla (0..1). */
   stonePos = new THREE.Vector3();
   stoneGlow = 0;
+  /** 0..1: cuánto de su fulgor se ve con el mundo prendido. */
+  stoneCall = 0;
   /** 0..1: cuánto se ve el halo (0: hay una loma delante). */
   stoneSeen = 1;
   /** 0..1: ya en lo negro, se la ve aunque haya algo delante. */
@@ -572,6 +587,7 @@ export class Post {
         through: { value: 0 },
         tRock: { value: this.rockOnly.texture },
         stone: { value: new THREE.Vector4(0, 0, 0, 0) },
+        call: { value: new THREE.Vector3() },
         vignette: { value: 0 },
         white: { value: 0 },
         black: { value: 0 },
@@ -668,7 +684,9 @@ export class Post {
     u.desat.value = this.desat;
     u.hush.value = this.hush;
     u.through.value = this.through;
-    if (this.hush > 0.001) {
+    const call = u.call.value as THREE.Vector3;
+    call.set(0, 0, 0);
+    if (this.hush > 0.001 || this.stoneCall > 0.001) {
       camera.getWorldDirection(this.camFwd);
       const p = this.sunNdc.copy(this.stonePos).sub(camera.position);
       const ahead = p.dot(this.camFwd), dist = Math.max(0.1, p.length());
@@ -679,6 +697,10 @@ export class Post {
         0.8 / (dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)),
         ahead > 0.1 ? this.stoneGlow * Math.max(this.stoneSeen, this.through) : 0,
       );
+      // (A medida que todo se va a negro, sigue el halo de lo negro.)
+      const seen = Math.max(this.stoneSeen, this.through);
+      // (La raíz: de día, entre latido y latido, si no se perdía.)
+      if (ahead > 0.1) call.set(Math.sqrt(Math.min(1, this.stoneGlow / 2)) * this.stoneCall, seen, THREE.MathUtils.smoothstep(this.hush, 0.45, 1) * seen);
     }
     u.vignette.value = this.vignette;
     u.white.value = this.white;

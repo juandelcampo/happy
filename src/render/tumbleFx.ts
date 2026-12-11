@@ -79,7 +79,7 @@ export class TumbleFx {
       this.dust.add({
         x: x + dx * 0.5 + Math.cos(a) * 0.4, y: y + 0.1, z: z + dz * 0.5 + Math.sin(a) * 0.4,
         vx: Math.cos(a) * v + dx * 1.6 * k, vy: 0.3 + 1.3 * k * Math.random(), vz: Math.sin(a) * v + dz * 1.6 * k,
-        life: 0.9 + 1.3 * Math.random(), size0: 0.7 + 0.4 * k, size1: 1.8 + 1.8 * k, alpha: 0.1 + 0.16 * k, drag: 2.2, grav: 0.02,
+        life: 0.9 + 1.3 * Math.random(), size0: 0.7 + 0.4 * k, size1: 1.8 + 1.8 * k, alpha: 0.1 + 0.16 * k, drag: 2.2, grav: 0.02, swirl: 0.9,
         // Del claro del aire: más oscuro, contra el cielo eran bolitas.
         r: tint(0, 1.3), g: tint(1, 1.3), b: tint(2, 1.3),
       });

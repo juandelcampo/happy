@@ -103,11 +103,18 @@ uniform float hazePow;
 uniform vec3 cloudDark;
 uniform vec3 cloudLit;
 uniform float clouds;
+uniform float overcast; // 0..1: con el cielo tapado, cuánto relieve tiene el techo de nubes
+uniform vec2 cloudFlow;
 uniform float time;
 uniform float night;
 uniform sampler2D galMap; // la galaxia de la llegada (setupNight); si no, la dibujada (milkyWay)
 uniform mat3 galMat; // del mundo a la imagen
 uniform float galOn;
+uniform samplerCube galCube; // el cielo de la foto (tools/night-sky-eso.mjs)
+uniform float nightSky; // 0..1: la noche despejada de la llegada (nightClear)
+uniform float galRaw; // 1: la foto; 0: galMap
+#define STAR_SOFT 1.2 // 1: nítidas; más: más suaves y quietas al moverse
+uniform vec3 galTint; // aclarando, se va al violeta
 uniform float aurora;
 uniform float moon;
 uniform float moonHalo; // 0..1: en la tormenta, la luna es una mancha de luz en el aire
@@ -182,6 +189,7 @@ vec3 auroraAt(vec3 d) {
 
 void main() {
   vec3 d = normalize(vDir);
+  vec3 ddx = dFdx(d), ddy = dFdy(d); // (afuera de los if: adentro no valen)
   float e = d.y;
   vec3 c = e > 0.0 ? mix(horizon, zenith, pow(min(1.0, e * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -e * 4.0));
   float s = max(0.0, dot(d, sunDir));
@@ -199,22 +207,39 @@ void main() {
     c = mix(c, cloudLit, smoothstep(0.58, 0.85, lit) * w * glow * 0.85);
   }
 
+  vec3 stars = vec3(0.0); // la foto del cielo: va después de la niebla del horizonte
   // Noche: Vía Láctea y aurora, apagadas donde el cielo se funde con la niebla.
-  if (night > 0.01 && e > -0.02) {
-    vec3 g;
-    if (galOn > 0.5) {
-      vec3 m = galMat * d;
-      g = texture2D(galMap, vec2(atan(m.z, m.x) / 6.2831853, 0.5 + asin(clamp(m.y, -1.0, 1.0)) / 3.14159265)).rgb;
-      // Viene toda azul: un poco más cerca del blanco.
-      g = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.15, 1.0, 0.9), g, 0.8) * 1.15;
-    } else g = milkyWay(d) * 0.16;
-    c += g * night * night * smoothstep(0.0, 0.25, e);
+  if (night > 0.01 && e > -0.12) {
+    if (galRaw > 0.5) {
+      if (galOn > 0.5) {
+        // Las derivadas, un poco más de lo justo: las estrellas más finas que
+        // un píxel titilaban al moverse, como ruido.
+        vec3 m = galMat * d;
+        vec3 g = textureGrad(galCube, m, galMat * ddx * STAR_SOFT, galMat * ddy * STAR_SOFT).rgb;
+        // Noche despejada: solo cerca del suelo hay aire de por medio. Las nubes
+        // de la galaxia se deshacen en los últimos grados; los puntos llegan
+        // hasta el horizonte. (Más alto o con manchas parecía nublado.)
+        vec3 soft = min(g, textureLod(galCube, m, 4.0).rgb);
+        vec3 warm = mix(vec3(1.0, 0.8, 0.62), vec3(1.0), smoothstep(0.0, 0.2, e));
+        stars = (soft * smoothstep(-0.03, 0.26, e) + (g - soft) * smoothstep(-0.03, 0.15, e)) * warm * galTint * night * night;
+      }
+    } else {
+      vec3 g;
+      if (galOn > 0.5) {
+        vec3 m = galMat * d;
+        g = texture2D(galMap, vec2(atan(m.z, m.x) / 6.2831853, 0.5 + asin(clamp(m.y, -1.0, 1.0)) / 3.14159265)).rgb;
+        // Viene toda azul: un poco más cerca del blanco.
+        g = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.15, 1.0, 0.9), g, 0.8) * 1.15;
+      } else g = milkyWay(d) * 0.16;
+      c += g * night * night * smoothstep(0.0, 0.25, max(e, 0.0));
+    }
   }
   if (aurora > 0.01) c += auroraAt(d) * 0.3 * aurora;
 
   c += sunColor * pow(s, 12.0) * 0.35 * sunGlow * (1.0 - 0.8 * moon);
   // Hacia el horizonte el cielo se funde con la niebla (no se ve dónde termina el terreno).
-  c = mix(fogColor, c, smoothstep(-0.05, 0.22, e));
+  c = mix(fogColor, c, smoothstep(-0.05, mix(0.22, 0.13, nightSky), e));
+  c += stars;
   // Amanecer: del lado del sol el horizonte arde; del otro sigue frío. Después
   // de la niebla, para que no lo apague.
   float hz = 1.0 - smoothstep(-0.04, 0.3, e);
@@ -232,6 +257,19 @@ void main() {
   // un color apenas más claro hacia arriba y el resplandor del sol, el
   // mismo que el aire sobre el terreno (sin borde entre los dos).
   vec3 veil = fogColor * (1.0 + 0.22 * smoothstep(0.0, 0.7, e)) + hazeSun * pow(s, hazePow);
+  // Tapado, no es un color liso: un techo de nubes con panzas y claros, que el
+  // viento arrastra. En el horizonte se pierde en el aire (sin borde).
+  float oc = overcast * smoothstep(0.03, 0.3, e);
+  if (oc > 0.003) {
+    vec2 cp = d.xz / (e + 0.22) * 1.15 + cloudFlow;
+    vec3 wq = vec3(cp * 0.6, time * 0.008);
+    vec2 warp = vec2(n3(wq), n3(wq + vec3(7.3, 2.1, 4.0))) - 0.5;
+    float cn = fbm3(vec3(cp + warp * 1.9, time * 0.014));
+    // Las panzas, oscuras y anchas; los claros, finos, y más luminosos hacia el sol.
+    float belly = smoothstep(0.42, 0.72, cn);
+    float gap = 1.0 - smoothstep(0.26, 0.46, cn);
+    veil *= 1.0 + oc * (0.1 - 0.42 * belly + gap * (0.2 + 0.35 * pow(s, 4.0)));
+  }
   c = mix(c, veil, fogMix);
   c += vec3(0.62, 0.74, 0.92) * (pow(s, 60.0) * 0.1 + pow(s, 8.0) * 0.06) * moon * moonHalo;
   // El sol en el polvo: un disco enorme y blando, sobre el velo (el terreno
@@ -255,6 +293,12 @@ function smoothstep(a: number, b: number, x: number): number {
 function random(seed: number): () => number {
   return () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 }
+
+/**
+ * Prueba (Juan, 2026-12-11): el cielo es la foto de ESO (tools/night-sky-eso.mjs) tal cual, con sus estrellas y
+ * su color, sin las dibujadas. En false: la galaxia sola (galaxia.webp) y las nuestras.
+ */
+const SKY_ASSET_ONLY: boolean = true;
 
 /** `onBand`: 0..1, cuántas se juntan sobre la galaxia (el plano de normal `galN`). */
 function starField(n: number, onBand: number, dim: number, galN: THREE.Vector3, rnd: () => number): THREE.BufferGeometry {
@@ -297,6 +341,8 @@ export class Sky {
   dawnSlow = false;
   /** 0..1: la noche limpia de la llegada, con dawnSlow: estrellas, Vía Láctea, azul. Se va con el amanecer. */
   nightClear = 0;
+  /** 0..1: con dawnSlow, el violeta entre la noche y el sol (de noche queda debajo del negro). */
+  violet = 0;
   private starK = 0;
   private bright: THREE.Points | null = null;
   private moon: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
@@ -327,11 +373,17 @@ export class Sky {
         cloudDark: { value: new THREE.Color() },
         cloudLit: { value: new THREE.Color() },
         clouds: { value: 0 },
+        overcast: { value: 0 },
+        cloudFlow: { value: new THREE.Vector2() },
         time: { value: 0 },
         night: { value: 0 },
         galMap: { value: null },
+        galCube: { value: null },
+        nightSky: { value: 0 },
         galMat: { value: new THREE.Matrix3() },
         galOn: { value: 0 },
+        galRaw: { value: SKY_ASSET_ONLY ? 1 : 0 },
+        galTint: { value: new THREE.Color(1, 1, 1) },
         aurora: { value: 0 },
         moon: { value: 0 },
         moonHalo: { value: 0 },
@@ -384,13 +436,22 @@ export class Sky {
       const lon = (px / 1024) * 2 * Math.PI, lat = (0.5 - py / 512) * Math.PI;
       return new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
     };
-    const az = yaw + 0.14, el = 0.27, lean = 0.9;
+    const az = yaw + 0.14, el = SKY_ASSET_ONLY ? 0.46 : 0.27, lean = 0.9;
     const core = new THREE.Vector3(-Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     const up = new THREE.Vector3(Math.cos(az) * Math.cos(lean), Math.sin(lean), -Math.sin(az) * Math.cos(lean));
-    const map = frame(onMap(250, 180), onMap(380, 385)), world = frame(core, up);
+    const map = SKY_ASSET_ONLY ? frame(onMap(512, 260), onMap(640, 256)) : frame(onMap(250, 180), onMap(380, 385)), world = frame(core, up);
     const galN = new THREE.Vector3().setFromMatrixColumn(world, 2);
     (u.galMat.value as THREE.Matrix3).setFromMatrix4(map.multiply(world.clone().transpose()));
-    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/galaxia.webp`, (tex) => {
+    if (SKY_ASSET_ONLY) {
+      const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((f) => `${f}.webp`);
+      new THREE.CubeTextureLoader().setPath(`${import.meta.env.BASE_URL}textures/cielo/`).load(faces, (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        u.galCube.value = tex;
+        u.galOn.value = 1;
+      });
+    } else new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/galaxia.webp`, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.generateMipmaps = false;
@@ -399,13 +460,18 @@ export class Sky {
       u.galOn.value = 1;
     });
 
+    const k = (far * 0.95) / 900;
+    this.starDist = 900 * k;
+    if (SKY_ASSET_ONLY) {
+      this.stars.visible = this.faint.visible = false;
+      return;
+    }
+
     const rnd = random(11);
     this.faint.geometry.dispose();
     this.faint.geometry = starField(4000, 0.9, 0.3, galN, rnd);
     // Suman luz: apagadas cerca del horizonte, tapaban (puntos negros).
     this.starMat.blending = this.faintMat.blending = THREE.AdditiveBlending;
-    const k = (far * 0.95) / 900;
-    this.starDist = 900 * k;
     for (const p of [this.stars, this.faint]) {
       p.scale.setScalar(k);
       // Cerca del horizonte las apaga el aire.
@@ -474,6 +540,13 @@ void main() {
   setHaze(sun: THREE.Color, pow: number): void {
     (this.mat.uniforms.hazeSun.value as THREE.Color).copy(sun);
     this.mat.uniforms.hazePow.value = pow;
+  }
+
+  /** El techo de nubes cuando está tapado: cuánto relieve (0..1) y cuánto lo corre el viento en este cuadro. */
+  setOvercast(k: number, dx: number, dz: number): void {
+    this.mat.uniforms.overcast.value = k;
+    const f = this.mat.uniforms.cloudFlow.value as THREE.Vector2;
+    f.set(f.x - dx, f.y - dz);
   }
 
   /** 0..1: cuánto se deshace el disco del sol (lluvia, nubes). */
@@ -570,13 +643,20 @@ void main() {
     this.state.night = L(a.stars, b.stars);
     this.nightClear = this.dawnSlow ? 1 - smoothstep(0, 0.024, t) : 0;
     this.starK = Math.max(this.state.night, this.nightClear);
+    this.violet = smoothstep(0, 0.45, this.nightClear);
+    u.nightSky.value = this.nightClear;
+    (u.galTint.value as THREE.Color).setRGB(1, 1, 1);
     if (this.nightClear > 0) {
-      // Azul, no violeta: el ámbar queda para el sol.
-      const n = this.nightClear, c = this.tmp;
-      (u.zenith.value as THREE.Color).lerp(c.set(0x0a1230), 0.7 * n);
-      (u.horizon.value as THREE.Color).lerp(c.set(0x2a3058), 0.7 * n);
-      fog.color.lerp(c.set(0x222842), 0.6 * n);
+      // Nublada entera (Juan, 2026-12-11; weatherFx.ts le pone el techo de
+      // nubes): las estrellas, recién en la cima. Aclarando pasa por el violeta, y el ámbar
+      // queda para el sol.
+      const n = this.nightClear, c = this.tmp, v = 0.85 * this.violet, black = 0.96 * smoothstep(0.5, 1, n);
+      const mixTo = (col: THREE.Color, violet: number, night: number) => col.lerp(c.set(violet), v).lerp(c.set(night), black);
+      mixTo(u.zenith.value as THREE.Color, 0x1e1440, 0x030408);
+      mixTo(u.horizon.value as THREE.Color, 0x4c2e66, 0x2b2a31);
+      mixTo(fog.color, 0x3c2654, 0x2b2a31);
       hemi.color.lerp(c.set(0x5c6c9c), 0.5 * n);
+      (u.galTint.value as THREE.Color).lerp(c.setRGB(0.85, 0.6, 1.2), 1 - smoothstep(0.4, 1, n));
     }
     this.setStars(0);
     // Ya de noche cerrada, sobre las nubes: la aurora y la luna (que ocupa

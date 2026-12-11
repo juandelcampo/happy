@@ -162,7 +162,9 @@ export interface TerrainDef {
   /** Muy cerca, un vértice cada medio metro en vez de uno por metro. */
   fineMesh?: boolean;
   /** Bruma baja parado ahí: cuánta al ras de la salida (1/m) y cada cuántos metros de alto se afina (por e). */
-  lowMistAt?(x: number, z: number): { density: number; height: number };
+  lowMistAt?(x: number, z: number): { density: number; height: number; /** Un banco cerrado: a cuántos m empieza, y cuánto (0..1) se está adentro. */ bank?: { start: number; k: number } };
+  /** Sin rellanos: se guarda siempre donde se está (main.ts), y la piedra perdida vuelve a donde se quedó quieta por última vez. */
+  saveAnywhere?: boolean;
   /**
    * El amanecer lo trae la piedra (Juan, 2026-12-10): antes de que caiga, de
    * noche y con la montaña perdida en el aire; con el golpe aclara detrás de

@@ -28,6 +28,7 @@ export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'side' | 'downhill';
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
   | { type: 'release' }
+  | { type: 'seat' } // la piedra quedó asentada: se la puede dejar
   | { type: 'engage' }
   | { type: 'exhausted' }
   | { type: 'catch'; strength: number }
@@ -174,6 +175,9 @@ export interface PlayerState {
   heartPhase: number; // 0..1 dentro del latido actual
   breathLift: number; // 0..1 cuánto está inflado el pecho (del audio); < 0 si no hay
   lastEscape: EscapeCause | null; // para el panel de depuración
+  seated: boolean; // asentada: se queda sola donde está hasta que la vuelva a empujar
+  seatT: number; // s que lleva quieta, sostenida sin empujar
+  yieldT: number; // s que le quedan cediendo despacio, recién soltada en lo empinado
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
   slipT: number;
@@ -277,6 +281,9 @@ export function createPlayerState(): PlayerState {
     heartRate: 60,
     heartPhase: 0,
     breathLift: -1,
+    seated: false,
+    seatT: 0,
+    yieldT: 0,
     anchored: false,
     lastEscape: null,
     engageT: 0,

@@ -7,6 +7,7 @@ import { clamp, lerp, smoothstep } from '../player/state.ts';
 import { levelTo, seamless } from './loops.ts';
 import { type ChannelId, bus } from './mixer.ts';
 import { StoneBreath, type StonePant } from './stoneBreath.ts';
+import { StoneWhisper } from './stoneWhisper.ts';
 
 export interface AudioFrame {
   rockSpeed: number; // m/s
@@ -105,6 +106,7 @@ export class ProtoAudio {
   /** Lo que la piedra apaga del mundo cuando uno se aleja (stoneBreath.ts). */
   private worldHush: GainNode;
   private stone: StoneBreath;
+  private whisper: StoneWhisper;
   /** Los pasos, lejos de la piedra: sordos, como sin suelo. */
   private stepsLp: BiquadFilterNode;
   /** Y sin quejidos: en lo negro no se queja (Juan). */
@@ -309,6 +311,8 @@ export class ProtoAudio {
     this.clicks = this.makeClickBank();
     const brown = this.makeBrown(4);
     this.stone = new StoneBreath(this.ctx, ch('alientoPiedra'), brown);
+    this.whisper = new StoneWhisper(this.ctx, ch('susurro'));
+    this.stone.onExhale = (at) => this.whisper.exhale(at);
 
     // Viento suave de fondo, con vaivén lento.
     const wind = this.loop(brown, 0.5);
@@ -411,6 +415,11 @@ export class ProtoAudio {
     // windGain ronda 0.05 ± 0.03: lo compensa para el nivel de la grabación.
     g.gain.setTargetAtTime(5.6, now, 1.5);
     this.windSynthGain?.gain.setTargetAtTime(0, now, 1.5);
+  }
+
+  /** La piedra se asienta: el ripio de abajo cede y calla. Dice que ya se la puede dejar. */
+  seat(surface: string): void {
+    this.avalanche(this.ctx.currentTime, 9, 0.35, 0.4, surface);
   }
 
   /** Golpe de la piedra contra el suelo, leído de la física: un aterrizaje
@@ -855,8 +864,8 @@ export class ProtoAudio {
         return null;
       }
     };
-    const [cicadas, crickets, cricketsFar, fly, ...wolves] = await Promise.all(
-      ['cicadas', 'crickets_ok', 'crickets', 'fly', 'wolf1', 'wolf2', 'wolf3'].map(tryLoad),
+    const [cicadas, crickets, cricketsFar, fly, whisper, ...wolves] = await Promise.all(
+      ['cicadas', 'crickets_ok', 'crickets', 'fly', 'whisperogg', 'wolf1', 'wolf2', 'wolf3'].map(tryLoad),
     );
     if (cicadas) {
       this.cicadaSynth.gain.setTargetAtTime(0, this.ctx.currentTime, 1);
@@ -870,6 +879,7 @@ export class ProtoAudio {
       if (cricketsFar) this.ambLoop(seamless(this.ctx, cricketsFar), this.cricketBus, levelTo(cricketsFar, crickets ? -49 : -41), crickets ? 3500 : 0);
     }
     if (fly) this.fly = { buf: fly, trim: levelTo(fly, -40) };
+    if (whisper) this.whisper.load(whisper, levelTo(whisper, -38));
     this.wolves = wolves.filter((b): b is AudioBuffer => !!b);
     if (this.wolves.length) this.wolfTrim = levelTo(this.wolves[0], -39);
     for (let i = 1; i <= 12; i++) {
@@ -998,12 +1008,17 @@ export class ProtoAudio {
     const now = this.ctx.currentTime;
     const life = 1 - smoothstep(0.3, 0.75, progress);
     const bell = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
-    const cicadas = life * smoothstep(0.12, 0.25, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
+    // Las chicharras arrancan con el amanecer y crecen mientras sale el sol (Juan, 2026-12-11).
+    const cicadas = life * smoothstep(0.035, 0.1, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
     const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
     this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
     const dry = 1 - smoothstep(0.1, 0.5, rain);
     // A ratos, como de verdad: un rato cantan (15–40 s) y otro callan (20–60 s); entran y se van despacio.
-    if (now >= this.cicadaNext) {
+    // (De noche esperan calladas: la primera tanda entra apenas clarea.)
+    if (cicadas < 0.02) {
+      this.cicadaOn = false;
+      this.cicadaNext = now;
+    } else if (now >= this.cicadaNext) {
       this.cicadaOn = !this.cicadaOn;
       this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
     }
@@ -1636,6 +1651,7 @@ export class ProtoAudio {
     this.gruntFade.gain.setTargetAtTime(1 - smoothstep(0.4, 0.8, away), this.ctx.currentTime, 0.1);
     // Los pasos pierden primero el crujido de la arena y después casi todo.
     this.stepsLp.frequency.setTargetAtTime(20000 * Math.pow(P.stepsFar / 20000, Math.pow(away, 0.6)), this.ctx.currentTime, 0.2);
+    this.whisper.update(this.quietBody ? 0 : away, facing);
     this.stone.update(this.quietBody ? 0 : away, facing, this.inhaledAt, this.stonePants, this.quietBody ? 0 : lit, dist);
     this.worldHush.gain.setTargetAtTime(1 - this.stone.hush, this.ctx.currentTime, 0.3);
   }

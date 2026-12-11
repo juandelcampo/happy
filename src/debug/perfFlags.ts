@@ -10,6 +10,8 @@ export const PERF_FLAGS = {
   terrainMerge: true,
   /** Las luces a intensidad 0 no se calculan en los sombreadores (render/darkLights.ts). Se lee al cargar. */
   skipDarkLights: true,
+  /** El suelo se dibuja al final, y el desierto después: lo que tapa la piedra no se calcula (world/terrainMesh.ts). */
+  groundLast: true,
 };
 
 // Para medir lo que se decide al cargar: ?perfoff=skipDarkLights,terrainMerge

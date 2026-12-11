@@ -214,7 +214,7 @@ export function buildWorld(): World3D {
       lodTimer -= dt;
       if (lodTimer <= 0) {
         lodTimer = 0.25;
-        ground.update(cam.position.x, cam.position.z, 2);
+        ground.update(cam.position.x, cam.position.z);
       }
       if (sign && T.signMist) sign.setClear(1 - smoothstep(T.signMist[1], T.signMist[0], cam.position.distanceTo(sign.group.position)));
       if (sign && T.summitLight) {

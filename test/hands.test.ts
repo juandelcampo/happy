@@ -10,6 +10,7 @@ import { placeAtRock } from '../src/player/push.ts';
 import type { TerrainDef } from '../src/world/terrain.ts';
 import { loadGlb, loadRock } from './glb.ts';
 import { DT, frame, idle, simAtRock, useTerrain } from './harness.ts';
+import { P } from '../src/config.ts';
 
 describe('los brazos no se cruzan', () => {
   let T: TerrainDef, rig: ArmRig, rock: THREE.Object3D;
@@ -54,12 +55,14 @@ describe('los brazos no se cruzan', () => {
   it('cuando se corre de costado y se le va', () => {
     const was = T.veerAt;
     T.veerAt = () => 1;
+    P.veer = 1; // (en el juego está apagada)
     try {
       const r = crossing(119, Math.PI, 1);
       assert.equal(r.cause, 'side');
       assert.ok(r.cross < 0.03, `cruzó ${(r.cross * 100).toFixed(0)} cm`);
     } finally {
       T.veerAt = was;
+      P.veer = 0;
     }
   });
 });

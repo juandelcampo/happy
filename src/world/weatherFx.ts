@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { Precipitation } from './precip.ts';
 import { P } from '../config.ts';
+import { puffSun } from '../render/puffs.ts';
 import { haze, hazeDensity, updateHazeCamera } from '../render/haze.ts';
 import { heightAt, terrain } from './terrain.ts';
 import type { World3D } from './scene.ts';
@@ -98,8 +99,11 @@ export class WeatherFx {
     const ss = THREE.MathUtils.smoothstep;
     const tod = world.sky.state.t;
     const dayDust = Math.max(P.airDawn + (1 - P.airDawn) * ss(tod, 0.08, 0.25), P.airNight * (1 - ss(tod, 0.012, 0.04)));
+    // La noche nublada de la llegada: menos bruma que de día, las dunas se van
+    // perdiendo en planos en el color del cielo.
+    const clearNight = 1 - 0.5 * world.sky.nightClear;
     /** Cuánto del aire de siempre hay (abajo, según la hora; arriba, todo). */
-    const air = (1 - w.sand * (1 - dayDust)) * (1 - (1 - (terrain().airAt?.(cam.position.x, cam.position.z) ?? 1)) * (terrain().dawnByStone ? ss(tod, 0.008, 0.035) : 1));
+    const air = (1 - w.sand * (1 - dayDust)) * (1 - (1 - (terrain().airAt?.(cam.position.x, cam.position.z) ?? 1)) * (terrain().dawnByStone ? ss(tod, 0.008, 0.035) : 1)) * clearNight;
     const diff = P.sandDiffuse * w.sand * dayDust;
     if (diff > 0.001) {
       sun.intensity *= 1 - 0.6 * diff;
@@ -127,7 +131,7 @@ export class WeatherFx {
       // la hora, el color la arena); en la ladera, las ráfagas de polvo lo
       // tiñen y lo cierran.
       // (En la noche limpia de la llegada, el llano lejano se pierde en el azul del cielo.)
-      const sandK = Math.min(1, P.hazeSand * w.sand * (0.35 + 0.65 * dayDust) + 0.3 * this.dustNow) * (1 - 0.9 * world.sky.nightClear);
+      const sandK = Math.min(1, P.hazeSand * w.sand * (0.35 + 0.65 * dayDust) + 0.3 * this.dustNow) * (1 - 0.9 * Math.max(world.sky.nightClear, world.sky.violet));
       if (sandK > 0.001) {
         this.sandColor.copy(this.ochre).multiplyScalar(lum(fog.color) / this.ochreLum);
         fog.color.lerp(this.sandColor, sandK);
@@ -171,13 +175,17 @@ export class WeatherFx {
       // Todo el día tapado (blanco grisáceo, el aire cargado); de noche, en
       // la llegada, un poco menos (bruma, alguna estrella).
       const preDawn = 1 - ss(tod, 0.012, 0.04);
-      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn) * (1 - 0.8 * world.sky.nightClear);
+      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn);
       // El color del cielo velado: el del aire, pero más blanco y gris.
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
       world.sky.setFog(this.skyAir, Math.max(world.inCloud, 0.75 * w.cloud, 0.85 * w.storm, 0.9 * mist, veil, Math.min(1, w.flash)));
       world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm, 0.85 * sst)));
       world.sky.setMoonHalo(sil);
+      // Solo donde el cielo ya está cerrado; en la arena, apenas; en la cima, limpio.
+      const roof = P.skyRoof * Math.max(w.cloud, w.storm, 0.45 * sst, world.sky.violet) * (1 - w.clear) * (1 - world.inCloud);
+      const drift = dt * 0.02 * (0.4 + w.wind);
+      world.sky.setOvercast(roof, w.windX * drift, w.windZ * drift);
       // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
       haze.farCol.copy(this.skyAir);
       // Lo lejano no se lava en blanco: la niebla del paisaje, más oscura que
@@ -191,11 +199,15 @@ export class WeatherFx {
       haze.start = fog.near;
       haze.dens = hazeDensity(fog.near, fog.far, P.hazeK) * air;
       const mistLow = terrain().lowMistAt?.(cam.position.x, cam.position.z);
-      haze.low = Math.min(LOW_MAX, P.hazeLow * air) + (mistLow?.density ?? 0);
+      if (mistLow?.bank) haze.start += (Math.min(haze.start, mistLow.bank.start) - haze.start) * mistLow.bank.k;
+      haze.low = Math.min(LOW_MAX, P.hazeLow * air) + (mistLow?.density ?? 0) * clearNight;
       haze.lowY = this.baseY;
       haze.lowH = mistLow && mistLow.density > 0 ? mistLow.height : P.hazeLowH;
       const sd = world.sky.state.sunDir;
       haze.sunDir.copy(sd);
+      // El humo y el polvo en bocanadas (render/puffs.ts) toman el sol del mismo lado.
+      puffSun.dir.copy(sd);
+      puffSun.k = ss(sd.y, -0.02, 0.1) * (1 - ss(world.sky.state.night, 0.2, 0.5)) * (1 - 0.85 * w.cloud) * (1 - w.storm) * (1 - 0.5 * sst) * (1 - world.inCloud);
       // Con el sol arriba y el cielo abierto; el polvo lo abre más (se dispersa ancho).
       const glow = P.hazeSun * THREE.MathUtils.smoothstep(sd.y, -0.05, 0.12) * (1 - 0.8 * w.cloud) * (1 - w.storm) * (1 - 0.6 * sst);
       haze.sunCol.copy(sun.color).multiply(fog.color).multiplyScalar(glow);
