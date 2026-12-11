@@ -651,9 +651,8 @@ void main() {
     u.nightSky.value = this.nightClear;
     (u.galTint.value as THREE.Color).setRGB(1, 1, 1);
     if (this.nightClear > 0) {
-      // Nublada entera (Juan, 2026-12-11; weatherFx.ts le pone el techo de
-      // nubes): las estrellas, recién en la cima. Aclarando pasa por el violeta, y el ámbar
-      // queda para el sol.
+      // Estrellada y negra como la foto (Juan, 2026-12-11; la probó nublada y
+      // volvió a esta). Aclarando pasa por el violeta, y el ámbar queda para el sol.
       const n = this.nightClear, c = this.tmp, v = 0.85 * this.violet, black = 0.96 * smoothstep(0.5, 1, n);
       const mixTo = (col: THREE.Color, violet: number, night: number) => col.lerp(c.set(violet), v).lerp(c.set(night), black);
       mixTo(u.zenith.value as THREE.Color, 0x1e1440, 0x030408);

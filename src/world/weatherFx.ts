@@ -99,7 +99,7 @@ export class WeatherFx {
     const ss = THREE.MathUtils.smoothstep;
     const tod = world.sky.state.t;
     const dayDust = Math.max(P.airDawn + (1 - P.airDawn) * ss(tod, 0.08, 0.25), P.airNight * (1 - ss(tod, 0.012, 0.04)));
-    // La noche nublada de la llegada: menos bruma que de día, las dunas se van
+    // La noche de la llegada: menos bruma que de día, las dunas se van
     // perdiendo en planos en el color del cielo.
     const clearNight = 1 - 0.5 * world.sky.nightClear;
     /** Cuánto del aire de siempre hay (abajo, según la hora; arriba, todo). */
@@ -175,7 +175,7 @@ export class WeatherFx {
       // Todo el día tapado (blanco grisáceo, el aire cargado); de noche, en
       // la llegada, un poco menos (bruma, alguna estrella).
       const preDawn = 1 - ss(tod, 0.012, 0.04);
-      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn);
+      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn) * (1 - 0.8 * world.sky.nightClear);
       // El color del cielo velado: el del aire, pero más blanco y gris.
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
@@ -183,7 +183,8 @@ export class WeatherFx {
       world.sky.setSunBlur(Math.min(1, Math.max(world.inCloud, w.rain, 0.7 * w.cloud, w.storm, 0.85 * sst)));
       world.sky.setMoonHalo(sil);
       // Solo donde el cielo ya está cerrado; en la arena, apenas; en la cima, limpio.
-      const roof = P.skyRoof * Math.max(w.cloud, w.storm, 0.45 * sst, world.sky.violet) * (1 - w.clear) * (1 - world.inCloud);
+      // La noche de la llegada, estrellada (Juan, 2026-12-11): sin techo de nubes.
+      const roof = P.skyRoof * Math.max(w.cloud, w.storm, 0.45 * sst) * (1 - w.clear) * (1 - world.inCloud);
       // (Aun sin viento se mueve: si no, con la brisa del principio parecía pintado.)
       const drift = dt * 0.05 * (0.6 + w.wind) * P.skyRoofFlow;
       world.sky.setOvercast(roof, w.windX * drift, w.windZ * drift);
