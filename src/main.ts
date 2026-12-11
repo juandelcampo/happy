@@ -871,10 +871,11 @@ async function main(): Promise<void> {
         screens.bootProgress(0.85 + 0.15 * Math.max((framesDrawn - f0) / 20, (performance.now() - w0) / 8000));
         await nextFrame();
       }
+      // Que la canción ya pueda sonar al hacer clic (si no, tardaba en arrancar).
+      await introMusic?.whenReady();
       // Un cuadro de la escena del título (compila sus materiales).
       titleScene.render(renderer, 0);
-      await screens.bootReady();
-      introMusic?.start();
+      await screens.bootReady(() => introMusic?.start());
       await runTitle();
     })();
   } else if (dev.arrival) {
