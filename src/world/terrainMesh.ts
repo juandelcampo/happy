@@ -3,6 +3,7 @@
 // baja por debajo del borde para tapar grietas entre niveles de detalle.
 
 import * as THREE from 'three';
+import { loadTexture } from '../render/bitmapTexture.ts';
 import { P } from '../config.ts';
 import { PERF_FLAGS } from '../debug/perfFlags.ts';
 import { runoffMeanderAt, runoffReady, runoffStep } from './runoff.ts';
@@ -641,9 +642,8 @@ vec3 snowRead(sampler2D m, int i) { return textureGrad(m, snU[i], snR[i] * snDx,
 export const stoneOver = { at: { value: new THREE.Vector4() }, soft: { value: 1 } };
 
 function groundMaterial(): THREE.MeshStandardMaterial {
-  const loader = new THREE.TextureLoader();
   const tex = (name: string, srgb: boolean) => {
-    const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+    const t = loadTexture(`${import.meta.env.BASE_URL}textures/${name}`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;

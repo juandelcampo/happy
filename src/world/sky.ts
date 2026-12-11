@@ -9,6 +9,7 @@
 // paredes se hundan en sombra y se ilumine el suelo (ver doreTone en post.ts).
 
 import * as THREE from 'three';
+import { loadCubeTexture, loadTexture } from '../render/bitmapTexture.ts';
 import { P } from '../config.ts';
 
 interface Key {
@@ -444,14 +445,14 @@ export class Sky {
     (u.galMat.value as THREE.Matrix3).setFromMatrix4(map.multiply(world.clone().transpose()));
     if (SKY_ASSET_ONLY) {
       const faces = ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((f) => `${f}.webp`);
-      new THREE.CubeTextureLoader().setPath(`${import.meta.env.BASE_URL}textures/cielo/`).load(faces, (tex) => {
+      loadCubeTexture(faces.map((f) => `${import.meta.env.BASE_URL}textures/cielo/${f}`), (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         u.galCube.value = tex;
         u.galOn.value = 1;
       });
-    } else new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/galaxia.webp`, (tex) => {
+    } else loadTexture(`${import.meta.env.BASE_URL}textures/galaxia.webp`, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.generateMipmaps = false;
@@ -682,7 +683,7 @@ const MOON_R = 0.06;
  */
 function buildMoon(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
   const load = (name: string, srgb: boolean) => {
-    const t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}`);
+    const t = loadTexture(`${import.meta.env.BASE_URL}textures/${name}`);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
     t.anisotropy = 4;

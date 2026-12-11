@@ -20,10 +20,18 @@ export class IntroMusic {
 
   constructor() {
     this.music.loop = true;
-    this.music.preload = 'auto';
+    // Se baja cuando ya está el resto (preload), o al darle play.
+    this.music.preload = 'none';
     this.apply();
     onMix(() => this.apply());
     element('musicaTitulo', () => (this.music.paused ? 0 : this.music.volume));
+  }
+
+  /** Empieza a bajarla (suena mientras baja: no hace falta esperarla). */
+  preload(): void {
+    if (this.music.preload === 'auto') return;
+    this.music.preload = 'auto';
+    this.music.load();
   }
 
   start(): void {

@@ -12,6 +12,7 @@
 // saltar a cualquier momento.
 
 import * as THREE from 'three';
+import { loadTexture } from './render/bitmapTexture.ts';
 import type { ProtoAudio } from './audio/proto.ts';
 import type { Post } from './render/post.ts';
 import { Puffs } from './render/puffs.ts';
@@ -189,7 +190,7 @@ function latLon(lat: number, lon: number): THREE.Vector3 {
 
 function earth(sun: THREE.Vector3): { group: THREE.Group; ball: THREE.Mesh; uni: { uTime: { value: number } } } {
   const g = new THREE.Group();
-  const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/earth_nasa_4k.jpg`);
+  const map = loadTexture(`${import.meta.env.BASE_URL}textures/earth_nasa_4k.jpg`);
   map.anisotropy = 8;
   const uni = { uSun: { value: sun }, uTime: { value: 0 }, uMap: { value: map } };
   const ball = new THREE.Mesh(
@@ -327,7 +328,7 @@ export class Finale {
     const moon = new THREE.Mesh(
       new THREE.SphereGeometry(MOON_R, 64, 48),
       new THREE.MeshStandardMaterial({
-        map: new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/moon_lroc_1k.jpg`, (tx) => (tx.colorSpace = THREE.SRGBColorSpace)),
+        map: loadTexture(`${import.meta.env.BASE_URL}textures/moon_lroc_1k.jpg`, (tx) => (tx.colorSpace = THREE.SRGBColorSpace)),
         roughness: 1,
       }),
     );

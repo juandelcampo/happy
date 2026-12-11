@@ -3,6 +3,7 @@
 // el suelo y los deja estorbar donde hace falta. Lejos, no se dibujan.
 
 import * as THREE from 'three';
+import { loadTexture } from '../render/bitmapTexture.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -145,9 +146,8 @@ function flattenParapet(model: THREE.Group): void {
 let cliffTex: { map: THREE.Texture; arm: THREE.Texture } | null = null;
 export function cliffTextures(): { map: THREE.Texture; arm: THREE.Texture } {
   if (!cliffTex) {
-    const loader = new THREE.TextureLoader();
     const tex = (name: string, srgb: boolean) => {
-      const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+      const t = loadTexture(`${import.meta.env.BASE_URL}textures/${name}`);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 8;
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
