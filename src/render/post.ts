@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { haze } from './haze.ts';
 import type { CloudSea } from '../world/cloudSea.ts';
 import type { Profiler } from '../debug/profiler.ts';
+import { PUFF_LAYER, anyPuffs, puffDepth } from './puffs.ts';
 
 export const ROCK_LAYER = 1;
 
@@ -78,6 +79,7 @@ uniform vec3 sunCol;
 uniform vec2 glare;     // el núcleo y el halo ancho
 uniform vec4 peak;      // la luz de la cima: dónde está en la pantalla, su radio (en altos de pantalla) y cuánto
 uniform float peakZ;    // m: lo que está más cerca que esto la tapa
+uniform vec2 peakRay;   // sus haces: altos de pantalla por metro allá, y desde qué lado se la mira
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -466,6 +468,28 @@ void main() {
   if (peak.w > 0.001) {
     float pr = length((uv - peak.xy) * vec2(aspect, 1.0)) / peak.z;
     float g = peak.w * (0.5 * exp(-pr * pr * 2.5) + 0.5 * exp(-pr * 1.8)) * (1.0 - smoothstep(2.5, 4.5, pr));
+    // El destello del espejo: un centro chico y blanco.
+    g += peak.w * 0.8 * exp(-pr * pr * 14.0);
+    // El reflejo del sol en un espejo (Juan, 2026-12-11), no luz que cae del
+    // cielo: haces verticales cortos que salen del destello, para arriba y más
+    // largos para abajo, como el sol en una foto. Uno siempre, por el medio;
+    // los otros, pegados, aparecen y se corren según desde dónde se la mire.
+    // Medidos en metros allá, con un mínimo de un píxel de ancho.
+    vec2 pd = (uv - peak.xy) * vec2(aspect, 1.0);
+    float up = pd.y / peakRay.x;
+    if (abs(up) < 200.0) {
+      float px1 = 1.0 / float(textureSize(tSceneDepth, 0).y);
+      float beams = 0.0;
+      for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float lit = i == 0 ? 1.0 : pow(0.5 + 0.5 * sin(peakRay.y * (1.6 + 0.55 * fi) + fi * 2.3), 2.5);
+        float off = i == 0 ? 0.0 : (fi - 1.5) * 1.6 + 0.6 * sin(peakRay.y * (1.1 + 0.3 * fi) + fi * 1.3);
+        float w = max((i == 0 ? 0.6 : 0.35) * peakRay.x, px1);
+        float len = (i == 0 ? 1.0 : 0.5) * (up > 0.0 ? 14.0 : 32.0);
+        beams += lit * (i == 0 ? 0.5 : 0.25) * exp(-abs(pd.x - off * peakRay.x) / w) * exp(-abs(up) / len);
+      }
+      g += peak.w * beams;
+    }
     if (g > 0.001) {
       vec2 px = 0.5 / vec2(textureSize(tSceneDepth, 0));
       float open = 0.25 * (step(peakZ, linZ(uv + px)) + step(peakZ, linZ(uv - px)) + step(peakZ, linZ(uv + vec2(px.x, -px.y))) + step(peakZ, linZ(uv + vec2(-px.x, px.y))));
@@ -556,6 +580,9 @@ export class Post {
 
   private main: THREE.WebGLRenderTarget;
   private rockOnly: THREE.WebGLRenderTarget;
+  /** La profundidad de la escena sin el humo, para que el humo la lea (puffs.ts). */
+  private puffZ: THREE.WebGLRenderTarget;
+  private puffBox = new THREE.Box2(new THREE.Vector2(), new THREE.Vector2(1, 1));
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private mat: THREE.ShaderMaterial;
@@ -569,6 +596,7 @@ export class Post {
     this.renderer = renderer;
     this.main = this.makeTarget(true);
     this.rockOnly = this.makeTarget(false);
+    this.puffZ = this.makeTarget(false);
     this.mat = new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
@@ -580,6 +608,7 @@ export class Post {
         glare: { value: new THREE.Vector2(1, 0.35) },
         peak: { value: new THREE.Vector4(0, 0, 1, 0) },
         peakZ: { value: 0 },
+        peakRay: { value: new THREE.Vector2(1, 0) },
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
@@ -646,6 +675,9 @@ export class Post {
   setSize(w: number, h: number): void {
     this.main.setSize(w, h);
     this.rockOnly.setSize(w, h);
+    this.puffZ.setSize(w, h);
+    this.puffBox.max.set(w, h);
+    puffDepth.uRes.value.set(w, h);
   }
 
   /** `clouds`: el mar de nubes que se suma sobre la escena (o ninguno). */
@@ -656,6 +688,32 @@ export class Post {
     prof?.gpuBegin('scene');
     r.render(scene, camera);
     prof?.gpuEnd();
+    if (anyPuffs()) {
+      // El humo, aparte: lee la profundidad de lo ya dibujado (una copia: la
+      // del cuadro no se puede leer mientras se dibuja en él) y se apaga al
+      // llegar al suelo, en lugar de cortarse en una línea recta.
+      r.initRenderTarget(this.puffZ);
+      r.copyTextureToTexture(this.main.depthTexture!, this.puffZ.depthTexture!, this.puffBox);
+      r.setRenderTarget(this.main);
+      puffDepth.uDepth.value = this.puffZ.depthTexture;
+      puffDepth.uNF.value.set(camera.near, camera.far);
+      puffDepth.uSoft.value = 1;
+      const layers = camera.layers.mask;
+      const bg = scene.background;
+      const autoShadow = r.shadowMap.autoUpdate;
+      const autoClear = r.autoClear;
+      r.shadowMap.autoUpdate = false;
+      r.autoClear = false;
+      scene.background = null;
+      camera.layers.set(PUFF_LAYER);
+      prof?.gpuBegin('puffs');
+      r.render(scene, camera);
+      prof?.gpuEnd();
+      camera.layers.mask = layers;
+      scene.background = bg;
+      r.autoClear = autoClear;
+      r.shadowMap.autoUpdate = autoShadow;
+    }
 
     const useMask = this.desat > 0.005 || this.hush > 0.001;
     if (useMask) {
@@ -736,10 +794,14 @@ export class Post {
       if (on) {
         p.copy(this.peakPos).project(camera);
         // De lejos, un punto de claridad; al acercarse crece, pero menos que la montaña.
-        const size = (60 + 0.07 * dist) / (ahead * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+        const size = (8 + 0.012 * dist) / (ahead * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
         (u.peak.value as THREE.Vector4).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, size, this.peakLight);
-        // Está detrás de la cumbre: la cumbre también la tapa.
-        u.peakZ.value = Math.min(ahead + 30, camera.far * 0.97);
+        // Está sobre el pico, delante de su cumbre (tapa un pelito la punta, Juan):
+        // lo que está bastante más cerca que ella la tapa.
+        u.peakZ.value = Math.min(ahead - 20, camera.far * 0.97);
+        // Por metro allá; y de qué lado se la mira (al rodearla cambian los haces).
+        const az = Math.atan2(camera.position.x - this.peakPos.x, camera.position.z - this.peakPos.z);
+        (u.peakRay.value as THREE.Vector2).set(1 / (ahead * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), az * 4);
       } else (u.peak.value as THREE.Vector4).w = 0;
     }
     (u.sunCol.value as THREE.Color).copy(this.sunColor);

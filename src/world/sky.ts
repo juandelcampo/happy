@@ -107,6 +107,7 @@ uniform float clouds;
 uniform float overcast; // 0..1: con el cielo tapado, cuánto relieve tiene el techo de nubes
 uniform vec2 cloudFlow;
 uniform float time;
+uniform float roofFlow;
 uniform float night;
 uniform sampler2D galMap; // la galaxia de la llegada (setupNight); si no, la dibujada (milkyWay)
 uniform mat3 galMat; // del mundo a la imagen
@@ -263,9 +264,9 @@ void main() {
   float oc = overcast * smoothstep(0.03, 0.3, e);
   if (oc > 0.003) {
     vec2 cp = d.xz / (e + 0.22) * 1.15 + cloudFlow;
-    vec3 wq = vec3(cp * 0.6, time * 0.008);
+    vec3 wq = vec3(cp * 0.6, time * 0.018 * roofFlow);
     vec2 warp = vec2(n3(wq), n3(wq + vec3(7.3, 2.1, 4.0))) - 0.5;
-    float cn = fbm3(vec3(cp + warp * 1.9, time * 0.014));
+    float cn = fbm3(vec3(cp + warp * 1.9, time * 0.03 * roofFlow));
     // Las panzas, oscuras y anchas; los claros, finos, y más luminosos hacia el sol.
     float belly = smoothstep(0.42, 0.72, cn);
     float gap = 1.0 - smoothstep(0.26, 0.46, cn);
@@ -375,6 +376,7 @@ export class Sky {
         cloudLit: { value: new THREE.Color() },
         clouds: { value: 0 },
         overcast: { value: 0 },
+        roofFlow: { value: 1 },
         cloudFlow: { value: new THREE.Vector2() },
         time: { value: 0 },
         night: { value: 0 },
@@ -546,6 +548,7 @@ void main() {
   /** El techo de nubes cuando está tapado: cuánto relieve (0..1) y cuánto lo corre el viento en este cuadro. */
   setOvercast(k: number, dx: number, dz: number): void {
     this.mat.uniforms.overcast.value = k;
+    this.mat.uniforms.roofFlow.value = P.skyRoofFlow;
     const f = this.mat.uniforms.cloudFlow.value as THREE.Vector2;
     f.set(f.x - dx, f.y - dz);
   }

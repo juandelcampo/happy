@@ -177,6 +177,8 @@ export interface TerrainDef {
   signMist?: [number, number];
   /** El fulgor del cartel detrás de la cumbre, visto de lejos, para saber adónde ir (main.ts, post.ts). */
   summitLight?: boolean;
+  /** Dónde está esa luz (y: el suelo ahí); si no, sobre el cartel. */
+  summitLightAt?: { x: number; z: number; y: number };
   /** Hasta dónde dibuja la cámara (m); si no, 1200. */
   viewFar?: number;
   /** Cuánto del aire de siempre hay parado ahí (0..1): menos, se ve más lejos. */

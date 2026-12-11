@@ -52,6 +52,7 @@ interface Spec {
   /** Sin rellanos (terrain.ts). */
   saveAnywhere?: boolean;
   summitLight?: boolean;
+  summitLightAt?: { x: number; z: number; y: number };
   viewFar?: number;
   /** El círculo de columnas donde cae la piedra: hacia dónde va su hueco (yaw). */
   ring?: number;
@@ -162,6 +163,8 @@ const FOURTH_BARE: Spec = {
   mistBank: { x: -488, z: 441, r: [27, 44], density: 0.16, height: 9, start: 5 },
   saveAnywhere: true,
   summitLight: true,
+  // En el pico que eligió Juan (2026-12-11), no sobre el cartel.
+  summitLightAt: { x: -101.4, z: 170.1, y: 250.5 },
   summit: { x: -11, z: 15 },
   // Por el hombro de la montaña, que sube casi sin bajadas. No son rellanos del
   // juego (saveAnywhere): para la ruta, el clima y saltar en desarrollo.
@@ -384,6 +387,7 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     saveAnywhere: spec.saveAnywhere,
     cicadas: spec.cicadas,
     summitLight: spec.summitLight,
+    summitLightAt: spec.summitLightAt,
     viewFar: spec.viewFar,
     arrivalSpawn: spec.arrivalSpawn,
     places,

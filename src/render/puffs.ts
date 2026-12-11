@@ -48,6 +48,8 @@ varying vec3 vColor;
 varying vec2 vRot;
 varying vec2 vCell;
 varying float vAge;
+varying float vViewZ;
+varying float vSize;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -66,6 +68,8 @@ void main() {
   vRot = vec2(cos(rot), sin(rot));
   vCell = vec2(mod(look.x, 2.0), floor(look.x * 0.5)) * 0.5;
   vAge = look.y;
+  vViewZ = -mv.z;
+  vSize = size;
 }`;
 
 const FRAG = /* glsl */ `
@@ -80,6 +84,12 @@ varying vec3 vColor;
 varying vec2 vRot;
 varying vec2 vCell;
 varying float vAge;
+varying float vViewZ;
+varying float vSize;
+uniform sampler2D uDepth; // lo que ya está dibujado (suelo, rocas), sin el humo
+uniform vec2 uRes;
+uniform vec2 uNF;
+uniform float uSoft;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float d = dot(p, p);
@@ -93,6 +103,15 @@ void main() {
   float er = mix(-0.35, 0.62, vAge);
   tex *= mix(smoothstep(er, er + 0.35, t.b), 1.0, uAdd);
   float a = vAlpha * mix(pow(1.0 - d, 1.6), tex, 0.94 - 0.54 * uAdd);
+  // Contra el suelo no se corta en una línea recta: se va apagando a medida
+  // que se acerca, como si fuera un bollo (más grueso en el medio).
+  if (uSoft > 0.5) {
+    float zb = texture2D(uDepth, gl_FragCoord.xy / uRes).x * 2.0 - 1.0;
+    float scene = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - zb * (uNF.y - uNF.x));
+    float front = vViewZ - 0.5 * vSize * sqrt(1.0 - d) * (0.4 + 0.6 * tex);
+    float k = clamp((scene - front) / max(0.05, 0.4 * vSize), 0.0, 1.0);
+    a *= k * k * (3.0 - 2.0 * k);
+  }
   if (a < 0.004) discard;
   // Luz de arriba: la panza del humo, más oscura (gl_PointCoord.y crece hacia abajo).
   float shade = mix(1.18, 0.62, gl_PointCoord.y) * (0.75 + 0.35 * tex);
@@ -107,6 +126,26 @@ void main() {
   vec3 c = mix(vColor * uLight * shade, vColor, uAdd) + vec3(1.0, 0.42, 0.12) * vHeat * (0.6 + 0.6 * tex);
   gl_FragColor = vec4(c, a);
 }`;
+
+/**
+ * El humo va en su propia capa: post.ts dibuja primero todo lo demás, copia
+ * esa profundidad y recién ahí el humo, que la lee para no cortarse contra
+ * el suelo.
+ */
+export const PUFF_LAYER = 4;
+/** Lo que comparten todos los humos (lo pone post.ts cada cuadro). */
+export const puffDepth = {
+  uDepth: { value: null as THREE.Texture | null },
+  uRes: { value: new THREE.Vector2(1, 1) },
+  uNF: { value: new THREE.Vector2(0.1, 1000) },
+  uSoft: { value: 0 },
+};
+const alive = new Set<Puffs>();
+/** ¿Hay humo para dibujar? (si no, post.ts no hace la segunda pasada). */
+export function anyPuffs(): boolean {
+  for (const p of alive) if (p.count > 0) return true;
+  return false;
+}
 
 /** El sol sobre el humo, igual para todos (world/weatherFx.ts): hacia dónde está (mundo) y cuánto llega (0..1). */
 export const puffSun = { dir: new THREE.Vector3(0, 1, 0), k: 0 };
@@ -188,9 +227,11 @@ export class Puffs {
   private look: Float32Array;
   private mat: THREE.ShaderMaterial;
   private fade: number;
+  readonly max: number;
 
   /** `near`: m de la cámara entre los que se desvanece (a quemarropa no se ve un disco). */
-  constructor(readonly max: number, additive: boolean, near: [number, number] = [0.4, 2.5]) {
+  constructor(max: number, additive: boolean, near: [number, number] = [0.4, 2.5]) {
+    this.max = max;
     this.fade = additive ? 1.3 : 0.95;
     this.pos = new Float32Array(max * 3);
     this.size = new Float32Array(max);
@@ -219,6 +260,7 @@ export class Puffs {
         uTex: { value: puffTexture() },
         uSun: { value: new THREE.Vector3(0, 1, 0) },
         uSunK: { value: 0 },
+        ...puffDepth,
       },
       transparent: true,
       depthWrite: false,
@@ -228,6 +270,8 @@ export class Puffs {
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 3 : 2;
+    this.points.layers.set(PUFF_LAYER);
+    alive.add(this);
   }
 
   get count(): number {
@@ -315,6 +359,7 @@ export class Puffs {
   }
 
   dispose(): void {
+    alive.delete(this);
     this.geo.dispose();
     this.mat.dispose();
   }

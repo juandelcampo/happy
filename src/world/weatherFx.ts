@@ -184,7 +184,8 @@ export class WeatherFx {
       world.sky.setMoonHalo(sil);
       // Solo donde el cielo ya está cerrado; en la arena, apenas; en la cima, limpio.
       const roof = P.skyRoof * Math.max(w.cloud, w.storm, 0.45 * sst, world.sky.violet) * (1 - w.clear) * (1 - world.inCloud);
-      const drift = dt * 0.02 * (0.4 + w.wind);
+      // (Aun sin viento se mueve: si no, con la brisa del principio parecía pintado.)
+      const drift = dt * 0.05 * (0.6 + w.wind) * P.skyRoofFlow;
       world.sky.setOvercast(roof, w.windX * drift, w.windZ * drift);
       // Lo lejano se cierra en ese mismo color (sin borde contra el cielo).
       haze.farCol.copy(this.skyAir);
