@@ -36,6 +36,7 @@ import { setFinaleStage } from './finale.ts';
 import { SkyFire } from './meteor.ts';
 import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
+import { endPrefetch, prefetch } from './prefetch.ts';
 import { ZoneMusic } from './zoneMusic.ts';
 import { TitleScene } from './titleScene.ts';
 import { HERE_LABEL, type Midway, clearCheckpoint, landingLabel, midwayLabel, readCheckpoint, readMidway, saveCheckpoint, saveMidway } from './progress.ts';
@@ -120,6 +121,8 @@ async function main(): Promise<void> {
 
   // Que la pre-pantalla se vea antes de generar la montaña (tarda un momento).
   screens.bootProgress(0.03);
+  // (Lo pedido de antemano, prefetch.ts: sin pantalla de carga, en desarrollo, se suelta igual al rato.)
+  setTimeout(endPrefetch, 90000);
   await nextFrame();
   // La montaña del juego (Juan, 2026-12-11): ?montana4limpia, en montana2.ts.
   // Las de antes: ?prueba, la del asset nevado (assetMountain.ts; la pública del
@@ -141,7 +144,18 @@ async function main(): Promise<void> {
     else {
       // ?montana2, ?montana3 y ?montana4: otras, de prueba, con los mismos valores.
       const m = await import('./world/montana2.ts');
-      setTerrain(await (q.has('montana2') ? m.montana2Terrain() : q.has('montana3') ? m.montana3Terrain() : q.has('montana4') ? m.montana4Terrain() : m.montana4BareTerrain()));
+      if (q.has('montana2') || q.has('montana3') || q.has('montana4')) setTerrain(await (q.has('montana2') ? m.montana2Terrain() : q.has('montana3') ? m.montana3Terrain() : m.montana4Terrain()));
+      else {
+        // La del juego: primero sus alturas (sin nada más bajando: es lo que
+        // falta para empezar); mientras se arma (~5 s de cálculo), baja lo
+        // demás (prefetch.ts).
+        const r = await fetch(`${import.meta.env.BASE_URL}prueba/montana4limpia.bin`);
+        if (!r.ok) throw new Error(`montana4limpia.bin: ${r.status}`);
+        const grid = new Uint16Array(await r.arrayBuffer());
+        prefetch();
+        await nextFrame();
+        setTerrain(await m.montana4BareTerrain(grid));
+      }
     }
   }
   else setTerrain((await import('./world/mountain.ts')).mountainTerrain());
@@ -848,6 +862,7 @@ async function main(): Promise<void> {
         if (assets.loaded === assets.total && performance.now() - assets.lastChange > 120) break;
         await nextFrame();
       }
+      endPrefetch();
       // Recién ahora la música del título: antes le sacaba conexión a lo demás.
       introMusic?.preload();
       // 20 cuadros, o 8 s en una máquina lenta (no quedarse en la barra).
