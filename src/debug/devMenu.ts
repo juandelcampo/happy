@@ -94,9 +94,9 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       ? btn(box, 'Seguir donde estaba', '↵', { kind: 'resume' }, 'main')
       : btn(box, 'Desde la base', '↵', { kind: 'start' }, 'main');
     // Como el público: carga, título, opciones (recarga con ?intro).
-    // En una montaña legacy, sin salir de ella.
+    // En otra montaña, sin salir de ella.
     const q = new URLSearchParams(location.search);
-    const keep = q.has('legacy') ? 'legacy&' : q.has('rampa') ? 'rampa&' : q.has('montana2') ? 'montana2&' : q.has('montana3') ? 'montana3&' : q.has('montana4') ? 'montana4&' : q.has('montana4limpia') ? 'montana4limpia&' : '';
+    const keep = ['legacy', 'rampa', 'prueba', 'montana2', 'montana3', 'montana4'].filter((k) => q.has(k)).map((k) => `${k}&`)[0] ?? '';
     const toIntro = () => location.assign(`${location.pathname}?${keep}intro`);
     const toArrival = () => location.assign(`${location.pathname}?${keep}llegada`);
     const intro = document.createElement('button');
@@ -127,10 +127,10 @@ export function showDevMenu(root: HTMLElement, info: DevMenuInfo): Promise<{ cho
       return a;
     };
     other.append(
-      keep === 'montana2&' || keep === 'montana3&' || keep === 'montana4&' || keep === 'montana4limpia&' ? 'Estás en la montaña de prueba · ' : keep ? 'Estás en una montaña legacy · ' : 'Otras: ',
+      keep.startsWith('montana') ? 'Estás en la montaña de prueba · ' : keep ? 'Estás en una montaña legacy · ' : 'Otras: ',
       ...(keep
         ? [link('volver a la del juego', '')]
-        : [link('de prueba: varias subidas', '?montana2'), ' · ', link('de prueba: la roja, con paredones', '?montana3'), ' · ', link('de prueba: una sola cima (Rugged)', '?montana4'), ' · ', link('la misma, como viene el modelo', '?montana4limpia'), ' · ', link('la montaña procedural', '?legacy'), ' · ', link('la rampa', '?rampa')]),
+        : [link('de prueba: varias subidas', '?montana2'), ' · ', link('de prueba: la roja, con paredones', '?montana3'), ' · ', link('de prueba: la del juego, estirada y alisada', '?montana4'), ' · ', link('la de antes, la nevada', '?prueba'), ' · ', link('la montaña procedural', '?legacy'), ' · ', link('la rampa', '?rampa')]),
     );
     box.appendChild(other);
 

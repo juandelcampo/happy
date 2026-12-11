@@ -1,4 +1,4 @@
-// La montaña del juego (desde el 2026-12-07; empezó como prueba, ?prueba): la
+// La montaña anterior (la del juego del 2026-12-07 al 2026-12-11; hoy, ?prueba): la
 // de un asset (snow_mountain, de AbsoluteWitchCreations, CC BY 4.0). La forma
 // se pasa a una grilla de alturas cada 2 m; encima va lo del juego (el
 // cuerpo, la arena y la roca del suelo, la niebla, el cielo, la hora). El

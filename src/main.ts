@@ -121,10 +121,10 @@ async function main(): Promise<void> {
   // Que la pre-pantalla se vea antes de generar la montaña (tarda un momento).
   screens.bootProgress(0.03);
   await nextFrame();
-  // La montaña del juego: la del asset (assetMountain.ts; desde el 2026-12-07).
-  // Las de antes quedan como legacy: ?legacy, la procedural (mountain.ts), y
-  // ?rampa, la rampa de pruebas (course.ts). (?prueba, de cuando era una
-  // prueba, sigue andando: es la misma.)
+  // La montaña del juego (Juan, 2026-12-11): ?montana4limpia, en montana2.ts.
+  // Las de antes: ?prueba, la del asset nevado (assetMountain.ts; la pública del
+  // 2026-12-07 al 2026-12-11); ?legacy, la procedural (mountain.ts); y ?rampa,
+  // la rampa de pruebas (course.ts).
   const useRamp = new URLSearchParams(location.search).has('rampa');
   const useLegacy = new URLSearchParams(location.search).has('legacy');
   // ?grabado: arranca con el filtro de grabado (prueba).
@@ -135,10 +135,13 @@ async function main(): Promise<void> {
   else if (useAsset) {
     const am = await import('./world/assetMountain.ts');
     pruebaLook = am.PRUEBA_LOOK;
-    // ?montana2, ?montana3 y ?montana4: otras montañas, de prueba (montana2.ts), con los mismos valores.
     const q = new URLSearchParams(location.search);
-    const other = q.has('montana2') || q.has('montana3') || q.has('montana4') || q.has('montana4limpia') ? await import('./world/montana2.ts') : null;
-    setTerrain(await (!other ? am.assetTerrain() : q.has('montana4limpia') ? other.montana4BareTerrain() : q.has('montana4') ? other.montana4Terrain() : q.has('montana3') ? other.montana3Terrain() : other.montana2Terrain()));
+    if (q.has('prueba')) setTerrain(await am.assetTerrain());
+    else {
+      // ?montana2, ?montana3 y ?montana4: otras, de prueba, con los mismos valores.
+      const m = await import('./world/montana2.ts');
+      setTerrain(await (q.has('montana2') ? m.montana2Terrain() : q.has('montana3') ? m.montana3Terrain() : q.has('montana4') ? m.montana4Terrain() : m.montana4BareTerrain()));
+    }
   }
   else setTerrain((await import('./world/mountain.ts')).mountainTerrain());
   const T = terrain();

@@ -12,7 +12,8 @@
 //
 // Y una cuarta: ?montana4, «Rugged_terrain» de Kubocarte (CC BY 4.0), con una
 // sola cima ancha que se ve de lejos, la pared de frente y subidas por los dos
-// lados (tools/montana4-grid.mjs).
+// lados (tools/montana4-grid.mjs). La misma como viene el modelo, sin estirar ni
+// alisar (montana4limpia), es la montaña del juego desde el 2026-12-11 (Juan).
 
 import { CRATER_BURN, CRATER_DUST, ROCK, SAND, SAND_DARK } from './assetMountain.ts';
 import { craterHeight, craterTint, setCraterSite } from './crater.ts';
