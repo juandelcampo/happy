@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { heightAt } from './terrain.ts';
 import { ROCK_AXES } from './rockShape.ts';
+import { drawWithPuffs, puffDepth } from '../render/puffs.ts';
 
 const DROPS = 9000;
 const SPLASHES = 1600;
@@ -342,6 +343,7 @@ varying vec2 vDir;      // grano: hacia dónde corre, en la pantalla
 varying float vThin;    // grano: medio grosor (en el cuadradito del punto)
 varying float vSeed;
 varying vec2 vFoot;     // bocanada: a qué altura del suelo está (m) y cuánto mide
+varying float vViewZ;   // a qué distancia de la cámara (m, en la vista)
 ${common}
 void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
@@ -368,6 +370,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   vec4 clip = projectionMatrix * mv;
   gl_Position = clip;
+  vViewZ = -mv.z;
   vFoot = vec2(1.0, 0.0);
   float px = 900.0 / max(0.1, -mv.z); // px por metro a esa distancia
   if (puff) {
@@ -403,7 +406,12 @@ varying vec2 vDir;
 varying float vThin;
 varying float vSeed;
 varying vec2 vFoot;
+varying float vViewZ;
 uniform float time;
+uniform sampler2D uDepth; // el suelo y las rocas ya dibujados (post.ts)
+uniform vec2 uRes;
+uniform vec2 uNF;
+uniform float uSoft;
 float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -422,12 +430,28 @@ void main() {
     vec2 curl = vec2(vn(q * 0.8 + time * 0.35), vn(q * 0.8 + 19.0 - time * 0.3)) - 0.5;
     float n = vn(q + curl * 2.2) * 0.55 + vn(q * 2.3 + curl * 3.0 - time * 0.4) * 0.3 + vn(q * 5.1 - vSeed) * 0.15;
     a = smoothstep(0.5, 0.05, d) * smoothstep(0.32, 0.8, n + 0.35 - d + 0.25 * w.x);
-    // Contra el suelo se esfuma (cortada, dejaba una línea recta).
-    a *= smoothstep(0.0, 0.35, vFoot.x - c.y * vFoot.y);
+    // Contra el suelo se esfuma (cortada, dejaba una línea recta). Con la
+    // profundidad de lo dibujado, como el humo (puffs.ts): vale también en
+    // pendiente; sin ella, solo la altura sobre el suelo bajo el centro.
+    if (uSoft > 0.5) {
+      float zb = texture2D(uDepth, gl_FragCoord.xy / uRes).x * 2.0 - 1.0;
+      float scene = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - zb * (uNF.y - uNF.x));
+      float front = vViewZ - 0.5 * vFoot.y * sqrt(max(0.0, 1.0 - 4.0 * dot(c, c)));
+      float k = clamp((scene - front) / max(0.05, 0.6 * vFoot.y), 0.0, 1.0);
+      a *= k * k * (3.0 - 2.0 * k);
+    } else {
+      a *= smoothstep(0.0, 0.35, vFoot.x - c.y * vFoot.y);
+    }
   } else {
     // Grano: una rayita en la dirección en que corre.
     float along = dot(c, vDir), side = dot(c, vec2(-vDir.y, vDir.x));
     a = smoothstep(vThin, vThin * 0.3, abs(side)) * smoothstep(0.5, 0.3, abs(along));
+    // Detrás de una roca o del suelo, no se ve (la placa no compara profundidades).
+    if (uSoft > 0.5) {
+      float zb = texture2D(uDepth, gl_FragCoord.xy / uRes).x * 2.0 - 1.0;
+      float scene = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - zb * (uNF.y - uNF.x));
+      a *= clamp((scene - vViewZ) / 0.08 + 0.5, 0.0, 1.0);
+    }
   }
   gl_FragColor = vec4(tint * sand, opacity * vAlpha * a);
 }`;
@@ -583,9 +607,13 @@ export class Precipitation {
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('seed', new THREE.BufferAttribute(seeds(DUST, 1), 3));
     dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST * 3), 3));
-    const dm = mat(dustVert, dustFrag, { gust: { value: 0 }, tint: { value: this.tint }, sand: { value: new THREE.Color(1.12, 0.94, 0.72) } });
+    const dm = mat(dustVert, dustFrag, { gust: { value: 0 }, tint: { value: this.tint }, sand: { value: new THREE.Color(1.12, 0.94, 0.72) }, ...puffDepth });
     dm.uniforms.box.value.copy(DUST_BOX);
+    // Va en la pasada del humo (post.ts), que le da la profundidad del suelo:
+    // la placa no compara (cortaba las bocanadas en una línea recta).
+    dm.depthTest = false;
     this.dust = new THREE.Points(dg, dm);
+    drawWithPuffs(this.dust);
 
     for (const o of [this.rain, this.rainNear, this.splash, this.surfSplash, this.snow, this.snowNear, this.dust]) {
       o.frustumCulled = false;
