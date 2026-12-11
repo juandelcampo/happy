@@ -138,13 +138,17 @@ const OWN_FRAMES = 60;
 // muestrario; los del cuerpo cuelgan sueltos.
 const OWN_TORSO = /^(spine|clavicle|neck|hand|thumb|index|middle|ring|pinky)/, OWN_TORSO_RUN = 1;
 /** Inclinación de la espalda corriendo en llano (rad), sin lo que suman la carrera y la pendiente: volcado, a la desesperada. */
-const OWN_RUN_LEAN = 0.38;
+const OWN_RUN_LEAN = 0.52;
 /**
  * Corriendo, los brazos (en vez de los del maniquí, puños quietos a la altura
  * del pecho): hacia adelante y hacia atrás (rad desde colgar), abiertos del
  * cuerpo, y el codo (rad de doblez) más cerrado adelante que atrás.
+ * `cross`: adelante, la mano va hacia el medio del cuerpo (rad) y el codo
+ * queda afuera; derechos, los brazos iban como rieles.
  */
-const RUN_ARM = { fwd: 0.45, back: 1.05, out: 0.22, flail: 0.12, elbow: 1.1, elbowSwing: 0.5 };
+const RUN_ARM = { fwd: 0.6, back: 1.6, out: 0.14, flail: 0.1, elbow: 1.02, elbowSwing: 0.87, cross: 0.55 };
+/** Cuánto cambia cada vuelta (0..1): el largo del vaivén, el codo, lo abierto y el torso que se ladea, cada brazo a su aire. */
+const RUN_RAGGED = 0.18;
 /** Corriendo, la cadera se mete (rad): la del maniquí va volcada y, con la espalda enderezada encima, sacaba cola. */
 const RUN_TUCK = 0.3;
 /** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
@@ -1018,11 +1022,17 @@ export class ShadowBody {
       // Los brazos, de punta a punta del paso: largos, atrás más que adelante,
       // abiertos y sin la misma trayectoria en cada vuelta. Cada uno va con la
       // pierna de enfrente (apoya el izquierdo: el derecho adelante).
-      const A = RUN_ARM, T = this.clock;
+      const A = RUN_ARM, T = this.clock, R = RUN_RAGGED;
+      // Algo que no se repite: sumas de senos de períodos sin múltiplo común.
+      const wob = (a: number) => 0.6 * Math.sin(T * 0.73 + a) + 0.4 * Math.sin(T * 1.91 + 2.3 * a);
+      // El torso se ladea con cada paso, un poco distinto cada vez.
+      turnWorld(B.spine_02, fwd, -0.07 * Math.sin(cyc) * (1 + R * wob(5)) * run);
+      turnWorld(B.spine_03, up, 0.08 * Math.cos(cyc - 0.35) * (1 + R * wob(7)) * run);
       ([['l', -1], ['r', 1]] as const).forEach(([k, me]) => {
         const sw = me * Math.cos(cyc - 0.35); // 1: adelante, −1: atrás
-        const ang = sw > 0 ? sw * A.fwd : sw * A.back;
-        const out = A.out + A.flail * (0.5 + 0.5 * Math.sin(cyc * 2 + (me > 0 ? 0.7 : 2.1)) + 0.3 * Math.sin(T * 1.7 + me));
+        const amp = 1 + R * wob(me);
+        const ang = (sw > 0 ? sw * A.fwd : sw * A.back) * amp;
+        const out = A.out + A.flail * (0.5 + 0.5 * Math.sin(cyc * 2 + (me > 0 ? 0.7 : 2.1)) + 0.5 * wob(3 + me));
         const sideOut = left.clone().multiplyScalar(k === 'l' ? 1 : -1);
         const up_ = B[`upperarm_${k}`], low = B[`lowerarm_${k}`], hand = B[`hand_${k}`];
         // El brazo: colgando, girado adelante/atrás y separado del cuerpo.
@@ -1030,8 +1040,8 @@ export class ShadowBody {
         _m1.copy(low.getWorldPosition(_m2)).sub(up_.getWorldPosition(_m4));
         aimToward(up_, _m1, _m3, run);
         // El antebrazo: doblado hacia adelante y arriba, más cuanto más adelante va.
-        const bend = A.elbow + A.elbowSwing * sw;
-        _m3.copy(up).multiplyScalar(-Math.cos(ang + bend)).addScaledVector(fwd, Math.sin(ang + bend)).addScaledVector(sideOut, 0.5 * Math.sin(out)).normalize();
+        const bend = A.elbow + A.elbowSwing * sw + 0.35 * R * wob(11 + me);
+        _m3.copy(up).multiplyScalar(-Math.cos(ang + bend)).addScaledVector(fwd, Math.sin(ang + bend)).addScaledVector(sideOut, 0.5 * Math.sin(out) - Math.sin(A.cross * Math.max(0, sw))).normalize();
         _m1.copy(hand.getWorldPosition(_m2)).sub(low.getWorldPosition(_m4));
         aimToward(low, _m1, _m3, run);
       });
