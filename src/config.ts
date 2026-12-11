@@ -181,6 +181,7 @@ export const P = {
   glareDim: 0.3, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
   skyWhite: 0, // cuánto tira a blanco grisáceo el cielo velado (de día)
   skyClouds: 0, // las vetas de nubes del cielo (0: sin nubes; el mar de nubes de la mitad sigue)
+  skyRoofFlow: 1, // cuánto se mueve el techo de nubes (viento y cómo se deshacen; 0: quieto)
   skyRoof: 1, // con el cielo tapado (lluvia, tormentas): cuánto relieve tiene el techo de nubes (0: liso)
   skyVeil: 1, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado

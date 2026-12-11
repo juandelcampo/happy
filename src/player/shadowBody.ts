@@ -134,9 +134,19 @@ const UPRIGHT = 0.21, RUN_LEAN = 0.09;
 /** En cuántos cuadros se lee la caminata propia del cuerpo. */
 const OWN_FRAMES = 60;
 /** Corriendo, la espalda y los hombros también son los del cuerpo (los del maniquí, jorobados y encogidos), en esta medida. */
-const OWN_TORSO = /^(spine|clavicle|neck)/, OWN_TORSO_RUN = 1;
-/** Inclinación de la espalda corriendo en llano (rad), sin lo que suman la carrera y la pendiente. */
-const OWN_RUN_LEAN = 0.1;
+// Las manos y los dedos también: los del maniquí, corriendo, son puños de
+// muestrario; los del cuerpo cuelgan sueltos.
+const OWN_TORSO = /^(spine|clavicle|neck|hand|thumb|index|middle|ring|pinky)/, OWN_TORSO_RUN = 1;
+/** Inclinación de la espalda corriendo en llano (rad), sin lo que suman la carrera y la pendiente: volcado, a la desesperada. */
+const OWN_RUN_LEAN = 0.38;
+/**
+ * Corriendo, los brazos (en vez de los del maniquí, puños quietos a la altura
+ * del pecho): hacia adelante y hacia atrás (rad desde colgar), abiertos del
+ * cuerpo, y el codo (rad de doblez) más cerrado adelante que atrás.
+ */
+const RUN_ARM = { fwd: 0.45, back: 1.05, out: 0.22, flail: 0.12, elbow: 1.1, elbowSwing: 0.5 };
+/** Corriendo, la cadera se mete (rad): la del maniquí va volcada y, con la espalda enderezada encima, sacaba cola. */
+const RUN_TUCK = 0.3;
 /** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
 /** La cabeza: un poco hacia abajo en reposo (rad) y cuánto de lo que baja o sube la vista. */
 const HEAD_REST = -0.06, HEAD_PITCH = 0.6;
@@ -187,6 +197,13 @@ function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion): void {
 function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
   if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
   rotateWorld(bone, new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize()));
+}
+
+/** Como aim, pero solo `w` (0..1) del giro. */
+function aimToward(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, w: number): void {
+  if (w <= 0.001 || from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
+  _q.setFromUnitVectors(_t.copy(from).normalize(), _e.copy(to).normalize());
+  rotateWorld(bone, new THREE.Quaternion().slerp(_q, w));
 }
 
 /**
@@ -984,14 +1001,39 @@ export class ShadowBody {
     }
     turnWorld(B.spine_01, left, this.look.lean * w);
     if (wt - w > 0.001) {
-      // Corriendo, la cadera del maniquí va muy volcada: la espalda se
-      // endereza desde ahí a la inclinación que toca.
+      // Corriendo, la cadera del maniquí va muy volcada: se mete (las
+      // piernas quedan donde estaban) y la espalda se endereza desde ahí a
+      // la inclinación que toca.
+      turnWorld(B.pelvis, left, -RUN_TUCK * (wt - w));
+      turnWorld(B.thigh_l, left, RUN_TUCK * (wt - w));
+      turnWorld(B.thigh_r, left, RUN_TUCK * (wt - w));
       B.neck_01.getWorldPosition(_m1).sub(B.pelvis.getWorldPosition(_m2));
       turnWorld(B.spine_01, left, (OWN_RUN_LEAN + this.look.lean - Math.atan2(_m1.dot(fwd), _m1.y)) * (wt - w));
+      const run = wt - w;
       [B.upperarm_l, B.upperarm_r].forEach((a, i) => {
         a.parent!.getWorldQuaternion(_qp).invert();
         a.quaternion.slerp(_q3.copy(_qp).multiply(arms[i]), 1 - w);
         a.updateMatrixWorld(true);
+      });
+      // Los brazos, de punta a punta del paso: largos, atrás más que adelante,
+      // abiertos y sin la misma trayectoria en cada vuelta. Cada uno va con la
+      // pierna de enfrente (apoya el izquierdo: el derecho adelante).
+      const A = RUN_ARM, T = this.clock;
+      ([['l', -1], ['r', 1]] as const).forEach(([k, me]) => {
+        const sw = me * Math.cos(cyc - 0.35); // 1: adelante, −1: atrás
+        const ang = sw > 0 ? sw * A.fwd : sw * A.back;
+        const out = A.out + A.flail * (0.5 + 0.5 * Math.sin(cyc * 2 + (me > 0 ? 0.7 : 2.1)) + 0.3 * Math.sin(T * 1.7 + me));
+        const sideOut = left.clone().multiplyScalar(k === 'l' ? 1 : -1);
+        const up_ = B[`upperarm_${k}`], low = B[`lowerarm_${k}`], hand = B[`hand_${k}`];
+        // El brazo: colgando, girado adelante/atrás y separado del cuerpo.
+        _m3.copy(up).multiplyScalar(-Math.cos(ang)).addScaledVector(fwd, Math.sin(ang)).addScaledVector(sideOut, Math.sin(out)).normalize();
+        _m1.copy(low.getWorldPosition(_m2)).sub(up_.getWorldPosition(_m4));
+        aimToward(up_, _m1, _m3, run);
+        // El antebrazo: doblado hacia adelante y arriba, más cuanto más adelante va.
+        const bend = A.elbow + A.elbowSwing * sw;
+        _m3.copy(up).multiplyScalar(-Math.cos(ang + bend)).addScaledVector(fwd, Math.sin(ang + bend)).addScaledVector(sideOut, 0.5 * Math.sin(out)).normalize();
+        _m1.copy(hand.getWorldPosition(_m2)).sub(low.getWorldPosition(_m4));
+        aimToward(low, _m1, _m3, run);
       });
     }
     turnWorld(B.spine_03, left, -this.look.breath * w); // respira
