@@ -104,12 +104,14 @@ void main() {
   tex *= mix(smoothstep(er, er + 0.35, t.b), 1.0, uAdd);
   float a = vAlpha * mix(pow(1.0 - d, 1.6), tex, 0.94 - 0.54 * uAdd);
   // Contra el suelo no se corta en una línea recta: se va apagando a medida
-  // que se acerca, como si fuera un bollo (más grueso en el medio).
+  // que se acerca, como si fuera un bollo (más grueso en el medio). La placa
+  // no compara profundidades (depthTest apagado: cortaba justo en el plano del
+  // sprite); lo tapado y el fundido salen de acá, y llegan a cero juntos.
   if (uSoft > 0.5) {
     float zb = texture2D(uDepth, gl_FragCoord.xy / uRes).x * 2.0 - 1.0;
     float scene = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - zb * (uNF.y - uNF.x));
     float front = vViewZ - 0.5 * vSize * sqrt(1.0 - d) * (0.4 + 0.6 * tex);
-    float k = clamp((scene - front) / max(0.05, 0.4 * vSize), 0.0, 1.0);
+    float k = clamp((scene - front) / max(0.05, 0.6 * vSize), 0.0, 1.0);
     a *= k * k * (3.0 - 2.0 * k);
   }
   if (a < 0.004) discard;
@@ -144,7 +146,22 @@ const alive = new Set<Puffs>();
 /** ¿Hay humo para dibujar? (si no, post.ts no hace la segunda pasada). */
 export function anyPuffs(): boolean {
   for (const p of alive) if (p.count > 0) return true;
+  for (const o of alsoSoft) {
+    let v: THREE.Object3D | null = o;
+    while (v && v.visible) v = v.parent;
+    if (!v) return true;
+  }
   return false;
+}
+const alsoSoft = new Set<THREE.Object3D>();
+/**
+ * Otra cosa que va con el humo, en su pasada (las bocanadas de polvo del
+ * viento, world/precip.ts): su material lleva `puffDepth` y depthTest apagado,
+ * y decide en el shader qué le tapa el suelo.
+ */
+export function drawWithPuffs(o: THREE.Object3D): void {
+  o.layers.set(PUFF_LAYER);
+  alsoSoft.add(o);
 }
 
 /** El sol sobre el humo, igual para todos (world/weatherFx.ts): hacia dónde está (mundo) y cuánto llega (0..1). */
@@ -264,6 +281,9 @@ export class Puffs {
       },
       transparent: true,
       depthWrite: false,
+      // Solo se dibuja en la pasada aparte de post.ts, que le pasa la
+      // profundidad (uSoft = 1): ahí el shader decide qué tapa el suelo.
+      depthTest: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       fog: false,
     });
