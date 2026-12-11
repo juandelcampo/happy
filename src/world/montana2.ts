@@ -265,6 +265,18 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
       const a = heightAt(at.x, at.z), b = heightAt(at.x + Math.sin(th) * p.size, at.z + Math.cos(th) * p.size);
       p.tilt = [p.tilt[0] - Math.atan2(b - a, p.size), p.tilt[1]];
       p.sink = (p.sink ?? 0) + Math.max(0, a - b);
+      // Sobre lo que más se levanta en el medio: el lomo es curvo, y la más
+      // larga quedaba enterrada, con su verso adentro.
+      let bump = 0;
+      p.blocks = [];
+      for (let d = 0; d <= p.size; d += 0.9) {
+        const x = at.x + Math.sin(th) * d, z = at.z + Math.cos(th) * d;
+        bump = Math.max(bump, heightAt(x, z) - (a + ((b - a) * d) / p.size));
+        // Y se choca con toda ella, no solo con la punta.
+        p.blocks.push({ x, z, r: 0.65 });
+      }
+      p.y = a + bump;
+      p.block = 0;
     }
     // El pedazo suelto de la columna rota, el único sin inscripción, no va (Juan).
     places.push(...ring.filter((p) => p.carve));

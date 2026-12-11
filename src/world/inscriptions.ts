@@ -608,7 +608,16 @@ export class Inscriptions {
     const c = box.getCenter(new THREE.Vector3());
     const standing = size.y > Math.max(size.x, size.z);
     // Radio del fuste: la mitad de lo más angosto.
-    const radius = Math.min(size.x, size.y, size.z) / 2;
+    let radius = Math.min(size.x, size.y, size.z) / 2;
+    if (!standing) {
+      // Acostada en pendiente, la caja derecha es mucho más grande que ella:
+      // se mide a lo largo de la columna.
+      const inv = (obj.children[0] ?? obj).matrixWorld.clone().invert().multiply(m.matrixWorld);
+      const pos = m.geometry.attributes.position, own = new THREE.Box3(), v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) own.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(inv));
+      own.getSize(v);
+      radius = Math.min(v.x, v.z) / 2;
+    }
     const center = new THREE.Vector3(c.x, standing ? Math.min(box.max.y - 0.5, heightAt(c.x, c.z) + 1.7) : c.y + radius * 0.4, c.z);
     const toReader = new THREE.Vector3(from.x - c.x, 0, from.z - c.z).normalize();
     // Hacia la punta de la columna (lo de adentro del volcado está en pie).
