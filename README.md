@@ -18,8 +18,8 @@ pendiente con resalte (20°), rellano, pendiente fuerte (28°), rellano.
 
 **Controles:** mantener W empuja con las dos manos · clic izquierdo o
 derecho la gira sobre su eje (para elegir con qué cara rueda) ·
-Espacio mantenido carga el cuerpo y al soltarlo mete el hombro (para pasar
-una cara cuando se traba) ·
+Espacio (un toque) toma envión y mete el hombro (para pasar una cara cuando
+se traba) ·
 sin la piedra, en lo muy empinado se resbala (y se cae rodando si va
 rápido) · escalar: cada clic (izquierdo o derecho) lleva esa mano a donde
 se mira, hasta donde llega el brazo (mirando arriba agarra arriba, mirando
@@ -242,6 +242,7 @@ pesen menos; la geometría es la original.
   mosca (`fly.ogg`): ["fly near microphone"](https://freesound.org/people/mudflea2/sounds/703589/) de mudflea2;
   lobos (`wolf1.ogg`, `wolf2.ogg`, `wolf3.ogg`): recortes de
   ["Cooper Creek 20160313_014852 solitary wolf howl very clear"](https://freesound.org/people/betchkal/sounds/500646/) de betchkal.
+- Susurro lejos de la piedra (`public/audio/whisperogg.ogg`): CC0.
 - Las cosas del camino (`public/models/props/`, `src/world/props.ts`): 41 modelos de
   Sketchfab, todos con licencia [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/);
   título, autor y enlace de cada uno en `src/world/propCredits.gen.ts` (sacados de los

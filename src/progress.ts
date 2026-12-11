@@ -4,6 +4,7 @@
 // a la cima y caer la piedra, se borra: se vuelve a empezar desde abajo.
 
 import { L, type Text } from './i18n.ts';
+import type { SavedDawn } from './ascent.ts';
 import type { Snapshot } from './debug/devStart.ts';
 import type { SavedFall } from './world/rockfall.ts';
 import { SECTORS as MASSIF_SECTORS } from './world/massif.ts';
@@ -14,6 +15,7 @@ export interface Checkpoint {
   landing: number; // 0-based
   maxHeight: number;
   drift: number;
+  dawn?: SavedDawn; // por dónde iba el amanecer (los guardados viejos no lo tienen)
   dirt: [number, number];
   wound: [number, number];
   scar: [number, number];
@@ -104,6 +106,9 @@ export function readMidway(terrain: string, after: number): Midway | null {
     return null;
   }
 }
+
+/** Para el título, en las montañas sin rellanos. */
+export const HERE_LABEL: Text = L('donde quedó la piedra', 'where the stone was left');
 
 /** Para el título: «camino al rellano n» (el próximo, 0-based), o a la cima si ya pasó el último. */
 export function midwayLabel(next: number, landings: number): Text {

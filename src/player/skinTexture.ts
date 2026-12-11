@@ -11,19 +11,28 @@ export function skinTexture(size = 512): THREE.DataTexture {
   let seed = 4711;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // Distancia al borde entre celdas (Voronoi que se repite): F2 − F1.
+  // (Deja el número de la celda en `cellId`: se llama un millón de veces al
+  // cargar, y devolver un par armaba un arreglo cada vez.)
+  let cellId = 0;
   const cells = (n: number) => {
-    const px = Array.from({ length: n * n }, () => [0.1 + 0.8 * rnd(), 0.1 + 0.8 * rnd(), rnd()]);
-    return (u: number, v: number): [number, number] => {
+    const px = new Float64Array(n * n * 3);
+    for (let i = 0; i < px.length; i += 3) {
+      px[i] = 0.1 + 0.8 * rnd();
+      px[i + 1] = 0.1 + 0.8 * rnd();
+      px[i + 2] = rnd();
+    }
+    return (u: number, v: number): number => {
       const x = u * n, y = v * n, ix = Math.floor(x), iy = Math.floor(y);
-      let a = 9, b = 9, id = 0;
+      let a = 81, b = 81, id = 0; // distancias al cuadrado
       for (let dy = -1; dy <= 1; dy++)
         for (let dx = -1; dx <= 1; dx++) {
-          const c = px[((iy + dy + n) % n) * n + ((ix + dx + n) % n)];
-          const d = Math.hypot(ix + dx + c[0] - x, iy + dy + c[1] - y);
-          if (d < a) ((b = a), (a = d), (id = c[2]));
+          const c = (((iy + dy + n) % n) * n + ((ix + dx + n) % n)) * 3;
+          const ex = ix + dx + px[c] - x, ey = iy + dy + px[c + 1] - y, d = ex * ex + ey * ey;
+          if (d < a) ((b = a), (a = d), (id = px[c + 2]));
           else if (d < b) b = d;
         }
-      return [b - a, id];
+      cellId = id;
+      return Math.sqrt(b) - Math.sqrt(a);
     };
   };
   const big = cells(29), small = cells(53), pores = cells(34), blots = cells(5);
@@ -47,10 +56,10 @@ export function skinTexture(size = 512): THREE.DataTexture {
       const u = i / size, v = j / size;
       // Las líneas no son rectas: se tuercen un poco.
       const wu = (u + 0.012 * Math.sin(Math.PI * 2 * (2 * v + u)) + 1) % 1, wv = (v + 0.012 * Math.sin(Math.PI * 2 * (3 * u - v)) + 1) % 1;
-      const [b, id] = big(wu, wv), [s] = small(wu, wv), [p, pid] = pores(u, v);
+      const b = big(wu, wv), id = cellId, s = small(wu, wv), p = pores(u, v), pid = cellId, e = blots(u, v), bid = cellId;
       const lines = 0.5 * step(0, 0.4, b) + 0.35 * step(0, 0.45, s) + 0.15 * id;
       const pore = pid > 0.45 ? step(0.55, 0.95, p) : 0; // el centro de algunas celdas
-      const blot = 0.5 + 0.25 * Math.sin(Math.PI * 2 * (u + 2 * v)) * Math.sin(Math.PI * 2 * (3 * u - v)) + 0.25 * (blots(u, v)[1] - 0.5) * step(0, 0.5, blots(u, v)[0]);
+      const blot = 0.5 + 0.25 * Math.sin(Math.PI * 2 * (u + 2 * v)) * Math.sin(Math.PI * 2 * (3 * u - v)) + 0.25 * (bid - 0.5) * step(0, 0.5, e);
       const k = (j * size + i) * 4;
       data[k] = 255 * lines;
       data[k + 1] = 255 * pore;
@@ -84,7 +93,8 @@ export function hairTexture(size = 1024): THREE.DataTexture {
   const dot = (x: number, y: number, r: number, a: number) => {
     for (let j = Math.floor(y - r - 1); j <= y + r + 1; j++)
       for (let i = Math.floor(x - r - 1); i <= x + r + 1; i++) {
-        const c = Math.min(1, Math.max(0, r + 0.5 - Math.hypot(i + 0.5 - x, j + 0.5 - y))) * a;
+        const ex = i + 0.5 - x, ey = j + 0.5 - y;
+        const c = Math.min(1, Math.max(0, r + 0.5 - Math.sqrt(ex * ex + ey * ey))) * a;
         const k = (((j % size) + size) % size) * size + (((i % size) + size) % size);
         if (c > cover[k]) cover[k] = c;
       }

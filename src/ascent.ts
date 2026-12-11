@@ -35,6 +35,12 @@ const DAWN_STONE_RATE = 0.0003;
 /** Segundos que tarda en cambiar de ritmo. */
 const DAWN_EASE = 6;
 
+/** Por dónde iba el amanecer (se guarda: no sale de la altura). */
+export interface SavedDawn {
+  at: number;
+  done: boolean;
+}
+
 /** Segundos del fundido a negro, que termina con el tema. */
 const FADE_SECONDS = 4;
 
@@ -57,6 +63,8 @@ export class Ascent {
   black = 0;
   private endBlack = 0;
   private stillT = 0;
+  /** Sin rellanos (terrain().saveAnywhere): dónde se quedó quieta la piedra por última vez. */
+  private rested: { x: number; z: number } | null = null;
   private baseY: number;
   /** La cinemática final (otra piedra que cae), desde que empieza. */
   finale: Finale | null = null;
@@ -102,6 +110,26 @@ export class Ascent {
   /** La hora, la de la altura, sin amanecer (recorriendo sin la piedra). */
   skipDawn(): void {
     this.dawnDone = true;
+  }
+
+  saveDawn(): SavedDawn {
+    return { at: this.dawn, done: this.dawnDone };
+  }
+
+  /**
+   * Al retomar, después de poner la altura: la hora sigue de donde estaba (si
+   * no, cerca de la salida volvía a ser de noche). Los guardados viejos no la
+   * tienen: ahí, con el sol ya afuera.
+   */
+  restoreDawn(d: SavedDawn | undefined): void {
+    this.lastMax = this.maxHeight; // no apareció más arriba: ya estaba
+    if (d && Number.isFinite(d.at)) {
+      this.dawn = d.at;
+      this.dawnDone = d.done;
+    } else if (terrain().dawnByStone) {
+      this.dawn = DAWN_PUSH;
+      this.dawnDone = true;
+    }
   }
 
   /**
@@ -162,7 +190,9 @@ export class Ascent {
       if (s.phase === 'contact' && !s.pushing) this.drift = Math.min(0.012, this.drift + dt / 4000);
 
       // Último rellano visitado
-      if (s.rockSpeed < 0.3) {
+      if (T.saveAnywhere) {
+        if (s.rockSpeed < 0.3 && Number.isFinite(r.y) && r.y > -60 && T.reachable(r.x, r.z)) this.rested = { x: r.x, z: r.z };
+      } else if (s.rockSpeed < 0.3) {
         T.landings.forEach((l, i) => {
           if ((l.x - r.x) ** 2 + (l.z - r.z) ** 2 < 81 && i > this.lastLanding - 3) this.lastLanding = i;
         });
@@ -175,7 +205,7 @@ export class Ascent {
       this.stillT = s.rockSpeed < 0.15 && !holding ? this.stillT + dt : 0;
       const lost = r.y < -60 || !Number.isFinite(r.y);
       if (lost || (this.stillT > 2.5 && !T.reachable(r.x, r.z))) {
-        const l = this.lastLanding >= 0 ? T.landings[this.lastLanding] : null;
+        const l = T.saveAnywhere ? this.rested : this.lastLanding >= 0 ? T.landings[this.lastLanding] : null;
         if (l) placeRock(ph, l.x, l.z);
         else placeRock(ph, T.start.x, T.start.z);
         this.stillT = 0;

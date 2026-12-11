@@ -47,6 +47,10 @@ interface Spec {
   /** Dónde cae el jugador en la llegada. */
   arrivalSpawn?: { x: number; z: number };
   signMist?: [number, number];
+  /** Un lugar bajo donde se junta la bruma: adentro de r[0] m, entera; a r[1], nada. `start`: a cuántos m empieza a tapar. */
+  mistBank?: { x: number; z: number; r: [number, number]; density: number; height: number; start: number };
+  /** Sin rellanos (terrain.ts). */
+  saveAnywhere?: boolean;
   summitLight?: boolean;
   viewFar?: number;
   /** El círculo de columnas donde cae la piedra: hacia dónde va su hueco (yaw). */
@@ -56,6 +60,12 @@ interface Spec {
   /** Desde qué parte del alto llueve y nieva. */
   weather?: { rain: number; snow: number };
   timeKeys?: [number, number][];
+  /** De dónde cantan las chicharras (terrain.ts). */
+  cicadas?: { x: number; z: number }[];
+  /** Pasos abiertos en el terreno: por dónde van y a qué altura (m) queda el piso. Solo bajan. */
+  cuts?: { half: number; bank: number; path: { x: number; z: number; y: number }[] }[];
+  /** Cosas puestas en lugares elegidos (x, z del mundo). */
+  things?: Place[];
   summit: { x: number; z: number };
   /** Los descansos, en la subida más fácil; por las otras no se pasa por todos. */
   stops: { name: string; x: number; z: number }[];
@@ -119,27 +129,44 @@ const FOURTH_BARE: Spec = {
   name: 'montana4limpia',
   height: 274.1,
   bare: 700,
-  // La salida que eligió Juan (2026-12-11), mirando a −60°: arriba de una loma
-  // larga, 21 m sobre el llano, con la cima a 1,1 km y el sol saliendo detrás
-  // (scene.ts: dawnAz).
-  start: { x: -881.2, z: 648.2 },
-  startYaw: (-60 * Math.PI) / 180,
-  // La llegada: a unos 40 m de las ruinas, por el lomo, de noche, sin saber qué
+  // La salida que eligió Juan (2026-12-11, la tercera), mirando a −82°: un llano
+  // entre lomas, al pie de la montaña, con la cima a 750 m y el sol saliendo
+  // detrás (scene.ts: dawnAz).
+  start: { x: -709.2, z: 303.8 },
+  startYaw: (-82 * Math.PI) / 180,
+  // La llegada: a unos 45 m de las ruinas, en una loma de 10 m, de noche, sin saber qué
   // hacer y mirando al desierto desde arriba, con las ruinas y la montaña a la
   // espalda; la piedra cae en el medio, viniendo de la montaña, y recién
   // entonces amanece.
-  arrivalSpawn: { x: -873.9, z: 689.6 },
-  arrivalYaw: (115 * Math.PI) / 180,
-  ring: (-60 * Math.PI) / 180,
+  arrivalSpawn: { x: -756.2, z: 303.8 },
+  arrivalYaw: (98 * Math.PI) / 180,
+  ring: (-82 * Math.PI) / 180,
   dawnByStone: true,
+  // Alrededor de la salida: una cerca, dos más lejos.
+  // Yendo a la montaña se quedan atrás.
+  cicadas: [{ x: -748, z: 362 }, { x: -800, z: 220 }, { x: -690, z: 440 }],
+  // La entrada al callejón sin salida (Juan, 2026-12-11): era un lomo de 5 m que
+  // adentro caía a pique; queda uno de 1,5 m, para entrar y salir con la piedra.
+  cuts: [{ half: 3, bank: 6, path: [{ x: -524, z: 399, y: 0.2 }, { x: -526.5, z: 407, y: 1 }, { x: -528, z: 413, y: 1.5 }, { x: -528, z: 421, y: 0.5 }, { x: -527, z: 427, y: 0 }] }],
+  // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
+  // pared, hacia la entrada, la cara en las rodillas; al lado, sus monedas.
+  things: [
+    { key: 'skeleton', at: { x: -466.75, z: 447.25 }, size: 1.05, worldYaw: (123 * Math.PI) / 180, sink: 0.02, dirt: 0.5, block: 0.5 },
+    // (`y`: sin sombra de contacto, que las taparía.)
+    { key: 'coins', at: { x: -467.65, z: 447.8 }, y: 0, size: 0.42, worldYaw: 0.4, sink: 0.01, bright: 1.6 },
+  ],
   viewFar: 1800,
   startAir: 0.1,
   startOpen: [120, 330],
   startMist: { density: 0.005, height: 30 },
   signMist: [130, 35],
+  // En el callejón: al que está sentado al fondo no se lo ve hasta estar cerca (Juan).
+  mistBank: { x: -488, z: 441, r: [27, 44], density: 0.16, height: 9, start: 5 },
+  saveAnywhere: true,
   summitLight: true,
   summit: { x: -11, z: 15 },
-  // Por el hombro de la montaña, que sube casi sin bajadas.
+  // Por el hombro de la montaña, que sube casi sin bajadas. No son rellanos del
+  // juego (saveAnywhere): para la ruta, el clima y saltar en desarrollo.
   stops: [
     { name: 'Rellano 1', x: -299.2, z: 584.9 },
     { name: 'Rellano 2', x: 156.4, z: 444.1 },
@@ -184,13 +211,14 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
       if (mx >= 0 && mz >= 0 && mx < M && mz < M) {
         // El modelo es un cuadrado recortado: en el borde baja al desierto.
         const edge = Math.min(mx, mz, M - 1 - mx, M - 1 - mz) * CELL;
-        h = (grid[mz * M + mx] / 65535) * spec.height * smoothstep(0, spec.edge, edge + 30 * (fbm(x / 90, z / 90, 2) - 0.5));
+        h = (grid[mz * M + mx] / 65535) * spec.height * (edge - 15 > spec.edge ? 1 : smoothstep(0, spec.edge, edge + 30 * (fbm(x / 90, z / 90, 2) - 0.5)));
       }
       // Trae planos lisos (los triángulos grandes del modelo): un relieve suave.
       const up = smoothstep(8, 30, h);
-      h += up * spec.relief * ((fbm(x / 26 + 9, z / 26 - 4, 3) - 0.5) * 2.2 + (fbm(x / 9 - 2, z / 9 + 6, 2) - 0.5) * 0.5);
+      // (El ruido, solo donde suma algo: es lo más caro de armar la montaña.)
+      if (up * spec.relief > 0) h += up * spec.relief * ((fbm(x / 26 + 9, z / 26 - 4, 3) - 0.5) * 2.2 + (fbm(x / 9 - 2, z / 9 + 6, 2) - 0.5) * 0.5);
       const sand = spec.bare ? smoothstep(0, 60, Math.max(Math.abs(x), Math.abs(z)) - spec.bare) : 1;
-      H[iz * N + ix] = h + sand * (plainAt(x, z) * (1 - up) + dunesAt(x, z) * (1 - smoothstep(3, 14, h)));
+      H[iz * N + ix] = sand <= 0 ? h : h + sand * (plainAt(x, z) * (1 - up) + dunesAt(x, z) * (1 - smoothstep(3, 14, h)));
     }
   const desert = desertNodes(-EXT, -EXT, CELL);
   const node = (ix: number, iz: number) => (ix >= 0 && iz >= 0 && ix < N && iz < N ? H[iz * N + ix] : desert(ix, iz));
@@ -222,6 +250,24 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
   if (!spec.bare) {
     pad(START.x, START.z, 5, 6);
     for (const l of STOPS) pad(l.x, l.z, 5, 14);
+  }
+  for (const c of spec.cuts ?? []) {
+    const R = c.half + c.bank, xs = c.path.map((p) => p.x), zs = c.path.map((p) => p.z);
+    const i0 = (v: number[]) => Math.floor((Math.min(...v) - R + EXT) / CELL), i1 = (v: number[]) => Math.ceil((Math.max(...v) + R + EXT) / CELL);
+    for (let iz = i0(zs); iz <= i1(zs); iz++)
+      for (let ix = i0(xs); ix <= i1(xs); ix++) {
+        const x = ix * CELL - EXT, z = iz * CELL - EXT;
+        // Lo más cerca del paso, y la altura del piso ahí.
+        let best = Infinity, y = 0;
+        for (let i = 1; i < c.path.length; i++) {
+          const a = c.path[i - 1], b = c.path[i], dx = b.x - a.x, dz = b.z - a.z;
+          const k = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+          const d = Math.hypot(x - a.x - dx * k, z - a.z - dz * k);
+          if (d < best) [best, y] = [d, a.y + (b.y - a.y) * k];
+        }
+        const n = iz * N + ix;
+        if (H[n] > y) H[n] += (y - H[n]) * (1 - smoothstep(c.half, R, best));
+      }
   }
   // La cima, a la altura de lo más alto que tiene al lado: nada la tapa de abajo.
   let peak = gridAt(SUMMIT.x, SUMMIT.z);
@@ -281,6 +327,10 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     // El pedazo suelto de la columna rota, el único sin inscripción, no va (Juan).
     places.push(...ring.filter((p) => p.carve));
   }
+  for (const p of spec.things ?? []) {
+    const at = p.at as { x: number; z: number };
+    places.push(p.y === undefined ? p : { ...p, y: p.y + heightAt(at.x, at.z) });
+  }
   const toFirst = Math.hypot(STOPS[0].x - START.x, STOPS[0].z - START.z);
 
   return {
@@ -322,9 +372,19 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     },
     airAt: (x, z) => 1 - (1 - (spec.startAir ?? 1)) * (1 - smoothstep(spec.startOpen?.[0] ?? 60, spec.startOpen?.[1] ?? 190, Math.hypot(x - START.x, z - START.z))),
     ...(spec.startMist && {
-      lowMistAt: (x: number, z: number) => ({ height: spec.startMist!.height, density: spec.startMist!.density * (1 - smoothstep(200, 520, Math.hypot(x - START.x, z - START.z))) }),
+      lowMistAt: (x: number, z: number) => {
+        const density = spec.startMist!.density * (1 - smoothstep(200, 520, Math.hypot(x - START.x, z - START.z))), height = spec.startMist!.height;
+        const b = spec.mistBank;
+        const d = b ? Math.hypot(x - b.x, z - b.z) : Infinity;
+        if (!b || !(d < b.r[1])) return { density, height };
+        // (Solo en lo bajo: arriba de las paredes, la de siempre.)
+        const k = (1 - smoothstep(b.r[0], b.r[1], d)) * (1 - smoothstep(5, 12, heightAt(x, z)));
+        return { density: density + (b.density - density) * k, height: height + (b.height - height) * k, bank: { start: b.start, k } };
+      },
     }),
     signMist: spec.signMist,
+    saveAnywhere: spec.saveAnywhere,
+    cicadas: spec.cicadas,
     summitLight: spec.summitLight,
     viewFar: spec.viewFar,
     arrivalSpawn: spec.arrivalSpawn,

@@ -171,10 +171,14 @@ const _m2 = new THREE.Vector3();
 const _m3 = new THREE.Vector3();
 const _m4 = new THREE.Vector3();
 
-/** Gira un hueso en espacio del mundo. */
+const _s = new THREE.Vector3();
+const _pp = new THREE.Vector3();
+
+/** Gira un hueso en espacio del mundo. (Sus matrices y las de sus padres tienen que estar al día.) */
 function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion): void {
-  bone.getWorldQuaternion(_qw);
-  bone.parent!.getWorldQuaternion(_qp).invert();
+  bone.matrixWorld.decompose(_pp, _qw, _s);
+  bone.parent!.matrixWorld.decompose(_pp, _qp, _s);
+  _qp.invert();
   bone.quaternion.copy(_qp.multiply(_q.copy(delta).multiply(_qw)));
   bone.updateMatrixWorld(true);
 }
@@ -194,9 +198,10 @@ function aim(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void
  */
 function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, w: number, stretch = 1, soft = 0): void {
   if (w <= 0.001) return;
-  root.getWorldPosition(_a);
-  joint.getWorldPosition(_b);
-  end.getWorldPosition(_c);
+  // (Las matrices ya están al día: quien llama las actualiza, y aim también.)
+  _a.setFromMatrixPosition(root.matrixWorld);
+  _b.setFromMatrixPosition(joint.matrixWorld);
+  _c.setFromMatrixPosition(end.matrixWorld);
   let l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c);
   // Si no llega, el brazo se alarga (hasta `stretch` veces) corriendo la
   // articulación y la punta a lo largo de sus huesos: la mano que se ve puede
@@ -209,8 +214,8 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
       joint.position.multiplyScalar(k);
       end.position.multiplyScalar(k);
       root.updateMatrixWorld(true);
-      joint.getWorldPosition(_b);
-      end.getWorldPosition(_c);
+      _b.setFromMatrixPosition(joint.matrixWorld);
+      _c.setFromMatrixPosition(end.matrixWorld);
       l1 = _a.distanceTo(_b);
       l2 = _b.distanceTo(_c);
     }
@@ -232,8 +237,8 @@ function reach(root: THREE.Object3D, joint: THREE.Object3D, end: THREE.Object3D,
   const cosA = THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
   _e.copy(_a).addScaledVector(_u, l1 * cosA).addScaledVector(pole, l1 * Math.sqrt(1 - cosA * cosA));
   aim(root, _b.clone().sub(_a), _e.clone().sub(_a));
-  joint.getWorldPosition(_b);
-  end.getWorldPosition(_c);
+  _b.setFromMatrixPosition(joint.matrixWorld);
+  _c.setFromMatrixPosition(end.matrixWorld);
   aim(joint, _c.clone().sub(_b), _v.copy(_a).addScaledVector(_u, d).sub(_b));
 }
 
@@ -1014,7 +1019,7 @@ export class ShadowBody {
     for (const e of b.map) {
       // Rotación del hueso del maniquí respecto de su reposo (en el espacio
       // del modelo), aplicada sobre el reposo de este.
-      e.from.getWorldQuaternion(_q3);
+      e.from.matrixWorld.decompose(_pp, _q3, _s); // (el maniquí, recién puesto al día)
       const rel = _q3.premultiply(rootQi).multiply(_q4.copy(e.restM).invert()); // giro desde el reposo
       const want = rel.multiply(e.restN).premultiply(rootQ); // mundo
       const parent = e.bone.parent!;

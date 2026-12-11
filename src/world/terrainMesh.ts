@@ -28,6 +28,20 @@ const LODS = [
 const SUPER = 4;
 const MERGE_FROM_STEP = 4;
 
+/**
+ * El suelo, después de todo lo opaco (la piedra tapa media pantalla, y lo que
+ * queda atrás no se calcula), y el desierto, que está más lejos, después de
+ * la montaña. Sin esto three ordena por material antes que por distancia, y
+ * el del suelo, el más caro, iba primero. La imagen es la misma.
+ */
+/** Cuadros de ancho de cada franja de triángulos (dos filas entran en la memoria de vértices de la GPU). */
+const STRIP = 14;
+const GROUND_ORDER = 1;
+const DESERT_ORDER = 2;
+
+/** ms por cuadro para armar los bloques que cambian de detalle (uno fino entero son 35 a 75 ms: un tirón). */
+const BUILD_MS = 4;
+
 interface Chunk {
   x0: number;
   z0: number;
@@ -47,16 +61,22 @@ export class TerrainMesh {
   private chunks: Chunk[] = [];
   private material: THREE.MeshStandardMaterial;
   private queue: Chunk[] = [];
+  /** El bloque que se está armando, de a filas (se muestra recién entero). */
+  private job: { c: Chunk; step: number; rows: Generator<void, THREE.BufferGeometry> } | null = null;
   private runoffDone = false;
+  /** Los bloques (por cuadrado) a los que falta ponerles el agua. */
+  private toWet: Chunk[][] | null = null;
   private supers = new Map<string, Super>();
   private merging = PERF_FLAGS.terrainMerge;
   /** Lo que sigue afuera de los bordes, si el terreno no termina ahí. */
   private desert: DesertMesh | null = null;
+  private last = PERF_FLAGS.groundLast;
 
   constructor() {
     this.material = groundMaterial();
     if (terrain().endless) {
       this.desert = new DesertMesh(this.material, UV_METERS);
+      this.desert.mesh.renderOrder = this.last ? DESERT_ORDER : 0;
       this.group.add(this.desert.mesh);
     }
     const b = terrain().bounds;
@@ -75,15 +95,18 @@ export class TerrainMesh {
    * Junta (o separa) los bloques lejanos de cada cuadrado que cambió: si
    * todos están armados y lejos, una malla sola; si no, cada uno la suya.
    */
-  private regroup(): void {
+  private regroup(all = false): void {
+    let merged = 0;
     if (this.merging !== PERF_FLAGS.terrainMerge) {
       this.merging = PERF_FLAGS.terrainMerge;
       for (const sup of this.supers.values()) sup.dirty = true;
     }
     for (const sup of this.supers.values()) {
       if (!sup.dirty) continue;
-      sup.dirty = false;
       const far = this.merging && sup.chunks.every((c) => c.mesh && c.step >= MERGE_FROM_STEP);
+      // Pegar es lo que tarda: de a un cuadrado por vez (mientras, queda como estaba).
+      if (far && !all && merged++ > 0) continue;
+      sup.dirty = false;
       if (sup.mesh) {
         sup.mesh.geometry.dispose();
         this.group.remove(sup.mesh);
@@ -94,14 +117,30 @@ export class TerrainMesh {
         sup.mesh.matrixAutoUpdate = false;
         sup.mesh.receiveShadow = false;
         sup.mesh.castShadow = false;
+        sup.mesh.renderOrder = this.last ? GROUND_ORDER : 0;
         this.group.add(sup.mesh);
       }
-      for (const c of sup.chunks) if (c.mesh) c.mesh.visible = !far;
+      // Los que ya están en la malla junta, afuera de la escena: escondidos,
+      // three los recorría igual (más de mil) varias veces por cuadro.
+      for (const c of sup.chunks) {
+        if (!c.mesh) continue;
+        if (far) c.mesh.removeFromParent();
+        else if (!c.mesh.parent) this.group.add(c.mesh);
+      }
     }
   }
 
-  /** Decide el detalle de cada bloque según la cámara; arma unos pocos por cuadro. */
-  update(cx: number, cz: number, budget = 3): void {
+  /** Para medir (PERF_FLAGS.groundLast): el suelo al final, o en el orden de three. */
+  setLast(on: boolean): void {
+    if (on === this.last) return;
+    this.last = on;
+    if (this.desert) this.desert.mesh.renderOrder = on ? DESERT_ORDER : 0;
+    for (const c of this.chunks) if (c.mesh) c.mesh.renderOrder = on ? GROUND_ORDER : 0;
+    for (const s of this.supers.values()) if (s.mesh) s.mesh.renderOrder = on ? GROUND_ORDER : 0;
+  }
+
+  /** Decide el detalle de cada bloque según la cámara (los arma `tick`, de a uno). */
+  update(cx: number, cz: number): void {
     terrain().warm?.(cx, cz, 2);
     (this.material.userData.setCliff as (on: number, id: number, scale: number, bump: number) => void)(
       P.doreCliff, P.doreCliffTex, P.doreCliffScale, P.doreCliffBump);
@@ -120,7 +159,6 @@ export class TerrainMesh {
     }
     // Primero los más cercanos.
     this.queue.sort((a, b) => a.step - b.step);
-    for (let i = 0; i < budget && this.queue.length; i++) this.build(this.queue.shift()!);
     this.regroup();
   }
 
@@ -131,10 +169,20 @@ export class TerrainMesh {
    */
   tick(cx: number, cz: number): void {
     this.desert?.update(cx, cz);
+    this.work(BUILD_MS);
     if (this.runoffDone) return;
-    if (!runoffStep(1.5)) return;
-    this.runoffDone = true;
-    for (const c of this.chunks) {
+    if (!this.toWet) {
+      if (!runoffStep(1.5)) return;
+      this.toWet = [...this.supers.values()].map((s) => s.chunks);
+    }
+    // De a un cuadrado por cuadro: todos juntos congelaban el juego un momento.
+    const chunks = this.toWet.pop();
+    if (!chunks) {
+      this.runoffDone = true;
+      this.toWet = null;
+      return;
+    }
+    for (const c of chunks) {
       const g = c.mesh?.geometry;
       if (!g) continue;
       const pos = g.attributes.position, flow = g.attributes.flow as THREE.BufferAttribute;
@@ -145,12 +193,41 @@ export class TerrainMesh {
     this.regroup();
   }
 
+  /** Arma los bloques de la cola, hasta `ms`. (Los que van juntos en una malla se pegan después, en `update`.) */
+  private work(ms: number): void {
+    const t0 = performance.now();
+    do {
+      if (!this.job) {
+        const c = this.queue.shift();
+        if (!c) return;
+        this.job = { c, step: c.step, rows: this.rows(c) };
+      }
+      const { c, step, rows } = this.job;
+      if (c.step !== step) {
+        this.job = null; // ya pide otro detalle: está otra vez en la cola
+        continue;
+      }
+      const r = rows.next();
+      if (r.done) {
+        this.job = null;
+        this.build(c, r.value);
+      }
+    } while (performance.now() - t0 < ms);
+  }
+
+  /** El terreno cambió: lo que se estaba armando no vale. */
+  private restart(): void {
+    if (this.job && !this.queue.includes(this.job.c)) this.queue.unshift(this.job.c);
+    this.job = null;
+    forgetHeights();
+  }
+
   /** Arma todo de una vez (al cargar). */
   buildAll(cx: number, cz: number): void {
     this.desert?.update(cx, cz);
-    this.update(cx, cz, 0);
+    this.update(cx, cz);
     while (this.queue.length) this.build(this.queue.shift()!);
-    this.regroup();
+    this.regroup(true);
   }
 
   /** Los bloques que tocan el cuadrado de lado 2r alrededor de (x, z). */
@@ -160,9 +237,9 @@ export class TerrainMesh {
 
   /** Rearma ya los bloques de alrededor (el terreno cambió ahí). */
   rebuildNear(x: number, z: number, r: number): void {
-    forgetHeights();
+    this.restart();
     for (const c of this.near(x, z, r)) this.build(c);
-    this.regroup();
+    this.regroup(true);
   }
 
   /**
@@ -172,7 +249,7 @@ export class TerrainMesh {
    * cambió de detalle, se rearma.
    */
   bakeNear(x: number, z: number, r: number): () => void {
-    forgetHeights();
+    this.restart();
     const baked = this.near(x, z, r).map((c) => ({ c, step: c.step, geo: this.geometry(c) }));
     return () => {
       for (const { c, step, geo } of baked) {
@@ -185,13 +262,14 @@ export class TerrainMesh {
         }
         c.sup.dirty = true;
       }
-      this.regroup();
+      // (Lo que se estaba armando era con el terreno de antes.)
+      this.restart();
+      this.regroup(true);
     };
   }
 
-  private build(c: Chunk): void {
+  private build(c: Chunk, geo = this.geometry(c)): void {
     c.sup.dirty = true;
-    const geo = this.geometry(c);
     const step = c.step;
     if (c.mesh) {
       c.mesh.geometry.dispose();
@@ -200,7 +278,7 @@ export class TerrainMesh {
       c.mesh = new THREE.Mesh(geo, this.material);
       c.mesh.receiveShadow = true;
       c.mesh.matrixAutoUpdate = false;
-      this.group.add(c.mesh);
+      c.mesh.renderOrder = this.last ? GROUND_ORDER : 0;
     }
     // Solo los bloques cercanos reciben sombra (más barato). Los más cercanos
     // también la proyectan: si no, la sombra de una roca sobre la ladera
@@ -210,6 +288,15 @@ export class TerrainMesh {
   }
 
   private geometry(c: Chunk): THREE.BufferGeometry {
+    const rows = this.rows(c);
+    for (;;) {
+      const r = rows.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  /** La malla de un bloque, fila por fila. */
+  private *rows(c: Chunk): Generator<void, THREE.BufferGeometry> {
     const T = terrain();
     const b = T.bounds;
     const step = c.step;
@@ -219,7 +306,10 @@ export class TerrainMesh {
     const nz = Math.max(1, Math.round((z1 - z0) / step));
     const cols = nx + 1, rows = nz + 1;
     const gridCount = cols * rows;
-    const skirtCount = 2 * (cols + rows);
+    // Justo los del borde: cuatro de más quedaban en (0, 0, 0), la esfera del
+    // bloque llegaba hasta ahí (550 m en vez de ~50) y nunca se descartaba:
+    // se dibujaban también los de atrás, y todos en el mapa de sombras.
+    const skirtCount = 2 * (nx + nz);
     const pos = new Float32Array((gridCount + skirtCount) * 3);
     const nor = new Float32Array((gridCount + skirtCount) * 3);
     const col = new Float32Array((gridCount + skirtCount) * 3);
@@ -245,8 +335,10 @@ export class TerrainMesh {
     if (pol) G = pol.base;
     else {
       G = new Float32Array(gW * (rows + 2 * gm));
-      for (let j = 0; j < rows + 2 * gm; j++)
+      for (let j = 0; j < rows + 2 * gm; j++) {
+        if (j % 4 === 3) yield;
         for (let i = 0; i < gW; i++) G[j * gW + i] = H(x0 + ((x1 - x0) * (i - gm)) / nx, z0 + ((z1 - z0) * (j - gm)) / nz);
+      }
     }
     const gdx = (x1 - x0) / nx, gdz = (z1 - z0) / nz;
     for (let iz = 0; iz < rows; iz++) {
@@ -302,16 +394,25 @@ export class TerrainMesh {
         col[i * 3 + 2] = rgb[2] + (SNOW_TINT[2] - rgb[2]) * sn;
         uv[i * 2] = x / UV_METERS; uv[i * 2 + 1] = z / UV_METERS;
       }
+      yield;
     }
-    const idx: number[] = [];
+    // En franjas angostas, no por filas enteras: la GPU se acuerda de los
+    // últimos vértices que calculó, y con filas largas, al volver por la fila
+    // siguiente ya se los había olvidado (los calculaba todos dos veces).
+    const idx = new Uint32Array(nx * nz * 6 + 2 * (nx + nz) * 12);
+    let q = 0;
+    const put = (a: number, b: number, c: number, d: number, e: number, f: number) => {
+      idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = d; idx[q++] = e; idx[q++] = f;
+    };
+    for (let s0 = 0; s0 < nx; s0 += STRIP)
     for (let iz = 0; iz < nz; iz++)
-      for (let ix = 0; ix < nx; ix++) {
+      for (let ix = s0; ix < Math.min(nx, s0 + STRIP); ix++) {
         const a = iz * cols + ix, bb = a + 1, cc = a + cols, d = cc + 1;
         // La diagonal que va a lo largo de la pared (une las dos esquinas
         // más parejas): con la otra, una pared en diagonal queda en dientes.
         const ya = pos[a * 3 + 1], yb = pos[bb * 3 + 1], yc = pos[cc * 3 + 1], yd = pos[d * 3 + 1];
-        if (Math.abs(ya - yd) < Math.abs(yb - yc)) idx.push(a, cc, d, a, d, bb);
-        else idx.push(a, cc, bb, bb, cc, d);
+        if (Math.abs(ya - yd) < Math.abs(yb - yc)) put(a, cc, d, a, d, bb);
+        else put(a, cc, bb, bb, cc, d);
       }
     // De cerca, lo que se dibuja (pulido) queda a mano para lo que se apoya (meshHeightAt).
     const key = `${c.x0},${c.z0}`;
@@ -354,7 +455,8 @@ export class TerrainMesh {
     for (let k = 0; k < border.length; k++) {
       const a = border[k], bnext = border[(k + 1) % border.length];
       const sa = gridCount + k, sb = gridCount + ((k + 1) % border.length);
-      idx.push(a, sa, bnext, bnext, sa, sb, a, bnext, sa, bnext, sb, sa); // las dos caras
+      put(a, sa, bnext, bnext, sa, sb); // las dos caras
+      put(a, bnext, sa, bnext, sb, sa);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -368,7 +470,7 @@ export class TerrainMesh {
     geo.setAttribute('shelter', new THREE.BufferAttribute(shelter, 1));
     geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
     geo.setAttribute('cliffw', new THREE.BufferAttribute(cliffW, 1));
-    geo.setIndex(gridCount + skirtCount > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+    geo.setIndex(new THREE.BufferAttribute(gridCount + skirtCount > 65535 ? idx : Uint16Array.from(idx), 1));
     geo.computeBoundingSphere();
     return geo;
   }

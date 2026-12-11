@@ -13,8 +13,8 @@ import { Menu, focusQuiet, link } from './ui.ts';
 import { uiUnlock } from './uiSound.ts';
 
 const CONTROLS = L(
-  'mantener W empuja · clic izquierdo o derecho la gira sobre su eje · el mouse dirige · S suelta',
-  'hold W to push · left or right click turns it on its axis · the mouse steers · S lets go',
+  'mantener W empuja · clic izquierdo o derecho la gira sobre su eje · el mouse dirige · espacio mete el hombro · S suelta',
+  'hold W to push · left or right click turns it on its axis · the mouse steers · space heaves with your shoulder · S lets go',
 );
 
 const QUIT = L('menú principal', 'main menu');
@@ -91,7 +91,7 @@ export class Screens {
     });
     this.returnBtn.classList.add('hidden');
     this.pauseMenu.add(L('opciones', 'options'), () => this.openOver(this.pause, (cb) => this.options.open(cb)));
-    // Salir al título pide un segundo clic: lo subido desde el último rellano se pierde.
+    // Salir al título pide un segundo clic (queda guardado: main.ts, keepNow).
     this.quitBtn = this.pauseMenu.add(QUIT, () => this.quit());
     this.quitBtn.addEventListener('blur', () => this.resetQuit());
     bind(el(el(this.pause, 'screen-foot', ''), '', ''), CONTROLS);
@@ -143,7 +143,7 @@ export class Screens {
   private quit(): void {
     if (!this.confirmQuit) {
       this.confirmQuit = true;
-      bind(this.quitBtn, L('¿salir? se pierde lo subido desde el último rellano', 'quit? progress since the last landing will be lost'));
+      bind(this.quitBtn, L('¿salir? queda guardado donde estás', 'quit? your place is saved'));
       return;
     }
     this.resetQuit();

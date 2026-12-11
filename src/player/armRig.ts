@@ -71,6 +71,24 @@ const THUMB_SHORT = 0.82;
 const PATCH_R = 0.3;
 const CELL = 0.01;
 const PAD = 0.004;
+/** Los triángulos de una malla, sueltos: 9 números cada uno (se arma una vez). */
+const TRIANGLES = new WeakMap<THREE.BufferGeometry, Float32Array | Float64Array>();
+function triangles(g: THREE.BufferGeometry): Float32Array | Float64Array {
+  let out = TRIANGLES.get(g);
+  if (out) return out;
+  const pos = g.getAttribute('position'), index = g.getIndex();
+  const n = index ? index.count : pos.count;
+  out = pos.array instanceof Float32Array ? new Float32Array(n * 3) : new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const v = index ? index.getX(i) : i;
+    out[i * 3] = pos.getX(v);
+    out[i * 3 + 1] = pos.getY(v);
+    out[i * 3 + 2] = pos.getZ(v);
+  }
+  TRIANGLES.set(g, out);
+  return out;
+}
+
 class StonePatch {
   /** Vértices de los triángulos del pedazo, de a 9 (coordenadas de la piedra). */
   private tri = new Float32Array(0);
@@ -89,7 +107,14 @@ class StonePatch {
   private dir = new THREE.Vector3();
   private e1 = new THREE.Vector3();
   private e2 = new THREE.Vector3();
-  private cells = new Map<number, number[]>();
+  /** Los triángulos de la celda (a, b) están en `items`, de start[c] a start[c + 1], con c = (a − a0) × nb + b − b0. */
+  private start = new Int32Array(0);
+  private items = new Int32Array(0);
+  private spans = new Int32Array(0);
+  private a0 = 0;
+  private b0 = 0;
+  private na = 0;
+  private nb = 0;
   private gridOk = false;
   private tmpDir = new THREE.Vector3();
 
@@ -107,19 +132,17 @@ class StonePatch {
     this.gridOk = false;
     this.geometry = mesh.geometry;
     this.center.copy(c);
-    const posA = mesh.geometry.getAttribute('position');
-    const index = mesh.geometry.getIndex();
-    const n = index ? index.count : posA.count;
+    const all = triangles(mesh.geometry);
     const r2 = (PATCH_R + 0.05) ** 2;
     const out: number[] = [];
-    const v = [this.vb, this.vc, this.hit];
-    for (let i = 0; i < n; i += 3) {
-      let near = false;
-      for (let k = 0; k < 3; k++) {
-        v[k].fromBufferAttribute(posA, index ? index.getX(i + k) : i + k);
-        if (v[k].distanceToSquared(c) <= r2) near = true;
+    const { x, y, z } = c;
+    for (let i = 0; i < all.length; i += 9) {
+      for (let k = i; k < i + 9; k += 3) {
+        const dx = all[k] - x, dy = all[k + 1] - y, dz = all[k + 2] - z;
+        if (dx * dx + dy * dy + dz * dz > r2) continue;
+        for (let q = i; q < i + 9; q++) out.push(all[q]);
+        break;
       }
-      if (near) for (const p of v) out.push(p.x, p.y, p.z);
     }
     this.tri = Float32Array.from(out);
     this.count = out.length / 9;
@@ -144,24 +167,49 @@ class StonePatch {
     if (Math.abs(this.dir.x) > 0.9) this.e1.set(0, 1, 0);
     this.e1.addScaledVector(this.dir, -this.e1.dot(this.dir)).normalize();
     this.e2.crossVectors(this.dir, this.e1);
-    this.cells.clear();
-    const t = this.tri;
-    for (let i = 0; i < this.count; i++) {
+    // Qué celdas ocupa cada triángulo; después cuántos caen en cada una, y
+    // recién ahí se reparten (sin armar una lista por celda: son miles).
+    const t = this.tri, n = this.count;
+    const { x: ux, y: uy, z: uz } = this.e1, { x: wx, y: wy, z: wz } = this.e2;
+    if (this.spans.length < n * 4) this.spans = new Int32Array(n * 4);
+    const sp = this.spans;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let i = 0; i < n; i++) {
       let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
-      for (let k = 0; k < 3; k++) {
-        const o = i * 9 + k * 3;
-        const u = t[o] * this.e1.x + t[o + 1] * this.e1.y + t[o + 2] * this.e1.z;
-        const w = t[o] * this.e2.x + t[o + 1] * this.e2.y + t[o + 2] * this.e2.z;
-        u0 = Math.min(u0, u); u1 = Math.max(u1, u);
-        w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+      for (let o = i * 9; o < i * 9 + 9; o += 3) {
+        const u = t[o] * ux + t[o + 1] * uy + t[o + 2] * uz;
+        const w = t[o] * wx + t[o + 1] * wy + t[o + 2] * wz;
+        if (u < u0) u0 = u;
+        if (u > u1) u1 = u;
+        if (w < w0) w0 = w;
+        if (w > w1) w1 = w;
       }
-      for (let a = Math.floor((u0 - PAD) / CELL); a <= Math.floor((u1 + PAD) / CELL); a++) {
-        for (let b = Math.floor((w0 - PAD) / CELL); b <= Math.floor((w1 + PAD) / CELL); b++) {
-          const key = a * 4096 + b;
-          const list = this.cells.get(key);
-          if (list) list.push(i);
-          else this.cells.set(key, [i]);
-        }
+      const p = i * 4;
+      sp[p] = Math.floor((u0 - PAD) / CELL); sp[p + 1] = Math.floor((u1 + PAD) / CELL);
+      sp[p + 2] = Math.floor((w0 - PAD) / CELL); sp[p + 3] = Math.floor((w1 + PAD) / CELL);
+      if (sp[p] < a0) a0 = sp[p];
+      if (sp[p + 1] > a1) a1 = sp[p + 1];
+      if (sp[p + 2] < b0) b0 = sp[p + 2];
+      if (sp[p + 3] > b1) b1 = sp[p + 3];
+    }
+    const na = a1 - a0 + 1, nb = b1 - b0 + 1, size = na * nb;
+    this.a0 = a0; this.b0 = b0; this.na = na; this.nb = nb;
+    if (this.start.length < size + 2) this.start = new Int32Array(size + 2);
+    // (Corrido un lugar: al repartir, cada comienzo avanza hasta quedar en el suyo.)
+    const st = this.start.fill(0, 0, size + 2);
+    for (let p = 0; p < n * 4; p += 4)
+      for (let a = sp[p]; a <= sp[p + 1]; a++) {
+        const row = (a - a0) * nb - b0 + 2;
+        for (let b = sp[p + 2]; b <= sp[p + 3]; b++) st[row + b]++;
+      }
+    for (let c = 2; c < size + 2; c++) st[c] += st[c - 1];
+    if (this.items.length < st[size + 1]) this.items = new Int32Array(st[size + 1]);
+    const items = this.items;
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      for (let a = sp[p]; a <= sp[p + 1]; a++) {
+        const row = (a - a0) * nb - b0 + 1;
+        for (let b = sp[p + 2]; b <= sp[p + 3]; b++) items[st[row + b]++] = i;
       }
     }
     this.gridOk = true;
@@ -173,17 +221,19 @@ class StonePatch {
     if (!mesh || this.count === 0) return null;
     this.ray.origin.copy(origin).applyMatrix4(this.inv);
     this.ray.direction.copy(dir).transformDirection(this.inv);
-    let list: number[] | null = null;
-    if (this.gridOk && this.ray.direction.dot(this.dir) > 0.99995) {
+    const grid = this.gridOk && this.ray.direction.dot(this.dir) > 0.99995;
+    let from = 0, to = this.count;
+    if (grid) {
       const o = this.ray.origin;
-      const key = Math.floor(o.dot(this.e1) / CELL) * 4096 + Math.floor(o.dot(this.e2) / CELL);
-      list = this.cells.get(key) ?? [];
+      const a = Math.floor(o.dot(this.e1) / CELL) - this.a0, b = Math.floor(o.dot(this.e2) / CELL) - this.b0;
+      if (a < 0 || b < 0 || a >= this.na || b >= this.nb) return null;
+      from = this.start[a * this.nb + b];
+      to = this.start[a * this.nb + b + 1];
     }
     const t = this.tri;
     let bestD = Infinity;
-    const n = list ? list.length : this.count;
-    for (let j = 0; j < n; j++) {
-      const o = (list ? list[j] : j) * 9;
+    for (let j = from; j < to; j++) {
+      const o = (grid ? this.items[j] : j) * 9;
       this.va.set(t[o], t[o + 1], t[o + 2]);
       this.vb.set(t[o + 3], t[o + 4], t[o + 5]);
       this.vc.set(t[o + 6], t[o + 7], t[o + 8]);
@@ -267,14 +317,21 @@ const _in = new THREE.Vector3();
 const _hp = new THREE.Vector3();
 const _g = new THREE.Vector3();
 
+// Todo lo que gira un hueso acá deja al día las matrices de lo que cuelga de
+// él: se leen tal cual (getWorldPosition y getWorldQuaternion vuelven a
+// calcular la cadena entera, del hueso a la escena, cada vez).
+const _s = new THREE.Vector3();
+const _pp = new THREE.Vector3();
+
 function pos(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
-  return o.getWorldPosition(out);
+  return out.setFromMatrixPosition(o.matrixWorld);
 }
 
 /** Gira un hueso en espacio del mundo (premultiplica su orientación). */
 function rotateWorld(bone: THREE.Object3D, delta: THREE.Quaternion): void {
-  bone.getWorldQuaternion(_qw);
-  bone.parent!.getWorldQuaternion(_qp).invert();
+  bone.matrixWorld.decompose(_pp, _qw, _s);
+  bone.parent!.matrixWorld.decompose(_pp, _qp, _s);
+  _qp.invert();
   bone.quaternion.copy(_qp.multiply(_q.copy(delta).multiply(_qw)));
   bone.updateMatrixWorld(true);
 }
@@ -547,12 +604,15 @@ export class ArmRig {
    * su mano. Se mueve el cuerpo, no los hombros solos: así el corte del
    * modelo en el hombro queda siempre detrás de la vista. `dir` (mundo,
    * unitario): hacia dónde se mueve el cuerpo (si no, hacia donde mira).
+   * Es el promedio de los dos brazos, salvo que así uno no llegue: entonces,
+   * lo que le haga falta a ese (el otro se dobla más).
    */
   leanFor(targets: HandTarget[], ext: number, use: readonly boolean[] = [true, true], dir: THREE.Vector3 | null = null): number {
     this.root.updateMatrixWorld(true);
     const fwd = dir ?? new THREE.Vector3(0, 0, -1).transformDirection(this.root.parent!.matrixWorld);
     let sum = 0;
     let n = 0;
+    let least = -Infinity;
     for (let i = 0; i < 2; i++) {
       if (!use[i]) continue;
       n++;
@@ -566,8 +626,14 @@ export class ArmRig {
       const d = _a.distanceTo(_t);
       const along = Math.max(0.3, _u.subVectors(_t, _a).dot(fwd) / Math.max(1e-4, d));
       sum += (d - length * ext) / along;
+      least = Math.max(least, (d - length * 0.985) / along);
     }
-    return n ? sum / n : 0;
+    return n ? Math.max(sum / n, least) : 0;
+  }
+
+  /** El hombro de un brazo (mundo). */
+  shoulder(i: number, out: THREE.Vector3): THREE.Vector3 {
+    return pos(this.arms[i].upper, out);
   }
 
   /** Dónde queda la muñeca para que la palma apoye en el objetivo. */

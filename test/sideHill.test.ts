@@ -8,6 +8,8 @@ import { setTerrain } from '../src/world/terrain.ts';
 import { frame, idle, simAtRock, useTerrain } from './harness.ts';
 
 const ramp = await useTerrain('ramp');
+// (En el juego está apagada: acá se prueba prendida, con los valores con que se midió.)
+Object.assign(P, { veer: 1, veerLose: 0.6, veerTime: 1.6 });
 afterEach(() => { P.sideHill = 1; });
 
 /** Empuja 5 s con el suelo cayendo `deg` grados hacia +x. */

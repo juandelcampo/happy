@@ -38,7 +38,7 @@ import { Screens } from './intro.ts';
 import { IntroMusic } from './introMusic.ts';
 import { ZoneMusic } from './zoneMusic.ts';
 import { TitleScene } from './titleScene.ts';
-import { type Midway, clearCheckpoint, landingLabel, midwayLabel, readCheckpoint, readMidway, saveCheckpoint, saveMidway } from './progress.ts';
+import { HERE_LABEL, type Midway, clearCheckpoint, landingLabel, midwayLabel, readCheckpoint, readMidway, saveCheckpoint, saveMidway } from './progress.ts';
 import { SHADOW_SIZES, onSettings, settings } from './settings.ts';
 import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockContacts, stepPhysics, updatePatch } from './physics.ts';
 import { advanceSteps, heartPulse, placeCamera, updateFatigue } from './player/body.ts';
@@ -688,6 +688,7 @@ async function main(): Promise<void> {
     teleport(checkpoint.landing);
     ascent.maxHeight = Math.max(ascent.maxHeight, checkpoint.maxHeight);
     ascent.drift = checkpoint.drift;
+    ascent.restoreDawn(checkpoint.dawn);
     s.dirt = [...checkpoint.dirt];
     s.wound = [...checkpoint.wound];
     s.scar = [...checkpoint.scar];
@@ -709,12 +710,15 @@ async function main(): Promise<void> {
     rockfall.restore(midway.fallen, ph);
     savedLanding = midway.snap.ascent.lastLanding;
   };
+  /** Guarda dónde está todo (cada 5 s, al cerrar y al salir al título). */
+  let keepNow: (() => void) | null = null;
   if (saveProgress) {
     const keep = () => {
       if (!started || titleShown || arrival || tour.on || ascent.phase !== 'climb') return;
       const snap = takeSnapshot(s, leash, ascent, ph);
       if (snap) saveMidway(T.name, snap, rockfall.save());
     };
+    keepNow = keep;
     setInterval(keep, 5000);
     addEventListener('pagehide', keep);
   }
@@ -727,7 +731,9 @@ async function main(): Promise<void> {
     titleShown = true;
     resize();
     screens.setContinue(
-      midway
+      T.saveAnywhere
+        ? midway || checkpoint ? HERE_LABEL : null
+        : midway
         ? midwayLabel(midway.snap.ascent.lastLanding + 1, T.landings.length)
         : checkpoint && T.landings[checkpoint.landing]
           ? landingLabel(T.landings[checkpoint.landing].name, checkpoint.landing)
@@ -788,11 +794,12 @@ async function main(): Promise<void> {
     void runTitle();
   };
 
-  /** Desde la pausa: a negro y al título. "Continuar" retoma el último rellano. */
+  /** Desde la pausa: a negro y al título. "Continuar" retoma donde se estaba. */
   let quitting = false;
   screens.onQuit = async () => {
     if (!started || quitting) return;
     quitting = true;
+    keepNow?.();
     started = false; // que un clic no retome el juego mientras se va a negro
     screens.showPause(false);
     await screens.fadeOut(1.2);
@@ -1011,13 +1018,14 @@ async function main(): Promise<void> {
       s.exhausted = false;
     } else ascent.update(dt, s, ph, leash, world.sign);
     // Punto de control: la piedra llegó a otro rellano.
-    if (saveProgress && !tour.on && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
+    if (saveProgress && !T.saveAnywhere && !tour.on && ascent.phase === 'climb' && ascent.lastLanding >= 0 && ascent.lastLanding !== savedLanding) {
       savedLanding = ascent.lastLanding;
       saveCheckpoint({
         terrain: T.name,
         landing: ascent.lastLanding,
         maxHeight: ascent.maxHeight,
         drift: ascent.drift,
+        dawn: ascent.saveDawn(),
         dirt: [...s.dirt],
         wound: [...s.wound],
         scar: [...s.scar],
@@ -1059,6 +1067,7 @@ async function main(): Promise<void> {
       else if (heel > 0.3 && e.type === 'step') audio.skid(heel, e.surface);
       else if (e.type === 'step') audio.step(e.surface, e.pushing, e.running);
       else if (e.type === 'exhausted') audio.exhausted();
+      else if (e.type === 'seat') audio.seat(surfaceAt(ph.rock.translation().x, ph.rock.translation().z));
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'heaveLoad') audio.heaveLoad();
       else if (e.type === 'heave') audio.heave(e.strength);
@@ -1156,7 +1165,10 @@ async function main(): Promise<void> {
     renderAcc = 0;
     fps = fps * 0.9 + (1 / dt) * 0.1;
     profiler.beginFrame();
-    if (import.meta.env.DEV) setOutcropCulling(PERF_FLAGS.outcropCulling);
+    if (import.meta.env.DEV) {
+      setOutcropCulling(PERF_FLAGS.outcropCulling);
+      world.ground.setLast(PERF_FLAGS.groundLast);
+    }
 
     // F2: panel de depuración (libera el puntero para poder usarlo). Solo en
     // desarrollo, como las demás teclas de abajo (Juan, 2026-12-10).
@@ -1388,7 +1400,15 @@ async function main(): Promise<void> {
     // Lejos de la piedra el mundo se va a negro; ella no.
     post.hush = finale ? 0 : P.stoneDim * leash.intensity;
     post.stonePos.copy(world.rock.position);
-    if (post.hush > 0.001) {
+    {
+      // Con el mundo prendido también se ve su fulgor, desde donde sea (Juan,
+      // 2026-12-11). Cerca, no: ahí late solo en las grietas. Si la tapa una
+      // loma, antes.
+      const d = camera.position.distanceTo(world.rock.position);
+      const k = smoothstep(5 + 7 * post.stoneSeen, 14 + 21 * post.stoneSeen, d);
+      post.stoneCall = finale || !world.rock.visible ? 0 : k;
+    }
+    if (post.hush > 0.001 || post.stoneCall > 0 || leash.lit > 0.01) {
       // ¿Hay una loma entre el ojo y ella? Mientras se vea el terreno, la
       // tapa; se la ve a través recién cuando del terreno no queda nada, pero
       // sin demora: apenas está todo negro, ella ya está (Juan).

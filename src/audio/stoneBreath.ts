@@ -101,6 +101,8 @@ export class StoneBreath {
   private lit = 0;
   private dist = 0;
   private away = 0;
+  /** Cuando empieza una respiración: en qué momento va a soltar el aire (s, reloj de audio). */
+  onExhale: ((at: number) => void) | null = null;
 
   /** `out`: directo a la salida, sin paneo ni lugar: adentro de la cabeza. */
   constructor(ctx: AudioContext, out: AudioNode, brown: AudioBuffer) {
@@ -192,6 +194,7 @@ export class StoneBreath {
     const rate = 0.56 + Math.random() * 0.05;
     const rise = outAt / rate, out = now + rise;
     this.rhythm.started(now, rise, buffer.duration / rate);
+    this.onExhale?.(out);
     const s = this.ctx.createBufferSource();
     s.buffer = buffer;
     s.playbackRate.value = rate;

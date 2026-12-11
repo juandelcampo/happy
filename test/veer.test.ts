@@ -9,6 +9,8 @@ import { type Sim, frame, idle, simAtRock, useTerrain } from './harness.ts';
 
 const ramp = await useTerrain('ramp');
 setTerrain({ ...ramp, veerAt: () => 1 });
+// (En el juego está apagada: acá se prueba prendida, con los valores con que se midió.)
+Object.assign(P, { veer: 1, veerLose: 0.6, veerTime: 1.6 });
 afterEach(() => { P.veer = 1; });
 
 /** Un empujoncito de costado y W; `steer` decide los pasos. */

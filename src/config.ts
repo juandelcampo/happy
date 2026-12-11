@@ -61,7 +61,7 @@ export const P = {
   heaveSwing: 1.6, // ... y con todo el envión del vaivén
   heaveSeconds: 0.8, // s que dura el empujón
   heaveCarry: 1.6, // ... y con todo el envión: la acompaña hasta arriba del escalón
-  heaveCharge: 0.25, // s que tarda en echarse atrás antes de entrar
+  heaveCharge: 0.32, // s que tarda en echarse atrás antes de entrar
   heaveRest: 0.7, // s hasta poder meterlo otra vez
   heaveSpeed: 1.3, // m/s: si la piedra ya va a esto, el hombro no suma
   heaveUp: 0.55, // m sobre el centro de la piedra donde empuja (la ayuda a volcar)
@@ -77,14 +77,15 @@ export const P = {
   swayBeats: 3, // empujones a tiempo hasta tener todo el envión
   // La piedra se va de lado (push.ts, updateSide). El cuerpo ya no se
   // acomoda solo detrás de ella: hay que seguirla con A/D.
-  veer: 1, // 0 como siempre; 1 se va; más, se va más rápido (solo donde el terreno lo pide: veerAt)
+  // (Apagada, 2026-12-11, Juan: A/D vuelven a girar en todos lados.)
+  veer: 0, // 0 como siempre; 1 se va; más, se va más rápido (solo donde el terreno lo pide: veerAt)
   veerGain: 0.6, // rad de desvío del empuje por m que el cuerpo quedó corrido
   veerStep: 0.6, // m/s del paso al costado con A/D
   veerFollow: 1.6, // 1/s: empujando, lo poco que el cuerpo la sigue solo
   veerSettle: 1.2, // 1/s: sin empujar, el cuerpo se vuelve a acomodar solo
   veerHold: 0.6, // sin empujar, las palmas la frenan de costado con esto de su fuerza
-  veerLose: 0.6, // m corrido a partir de los que las manos ya no la tienen
-  veerTime: 1.6, // s empujando así hasta que se le va
+  veerLose: 0.46, // m corrido a partir de los que las manos ya no la tienen
+  veerTime: 1.05, // s empujando así hasta que se le va
   // Donde manda la ladera (terrain.sideHillAt): se va para donde cae el suelo.
   sideHill: 1, // 0 el cuerpo la sigue solo, como antes; 1 hay que sostenerla desde abajo
   sideHillFrom: 2.5, // grados de costado desde los que se empieza a ir
@@ -94,6 +95,12 @@ export const P = {
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
 
   // Soltar
+  // Dejarla sola (push.ts): en lo tendido se asienta y se queda; en lo
+  // empinado cede despacio un rato, con tiempo de volver a agarrarla.
+  seatMaxDeg: 18, // hasta esta pendiente se queda donde la dejan (0 = nunca)
+  seatSeconds: 0.8, // s sosteniéndola quieta hasta que se asienta
+  yieldSeconds: 7, // s que tarda en irse del todo, soltada en lo más empinado
+  yieldSpeed: 0.22, // m/s a los que llega cediendo (a menos de 0,3 se la puede agarrar)
   landingDeg: 4, // por debajo de esto, rellano
   holdDamping: 3, // sosteniendo: cuánto frenan las manos el retroceso (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
@@ -174,6 +181,7 @@ export const P = {
   glareDim: 0.3, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
   skyWhite: 0, // cuánto tira a blanco grisáceo el cielo velado (de día)
   skyClouds: 0, // las vetas de nubes del cielo (0: sin nubes; el mar de nubes de la mitad sigue)
+  skyRoof: 1, // con el cielo tapado (lluvia, tormentas): cuánto relieve tiene el techo de nubes (0: liso)
   skyVeil: 1, // cuánto tapa el aire los detalles del cielo (salvo en la cima)
   wetSeconds: 40, // s de lluvia fuerte hasta el suelo empapado
   drySeconds: 240, // s sin lluvia hasta secarse del todo
@@ -207,6 +215,7 @@ export const P = {
   voidNear: 23, // m: en lo negro, a esta distancia de ella vuelve el mundo
   voidFar: 120, // m: en lo negro, de ella no se aleja más que esto
   stoneBreath: 1.25, // cuánto se la oye respirar (0 = no)
+  stoneWhisper: 1, // muy lejos y de espaldas a ella, el susurro: cuánto se oye (0 = no)
   stoneHush: 0.97, // cuánto se apagan el viento y la lluvia
   stoneGlow: 4, // su brillo (×)
   stoneEmber: 0.12, // lo que le queda entre latido y latido (0..1), cerca

@@ -92,7 +92,7 @@ export class RockfallView {
           this.dust.add({
             x: d.x + (Math.random() - 0.5) * 0.6, y: d.y - Math.random() * 1.5, z: d.z + (Math.random() - 0.5) * 0.6,
             vy: -0.6 - Math.random() * 0.8, life: 3 + Math.random(), size0: 0.6, size1: 2.4 + 1.5 * d.amount,
-            alpha: 0.55 * d.amount, drag: 0.8, r: 0.95, g: 0.88, b: 0.76,
+            alpha: 0.55 * d.amount, drag: 0.8, swirl: 0.6, r: 0.95, g: 0.88, b: 0.76,
           });
       } else {
         const n = 3 + Math.round(d.amount * 7);
@@ -101,7 +101,7 @@ export class RockfallView {
           this.dust.add({
             x: d.x, y: d.y + 0.2, z: d.z, vx: Math.cos(a) * v, vy: 0.3 + Math.random() * 0.9, vz: Math.sin(a) * v,
             life: 3 + Math.random() * 2.5, size0: 0.5 + d.amount, size1: 2.5 + 3 * d.amount,
-            alpha: 0.5 * (0.4 + 0.6 * d.amount), drag: 1.2, r: 0.93, g: 0.86, b: 0.74,
+            alpha: 0.5 * (0.4 + 0.6 * d.amount), drag: 1.2, swirl: 0.8, r: 0.93, g: 0.86, b: 0.74,
           });
         }
       }

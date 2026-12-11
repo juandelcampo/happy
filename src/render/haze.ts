@@ -112,7 +112,8 @@ export function installHaze(): void {
 			if ( haze.storm > 0.001 ) {
 				vec3 pm = cameraPosition + ray * 0.5;
 				float n1 = hzNoise( vFogWorld * vec3( 0.011, 0.02, 0.011 ) + haze.flow ) * 0.6 + hzNoise( vFogWorld * vec3( 0.035, 0.06, 0.035 ) + haze.flow * 2.3 ) * 0.4;
-				float n2 = hzNoise( pm * vec3( 0.02, 0.04, 0.02 ) + haze.flow * 1.4 + 7.0 );
+				// Una corre a la otra: las cortinas se enroscan, no son manchas.
+				float n2 = hzNoise( pm * vec3( 0.02, 0.04, 0.02 ) + haze.flow * 1.4 + 7.0 + vec3( 1.6, 0.9, -1.6 ) * ( n1 - 0.5 ) );
 				sn = 0.5 * n1 + 0.5 * n2;
 				tau *= mix( 1.0, 0.2 + 2.0 * sn * sn * 1.6, haze.storm * smoothstep( 6.0, 40.0, dist ) );
 			}

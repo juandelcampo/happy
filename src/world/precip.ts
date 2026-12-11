@@ -341,6 +341,7 @@ varying float vSoft;
 varying vec2 vDir;      // grano: hacia dónde corre, en la pantalla
 varying float vThin;    // grano: medio grosor (en el cuadradito del punto)
 varying float vSeed;
+varying vec2 vFoot;     // bocanada: a qué altura del suelo está (m) y cuánto mide
 ${common}
 void main() {
   float id = dot(seed, vec3(12.9898, 78.233, 37.719));
@@ -367,11 +368,17 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   vec4 clip = projectionMatrix * mv;
   gl_Position = clip;
+  vFoot = vec2(1.0, 0.0);
   float px = 900.0 / max(0.1, -mv.z); // px por metro a esa distancia
   if (puff) {
     gl_PointSize = clamp((0.6 + 1.0 * h1) * px, 2.0, 260.0);
-    vDir = vec2(1.0, 0.0);
+    // Se estira hacia donde corre.
+    vec4 c2 = projectionMatrix * viewMatrix * vec4(p + vec3(wind.x, 0.0, wind.y) * 0.03, 1.0);
+    vec2 sd = c2.xy / c2.w - clip.xy / clip.w;
+    sd.y = -sd.y;
+    vDir = length(sd) > 1e-5 ? normalize(sd) : vec2(1.0, 0.0);
     vThin = 0.5;
+    vFoot = vec2(p.y - g, gl_PointSize / px);
   } else {
     // Un grano: lo que corre en un cuadro (la rayita), de grosor un pixel.
     vec3 v = vec3(wind.x, 0.0, wind.y) * sp;
@@ -395,6 +402,8 @@ varying float vSoft;
 varying vec2 vDir;
 varying float vThin;
 varying float vSeed;
+varying vec2 vFoot;
+uniform float time;
 float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -405,10 +414,16 @@ void main() {
   vec2 c = gl_PointCoord - 0.5;
   float a;
   if (vSoft > 0.5) {
-    // Bocanada: una nube chica despareja, que se deshace en jirones.
-    float d = length(c);
-    float n = vn(c * 4.0 + vSeed) * 0.6 + vn(c * 9.0 - vSeed) * 0.4;
-    a = smoothstep(0.5, 0.05, d) * smoothstep(0.35, 0.75, n + 0.35 - d);
+    // Bocanada: una voluta estirada por el viento, que se revuelve mientras
+    // corre y se deshace en jirones por la cola.
+    vec2 w = vec2(dot(c, vDir), dot(c, vec2(-vDir.y, vDir.x)));
+    float d = length(w * vec2(1.0, 1.45));
+    vec2 q = w * vec2(3.0, 5.5) + vSeed;
+    vec2 curl = vec2(vn(q * 0.8 + time * 0.35), vn(q * 0.8 + 19.0 - time * 0.3)) - 0.5;
+    float n = vn(q + curl * 2.2) * 0.55 + vn(q * 2.3 + curl * 3.0 - time * 0.4) * 0.3 + vn(q * 5.1 - vSeed) * 0.15;
+    a = smoothstep(0.5, 0.05, d) * smoothstep(0.32, 0.8, n + 0.35 - d + 0.25 * w.x);
+    // Contra el suelo se esfuma (cortada, dejaba una línea recta).
+    a *= smoothstep(0.0, 0.35, vFoot.x - c.y * vFoot.y);
   } else {
     // Grano: una rayita en la dirección en que corre.
     float along = dot(c, vDir), side = dot(c, vec2(-vDir.y, vDir.x));
