@@ -273,10 +273,31 @@ async function main(): Promise<void> {
   let rockMat: THREE.MeshStandardMaterial | null = null;
   const rockDry = { color: new THREE.Color(), roughness: 1 };
   let rockWet = 0;
+  const wetSky = { value: new THREE.Color(0) }; // el cielo que refleja, ya por lo mojada
   onRockModel(({ material }) => {
     rockMat = material;
     rockDry.color.copy(material.color);
     rockDry.roughness = material.roughness;
+    // Mojada refleja el cielo (más de refilón y en lo que mira para arriba):
+    // sin eso, con el sol tapado quedaba un hueco negro con las manos flotando.
+    const prev = material.onBeforeCompile;
+    material.onBeforeCompile = (sh, r) => {
+      prev.call(material, sh, r);
+      sh.uniforms.wetSky = wetSky;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 wetSky;')
+        .replace(
+          '#include <lights_physical_fragment>',
+          `{
+            vec3 V = normalize(vViewPosition);
+            float f = 0.05 + 0.6 * pow(1.0 - clamp(dot(normal, V), 0.0, 1.0), 3.0);
+            float up = (vec4(reflect(-V, normal), 0.0) * viewMatrix).y;
+            totalEmissiveRadiance += wetSky * f * smoothstep(-0.35, 0.6, up);
+          }
+          #include <lights_physical_fragment>`,
+        );
+    };
+    material.needsUpdate = true;
   });
 
   weatherFx.armPoints = (out) => hands.armPoints(out);
@@ -1259,7 +1280,8 @@ async function main(): Promise<void> {
       if (wr > 0.05) rockWet += (1 - rockWet) * (1 - Math.exp(-sdt * 0.5 * wr));
       else rockWet = Math.max(0, rockWet - sdt / 120);
       if (rockMat) {
-        rockMat.color.copy(rockDry.color).multiplyScalar(1 - 0.4 * rockWet);
+        rockMat.color.copy(rockDry.color).multiplyScalar(1 - 0.3 * rockWet);
+        wetSky.value.copy(world.scene.fog!.color).multiplyScalar(rockWet);
         rockMat.roughness = rockDry.roughness * (1 - 0.6 * rockWet);
       }
     }

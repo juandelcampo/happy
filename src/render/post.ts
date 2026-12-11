@@ -96,12 +96,16 @@ vec3 drops(vec2 uv, float cells, float seed, float density) {
   vec2 c = vec2(0.25 + 0.5 * hash(id + seed + 1.7), 0.85 - life * 0.7);
   vec2 d = fract(g) - c;
   d.y *= 0.8; // un poco alargadas hacia abajo
+  // Ninguna redonda: más finas arriba y con el contorno torcido, cada una a su modo.
+  d.x *= 1.0 + 1.6 * max(0.0, d.y) * cells / 7.0;
+  float an = atan(d.y, d.x);
+  d *= 1.0 + 0.1 * sin(an * 2.0 + h * 40.0) + 0.06 * sin(an * 3.0 + h * 90.0);
   float r = (0.12 + 0.14 * hash(id + seed + 5.3)) * (1.0 - life * 0.6);
-  float k = smoothstep(r, r * 0.75, length(d));
+  float k = smoothstep(r, r * 0.45, length(d));
   float edge = smoothstep(r * 0.6, r * 0.95, length(d)) * k;
   float glint = smoothstep(0.2, 0.9, d.y / r * -1.0) * k * (1.0 - edge);
   float fade = 1.0 - smoothstep(0.75, 1.0, life);
-  return vec3(-d * k * (1.8 / cells) * fade, (k * 0.06 + glint * 0.22 - edge * 0.22) * fade);
+  return vec3(-d * k * (1.8 / cells) * fade, (k * 0.05 + glint * 0.16 - edge * 0.07) * fade);
 }
 
 // La escena, con los bordes suavizados (FXAA): se dibuja a menos resolución
