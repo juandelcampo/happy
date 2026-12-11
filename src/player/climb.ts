@@ -170,6 +170,7 @@ export function releaseClimb(s: PlayerState): void {
     h.planted = false;
     h.shown = false;
     h.queued = false;
+    h.touch = false;
     h.move = 1;
   }
   s.climbPull = false;
@@ -270,6 +271,7 @@ export function updateClimb(
     // Cansado, la mano va más lenta.
     h.dur = clamp(dist / P.climbHandSpeed, 0.22, 0.7) * (1 + 0.6 * s.fatigue + 0.5 * s.weak);
     h.planted = false;
+    h.touch = false;
     h.move = 0;
     h.shown = true;
   }
@@ -277,7 +279,7 @@ export function updateClimb(
   // Manos en el aire: llegan y se agarran.
   for (let i = 0; i < 2; i++) {
     const h = s.climb[i];
-    if (!h.shown || h.move >= 1) continue;
+    if (!h.shown || h.touch || h.move >= 1) continue;
     h.move = Math.min(1, h.move + dt / h.dur);
     if (h.move >= 1) {
       if (slideSpeed > 3) {
@@ -293,9 +295,10 @@ export function updateClimb(
   }
 
   // Ya en terreno caminable, las manos se sueltan.
-  if (deg < P.walkMaxDeg - 4 && !s.climb.some((h) => h.shown && h.move < 1)) {
-    if (s.climb[0].shown || s.climb[1].shown) releaseClimb(s);
+  if (deg < P.walkMaxDeg - 4 && !s.climb.some((h) => h.shown && !h.touch && h.move < 1)) {
+    if (s.climb.some((h) => h.shown && !h.touch)) releaseClimb(s);
   }
+  assistHands(s, intent, deg, dt, f);
 
   // Una mano que quedó lejos (resbaló el cuerpo, o quedó muy abajo) se suelta.
   for (const h of s.climb) {
@@ -308,7 +311,10 @@ export function updateClimb(
   }
 
   const any = s.climb[0].shown || s.climb[1].shown;
-  s.climbT += ((any ? 1 : 0) - s.climbT) * (1 - Math.exp(-dt * (any ? 4 : 2.5)));
+  // Solo apoyando, la vista se va apenas hacia la ladera (sigue caminando).
+  const grip = s.climb.some((h) => h.shown && !h.touch);
+  const ctTo = grip ? 1 : any ? ASSIST_LEAN : 0;
+  s.climbT += (ctTo - s.climbT) * (1 - Math.exp(-dt * (ctTo > s.climbT ? 4 : 2.5)));
   if (!holding(s)) {
     s.climbPull = false;
     s.climbMove = 0;
@@ -377,4 +383,68 @@ export function updateClimb(
     events.push({ type: 'exhausted' });
   }
   return true;
+}
+
+/** Cuánto se va la vista hacia la ladera mientras las manos solo apoyan (escalando, 1). */
+const ASSIST_LEAN = 0.3;
+
+/**
+ * En lo más empinado de lo que se camina, las manos ayudan: subiendo, una
+ * y después la otra se apoyan en la ladera, más arriba, y el cuerpo las
+ * pasa. Solo se ve (y suena al apoyar): no sostienen, no frenan, no tiran;
+ * el paso es el de caminar (Juan, 2026-12-11). Agarrarse de verdad sigue
+ * siendo con clic, o solas en un escalón (autoScramble).
+ */
+function assistHands(s: PlayerState, intent: Intent, deg: number, dt: number, f: SlopeFrame): void {
+  const [a, b] = s.climb;
+  if (holding(s) || s.climb.some((h) => h.shown && !h.touch)) {
+    // Agarrado de verdad: la que solo apoyaba se va.
+    for (const h of s.climb) if (h.touch) Object.assign(h, { touch: false, shown: false, move: 1 });
+    return;
+  }
+  // De lo que se camina, lo más empinado: de 6° antes del tope hasta donde se resbala.
+  // (También donde no se escala, terrain().noClimb: estas no sostienen.)
+  const steep = deg > P.walkMaxDeg - 6 && s.tumble <= 0 && s.lying <= 0.3;
+  if (!steep && deg < P.walkMaxDeg - 9) {
+    for (const h of s.climb) if (h.touch) Object.assign(h, { touch: false, shown: false, move: 1 });
+    return;
+  }
+  // Las que van, llegan; al llegar, apoyan (el sonido del apoyo, en hands.ts).
+  for (const h of s.climb) if (h.touch && h.move < 1) h.move = Math.min(1, h.move + dt / h.dur);
+  // Las que quedaron atrás (el cuerpo ya las pasó), se levantan.
+  for (const h of s.climb) {
+    if (!h.touch || h.move < 1) continue;
+    const r = relOf(s, f, h.at);
+    if (r.along < P.climbReachLow - 0.2 || Math.abs(r.side) > 0.9) Object.assign(h, { touch: false, shown: false });
+  }
+  // Subiendo: cuando la de adelante quedó a la altura del pecho, la otra va más arriba.
+  const up = intent.fwd > 0 && steep;
+  if (!up || a.move < 1 || b.move < 1) return;
+  let lead = -1, leadAlong = -Infinity;
+  for (let i = 0; i < 2; i++) {
+    const h = s.climb[i];
+    if (!h.touch) continue;
+    const al = relOf(s, f, h.at).along;
+    if (al > leadAlong) [lead, leadAlong] = [i, al];
+  }
+  if (lead >= 0 && leadAlong > P.climbEye - 0.4) return; // más o menos una por paso
+  const i = lead >= 0 ? 1 - lead : s.walkSide > 0 ? 1 : 0;
+  const h = s.climb[i];
+  const side = (i === 0 ? -1 : 1) * viewSide(s, f);
+  const along = P.climbEye + 0.1 + Math.random() * 0.15;
+  const lat = side * (0.28 + Math.random() * 0.1);
+  const tx = s.pos.x + f.t.x * along + f.r.x * lat;
+  const tz = s.pos.z + f.t.z * along + f.r.z * lat;
+  h.from = h.shown
+    ? handNow(h)
+    : (() => {
+        const ex = climbEye(s, { x: 0, y: 0, z: 0 });
+        return { x: ex.x - f.n.x * 0.15 + f.r.x * side * 0.2 - f.t.x * 0.3, y: ex.y - f.n.y * 0.15 - 0.3, z: ex.z - f.n.z * 0.15 + f.r.z * side * 0.2 - f.t.z * 0.3 };
+      })();
+  h.at = { x: tx, y: meshHeightAt(tx, tz), z: tz };
+  h.dur = clamp(Math.hypot(h.at.x - h.from.x, h.at.y - h.from.y, h.at.z - h.from.z) / P.climbHandSpeed, 0.25, 0.6) * (1 + 0.5 * s.fatigue);
+  h.planted = false;
+  h.touch = true;
+  h.shown = true;
+  h.move = 0;
 }
