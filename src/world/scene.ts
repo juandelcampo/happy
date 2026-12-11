@@ -16,7 +16,7 @@ import { CloudSea } from './cloudSea.ts';
 import { Sign } from './sign.ts';
 import { Sky } from './sky.ts';
 import { boulderCenterY, heightAt, smoothstep, terrain } from './terrain.ts';
-import { TerrainMesh } from './terrainMesh.ts';
+import { TerrainMesh, stoneOver } from './terrainMesh.ts';
 
 export interface World3D {
   scene: THREE.Scene;
@@ -133,6 +133,7 @@ export function buildWorld(): World3D {
   const v3 = new THREE.Vector3();
   const cloudTint = new THREE.Color();
   let lodTimer = 0;
+  let warm = 90;
 
   const world: World3D = {
     scene,
@@ -173,8 +174,14 @@ export function buildWorld(): World3D {
       const px = tp.dot(shadowAx), py = tp.dot(shadowAy);
       tp.addScaledVector(shadowAx, Math.round(px / texel) * texel - px).addScaledVector(shadowAy, Math.round(py / texel) * texel - py);
       sun.position.copy(tp).addScaledVector(L, SHADOW_LIGHT_DIST);
-      sun.castShadow = st.sunDir.y > 0.02;
+      // Sin sol no se dibuja el mapa de sombras, pero la luz las sigue teniendo
+      // (a intensidad 0): prender y apagar castShadow recompila todos los
+      // materiales, y el juego se congelaba un segundo al amanecer.
+      // (Al cargar se dibujan igual unos cuadros: compila lo que usan.)
+      sun.shadow.autoUpdate = st.sunDir.y > 0.02 || warm > 0;
+      if (warm > 0) warm--;
       sun.shadow.intensity = smoothstep(0.02, 0.2, st.sunDir.y);
+      stoneOver.at.value.set(rock.position.x, rock.position.y, rock.position.z, rock.visible ? STONE_R : 0);
 
       // Dentro del banco de nubes: niebla cerrada, color que va del naranja al gris.
       let near = st.fogNear, far = st.fogFar;
@@ -285,6 +292,8 @@ function buildObstacles(): THREE.Group {
 const SHADOW_MIN_ELEV = 0.34;
 /** Media zona de sombras (m), resolución del mapa y distancia de la luz. */
 const SHADOW_HALF = 40;
+/** El radio de la piedra, para la luz del cielo que le tapa al suelo (m). */
+const STONE_R = 0.85;
 const SHADOW_MAP = 2048;
 const SHADOW_LIGHT_DIST = 110;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);

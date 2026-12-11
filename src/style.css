@@ -329,6 +329,8 @@ canvas {
   cursor: default;
   z-index: 12;
   transition: opacity 0.35s ease;
+  /* Si no entra (los créditos), desde arriba: centrado, la primera mitad quedaba inalcanzable. */
+  justify-content: safe center;
   overflow-y: auto;
   padding: 0 16px;
   box-sizing: border-box;
