@@ -18,6 +18,13 @@ interface Wettable {
   roughness: number;
 }
 
+/**
+ * 1/m: lo más que pesa la capa baja. Juan la eligió (0.06) en la salida de la
+ * montaña, donde el aire está abierto y llega ~una décima parte; entera, en
+ * el resto de la subida no se veía a más de 12 m.
+ */
+const LOW_MAX = 0.01;
+
 export class WeatherFx {
   private precip = new Precipitation();
   private wind = new THREE.Vector2();
@@ -91,7 +98,7 @@ export class WeatherFx {
     const tod = world.sky.state.t;
     const dayDust = Math.max(P.airDawn + (1 - P.airDawn) * ss(tod, 0.08, 0.25), P.airNight * (1 - ss(tod, 0.012, 0.04)));
     /** Cuánto del aire de siempre hay (abajo, según la hora; arriba, todo). */
-    const air = 1 - w.sand * (1 - dayDust);
+    const air = (1 - w.sand * (1 - dayDust)) * (1 - (1 - (terrain().airAt?.(cam.position.x, cam.position.z) ?? 1)) * (terrain().dawnByStone ? ss(tod, 0.008, 0.035) : 1));
     const diff = P.sandDiffuse * w.sand * dayDust;
     if (diff > 0.001) {
       sun.intensity *= 1 - 0.6 * diff;
@@ -117,7 +124,8 @@ export class WeatherFx {
       // Arena: abajo el aire es ocre (con la luz que haya: el brillo lo pone
       // la hora, el color la arena); en la ladera, las ráfagas de polvo lo
       // tiñen y lo cierran.
-      const sandK = Math.min(1, P.hazeSand * w.sand * (0.35 + 0.65 * dayDust) + 0.3 * this.dustNow);
+      // (En la noche limpia de la llegada, el llano lejano se pierde en el azul del cielo.)
+      const sandK = Math.min(1, P.hazeSand * w.sand * (0.35 + 0.65 * dayDust) + 0.3 * this.dustNow) * (1 - 0.9 * world.sky.nightClear);
       if (sandK > 0.001) {
         this.sandColor.copy(this.ochre).multiplyScalar(lum(fog.color) / this.ochreLum);
         fog.color.lerp(this.sandColor, sandK);
@@ -161,7 +169,7 @@ export class WeatherFx {
       // Todo el día tapado (blanco grisáceo, el aire cargado); de noche, en
       // la llegada, un poco menos (bruma, alguna estrella).
       const preDawn = 1 - ss(tod, 0.012, 0.04);
-      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn);
+      const veil = P.skyVeil * (1 - w.clear) * (1 - w.sand * (1 - P.airNight) * preDawn) * (1 - 0.8 * world.sky.nightClear);
       // El color del cielo velado: el del aire, pero más blanco y gris.
       const L = lum(fog.color);
       this.skyAir.copy(fog.color).lerp(this.tint.setScalar(L * 1.35), P.skyWhite * (1 - w.clear) * (1 - preDawn));
@@ -180,9 +188,10 @@ export class WeatherFx {
       updateHazeCamera(cam);
       haze.start = fog.near;
       haze.dens = hazeDensity(fog.near, fog.far, P.hazeK) * air;
-      haze.low = P.hazeLow * air;
+      const mistLow = terrain().lowMistAt?.(cam.position.x, cam.position.z);
+      haze.low = Math.min(LOW_MAX, P.hazeLow * air) + (mistLow?.density ?? 0);
       haze.lowY = this.baseY;
-      haze.lowH = P.hazeLowH;
+      haze.lowH = mistLow && mistLow.density > 0 ? mistLow.height : P.hazeLowH;
       const sd = world.sky.state.sunDir;
       haze.sunDir.copy(sd);
       // Con el sol arriba y el cielo abierto; el polvo lo abre más (se dispersa ancho).

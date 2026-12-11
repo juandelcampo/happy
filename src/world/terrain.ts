@@ -97,7 +97,7 @@ export interface WeatherMix {
 }
 
 export interface TerrainDef {
-  name: 'rampa' | 'montaña' | 'prueba';
+  name: 'rampa' | 'montaña' | 'prueba' | 'montana2' | 'montana3' | 'montana4' | 'montana4limpia';
   bounds: { xMin: number; xMax: number; zMin: number; zMax: number };
   /** Afuera de `bounds` sigue el desierto, sin fin (desert.ts): heightAt y colorAt valen en cualquier lado. */
   endless?: boolean;
@@ -107,6 +107,14 @@ export interface TerrainDef {
   screeAt?(x: number, z: number): number;
   /** 0..1: dónde la piedra se va de lado (P.veer). */
   veerAt?(x: number, z: number): number;
+  /** 0..1: dónde la piedra se va para donde cae el suelo de costado, según cuánto cae (P.sideHill). */
+  sideHillAt?(x: number, z: number): number;
+  /** Rocas grandes en el camino y alrededor: hay que rodearlas (rocks.ts). */
+  rocks?: import('./rocks.ts').RockPlace[];
+  /** Un escalón donde la piedra se traba y se la saca con vaivén (push.ts, updateSway). */
+  swayAt?(x: number, z: number): boolean;
+  /** Al pie de cada escalón, para ir a probarlos (F2). */
+  steps?: { x: number; z: number }[];
   /** Cuánta nieve hay (0..1), para la malla. */
   snowAt?(x: number, z: number, slopeDeg: number): number;
   /**
@@ -130,6 +138,8 @@ export interface TerrainDef {
   /** Ruinas por la ladera (solo se ven). */
   ruins?: RuinPiece[];
   start: { x: number; z: number; yaw: number };
+  /** Al arrancar ahí con la piedra, se mira a `start.yaw` (si no, cuesta arriba). */
+  faceStart?: boolean;
   landings: Landing[];
   /** La ruta viable, de la base a la cima (para la caída del final). */
   route?: { x: number; z: number }[];
@@ -149,6 +159,24 @@ export interface TerrainDef {
   cloudSea?: boolean;
   /** Retoca el clima de la altura `h` (weather.ts) después de calcularlo. */
   weatherTune?(h: number, w: WeatherMix, x: number, z: number): void;
+  /** Muy cerca, un vértice cada medio metro en vez de uno por metro. */
+  fineMesh?: boolean;
+  /** Bruma baja parado ahí: cuánta al ras de la salida (1/m) y cada cuántos metros de alto se afina (por e). */
+  lowMistAt?(x: number, z: number): { density: number; height: number };
+  /**
+   * El amanecer lo trae la piedra (Juan, 2026-12-10): antes de que caiga, de
+   * noche y con la montaña perdida en el aire; con el golpe aclara detrás de
+   * ella, aparece su silueta y el sol asoma, sin esperar a que se empuje.
+   */
+  dawnByStone?: boolean;
+  /** Hacia dónde mira el jugador al empezar la llegada (yaw); sin esto, hacia la piedra y la montaña. */
+  arrivalYaw?: number;
+  /** El cartel de la cima, perdido en la bruma: a estos metros empieza a asomar y a estos ya se ve entero. */
+  signMist?: [number, number];
+  /** Hasta dónde dibuja la cámara (m); si no, 1200. */
+  viewFar?: number;
+  /** Cuánto del aire de siempre hay parado ahí (0..1): menos, se ve más lejos. */
+  airAt?(x: number, z: number): number;
   /** 0..1: cuánto se va al gris el tono general con las nubes y la lluvia. */
   rainGrey?: number;
   /** 0..1: la tormenta de nieve oscura, gris azulada, con siluetas (0: la de siempre, blanco cerrado). */

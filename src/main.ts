@@ -52,7 +52,9 @@ import { Inscriptions } from './world/inscriptions.ts';
 import { settleWear, turnsAtLanding, updateWear } from './player/wear.ts';
 import { Rockfall } from './world/rockfall.ts';
 import { RockfallView } from './world/rockfallView.ts';
+import { TumbleFx } from './render/tumbleFx.ts';
 import { Props } from './world/props.ts';
+import { RocksView } from './world/rocksView.ts';
 import { locate } from './world/propPlaces.ts';
 import { buildCave } from './world/caveView.ts';
 import { armLeash, canReturn, createLeash, leashLocked, returnToRock, updateLeash } from './player/leash.ts';
@@ -66,17 +68,17 @@ import {
   placeAtRock,
   startEngage,
   updateContact,
-  updateDerived,
+  updateDerived, updateSlipping,
 } from './player/push.ts';
 import { type Intent, type SimEvent, createPlayerState, smoothstep, tiredness } from './player/state.ts';
 import { updateVoid } from './player/void.ts';
-import { updateWalk } from './player/walk.ts';
+import { startTumble, updateWalk } from './player/walk.ts';
 import { Post } from './render/post.ts';
 import { rampTerrain } from './world/course.ts';
 import { craterSite, setCrater } from './world/crater.ts';
 import { Relics } from './world/relics.ts';
 import { buildWorld, onRockModel, setOutcropCulling } from './world/scene.ts';
-import { heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
+import { groundSlope, heightAt, setTerrain, surfaceAt, terrain } from './world/terrain.ts';
 
 const NO_INPUT: Intent = { push: false, leave: false, fwd: 0, strafe: 0, run: false };
 
@@ -133,7 +135,10 @@ async function main(): Promise<void> {
   else if (useAsset) {
     const am = await import('./world/assetMountain.ts');
     pruebaLook = am.PRUEBA_LOOK;
-    setTerrain(await am.assetTerrain());
+    // ?montana2, ?montana3 y ?montana4: otras montañas, de prueba (montana2.ts), con los mismos valores.
+    const q = new URLSearchParams(location.search);
+    const other = q.has('montana2') || q.has('montana3') || q.has('montana4') || q.has('montana4limpia') ? await import('./world/montana2.ts') : null;
+    setTerrain(await (!other ? am.assetTerrain() : q.has('montana4limpia') ? other.montana4BareTerrain() : q.has('montana4') ? other.montana4Terrain() : q.has('montana3') ? other.montana3Terrain() : other.montana2Terrain()));
   }
   else setTerrain((await import('./world/mountain.ts')).mountainTerrain());
   const T = terrain();
@@ -145,9 +150,11 @@ async function main(): Promise<void> {
   // Desprendimientos en el desierto (rockfall.ts), con su dibujo.
   const rockfall = new Rockfall();
   const rockfallView = new RockfallView();
+  const tumbleFx = new TumbleFx();
   // Las cosas del camino (propPlaces.ts).
   const props = new Props();
   props.addColliders(ph);
+  const rocksView = new RocksView();
   const world = buildWorld();
   // La piedra que respira (si el terreno lo pide). Dos maneras: pareja, toda
   // la piedra cálida; o desde adentro (rockGlowInner): brilla en lo hundido y
@@ -203,7 +210,7 @@ async function main(): Promise<void> {
   setFinaleStage({ rock: world.rock });
   screens.bootProgress(0.4);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   // Planos de recorte por material (la boca de la cueva, caveView.ts).
   renderer.localClippingEnabled = true;
   renderer.setPixelRatio(1);
@@ -213,7 +220,7 @@ async function main(): Promise<void> {
   renderer.toneMappingExposure = 0.85;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-  const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 1200);
+  const camera = new THREE.PerspectiveCamera(68, 1, 0.04, T.viewFar ?? 1200);
   const post = new Post(renderer);
   // Medición del rendimiento (desarrollo: tools/perf-bench.mjs la prende).
   const profiler = new Profiler(renderer);
@@ -245,8 +252,8 @@ async function main(): Promise<void> {
 
   const hands = new Hands();
   world.scene.add(hands.group);
-  world.scene.add(rockfallView.group);
-  world.scene.add(props.group);
+  world.scene.add(rockfallView.group, tumbleFx.group);
+  world.scene.add(props.group, rocksView.group);
   const cave = buildCave();
   if (cave) world.scene.add(cave);
   // El cuerpo no se ve, pero proyecta sombra.
@@ -291,7 +298,8 @@ async function main(): Promise<void> {
       resetWeather();
     }
     updateDerived(s, ph);
-    placeAtRock(s, ph);
+    placeAtRock(s, ph, T.faceStart && x === T.start.x && z === T.start.z ? T.start.yaw : undefined);
+    tumbleFx.clear();
     // El clima de ahí, ya en pleno (la tormenta de arena, desde el principio).
     if (freshAscent) settleWeather(s.pos.y, s.pos.x, s.pos.z);
   };
@@ -329,13 +337,13 @@ async function main(): Promise<void> {
       ? new THREE.Vector3(T.arrivalSpawn.x, 0, T.arrivalSpawn.z)
       : T.name === 'montaña'
       ? new THREE.Vector3(22.2, 0, 524.7)
-      : rest.clone().add(new THREE.Vector3(Math.cos(th), 0, Math.sin(th)).multiplyScalar(T.name === 'prueba' ? 12 : 34));
+      : rest.clone().add(new THREE.Vector3(Math.cos(th), 0, Math.sin(th)).multiplyScalar(T.name === 'prueba' || T.name === 'montana2' || T.name === 'montana3' || T.name === 'montana4' || T.name === 'montana4limpia' ? 12 : 34));
     s.phase = 'walking';
     s.pos = { x: spawn.x, y: heightAt(spawn.x, spawn.z), z: spawn.z };
     // Mirando entre la piedra y la montaña (de ahí va a venir).
     const toSite = new THREE.Vector3(rest.x - spawn.x, 0, rest.z - spawn.z).normalize();
     const look = toSite.add(u.clone().multiplyScalar(-0.6)).normalize();
-    s.lookYaw = s.bodyYaw = s.pushYaw = Math.atan2(-look.x, -look.z);
+    s.lookYaw = s.bodyYaw = s.pushYaw = T.arrivalYaw ?? Math.atan2(-look.x, -look.z);
     s.pitch = 0.12;
     arrival = new Arrival(root, skyFire, world.rock, rest, restQ, u, {
       onImpact: () => {
@@ -518,6 +526,13 @@ async function main(): Promise<void> {
     updateBadge();
   };
 
+  // Desarrollo: suelta la piedra y sale rodando cuesta abajo.
+  const tumbleNow = () => {
+    const g = groundSlope(s.pos.x, s.pos.z, 0.6);
+    s.phase = 'walking';
+    startTumble(s, []);
+    s.slide = { x: g.downX * 6, z: g.downZ * 6 };
+  };
   const debug = new DebugPanel({
     preset: pruebaLook,
     state: () => s,
@@ -525,6 +540,8 @@ async function main(): Promise<void> {
     ascent: () => ascent,
     landings: () => T.landings.map((l) => l.name),
     teleport,
+    steps: T.steps?.length ?? 0,
+    toStep: (i) => placeAt(T.steps![i].x, T.steps![i].z),
     toStart: () => goTo({ kind: 'start' }),
     toSummit,
     terrainName: T.name,
@@ -532,6 +549,7 @@ async function main(): Promise<void> {
     fps: () => fps,
     elbows: () => hands.elbows,
     lookNow: () => hands.lookNow(),
+    tumbleNow,
     rockfallNow: () => rockfall.fireNearest(s.pos.x, s.pos.z),
     moments: {
       list: () => listMoments(T.name).map((m) => m.name),
@@ -828,6 +846,8 @@ async function main(): Promise<void> {
   let lens = 0;
   const rockFeel = new RockFeel();
   const rockLift = { h: 0, rise: 0 };
+  /** 0..1: cuánta nieve pisa. */
+  const snowHere = () => terrain().snowAt?.(s.pos.x, s.pos.z, groundSlope(s.pos.x, s.pos.z, 0.6).deg) ?? 0;
   const handWas: [boolean, boolean] = [false, false];
   const earPos = new THREE.Vector3();
   const earFwd = new THREE.Vector3();
@@ -864,7 +884,7 @@ async function main(): Promise<void> {
           run: input.isDown('ShiftLeft') || input.isDown('ShiftRight'),
           handL: input.isDown('Mouse0') || fakeClick === 0,
           handR: input.isDown('Mouse2') || fakeClick === 1,
-          body: input.isDown('Space'),
+          body: input.isDown('Space') || (first && input.wasPressed('Space')),
         };
     if (first) fakeClick = -1;
     // Antes de que caiga la piedra no hay nada que empujar.
@@ -897,14 +917,12 @@ async function main(): Promise<void> {
       case 'contact':
       case 'engaging':
         updateContact(s, ph, ascent.pushLocked ? { ...intent, push: false, handL: false, handR: false, leave: false, body: undefined } : intent, dt, events);
-        if (s.phase === 'contact' && s.pushing) {
+        if (s.phase === 'contact' && (s.pushing || s.brake > 0.2)) {
           advanceSteps(s, Math.hypot(s.pos.x - before.x, s.pos.z - before.z), events);
         }
         break;
       case 'slipping':
-        s.slipT += dt;
-        if (s.slipT > 1.1) s.phase = 'walking';
-        dodgeRock(s, ph, events);
+        updateSlipping(s, ph, dt, events);
         break;
       case 'walking':
         if (leash.lost) updateVoid(leash, s, ph, intent, dt, events); // en lo negro no hay montaña
@@ -960,6 +978,7 @@ async function main(): Promise<void> {
     if (tour.on) {
       // Sin piedra, la hora la marca la altura del jugador.
       ascent.maxHeight = s.pos.y - heightAt(T.start.x, T.start.z);
+      ascent.skipDawn();
       ascent.lastLanding = tour.landing;
       // Recorriendo para mirar: no se cansa (corre lo que quiera).
       s.fatigue = s.spent = s.weak = 0;
@@ -1005,19 +1024,25 @@ async function main(): Promise<void> {
       for (const h of fin.takeHits()) audio.rockHit(h.strength, h.air, fin.pos.distanceTo(camera.position), h.surface);
 
     for (const e of events) {
-      if (!audio) break;
-      if (e.type === 'escape') audio.escape();
+      if (e.type === 'hit') tumbleFx.hit(e, s);
+      // En bajada, reteniéndola (o con el envión de cuando se fue): los talones se clavan y patinan.
+      const heel = e.type === 'step' ? Math.max(s.phase === 'contact' && !s.pushing ? s.brake : 0, s.phase === 'slipping' ? 1 : 0) : 0;
+      if (heel > 0.3) tumbleFx.skid(s, heel);
+      if (!audio) continue;
+      if (e.type === 'escape') audio.escape(e.cause === 'downhill', surfaceAt(s.pos.x, s.pos.z), s.dirt);
+      else if (heel > 0.3 && e.type === 'step') audio.skid(heel, e.surface);
       else if (e.type === 'step') audio.step(e.surface, e.pushing, e.running);
       else if (e.type === 'exhausted') audio.exhausted();
       else if (e.type === 'catch') audio.catchRock(e.strength);
       else if (e.type === 'heaveLoad') audio.heaveLoad();
       else if (e.type === 'heave') audio.heave(e.strength);
+      else if (e.type === 'sway') audio.heave(0.15 + 0.35 * e.strength);
       else if (e.type === 'knocked') audio.knocked();
       else if (e.type === 'hit') {
         // Cayendo: golpes contra el suelo y las rocas.
-        audio.knocked();
-        if (e.strength > 0.7) audio.exhausted();
-      } else if (e.type === 'climbGrip') audio.handPlant(e.side, s.dirt[e.side], s.wound[e.side], 0);
+        audio.fallHit(e.strength, e.rock ? 'rock' : surfaceAt(s.pos.x, s.pos.z), snowHere(), weather().wet);
+      } else if (e.type === 'fall') audio.fallOff();
+      else if (e.type === 'climbGrip') audio.handPlant(e.side, s.dirt[e.side], s.wound[e.side], 0);
       else if (e.type === 'footSlip') audio.footSlip(e.surface);
       else if (e.type === 'handSlip') audio.handSlip(e.side);
       else if (e.type === 'collapse') {
@@ -1026,6 +1051,12 @@ async function main(): Promise<void> {
       }
     }
 
+    {
+      // Cayendo o resbalando: el roce contra el suelo y el aire en los oídos.
+      const sv = Math.hypot(s.slide.x, s.slide.z);
+      const down = s.phase === 'walking' && !fin;
+      audio?.fallRun(down ? sv : 0, down && s.tumble > 0 ? Math.hypot(sv, s.hopV) : 0, s.tumble > 0, s.hop > 0.02, surfaceAt(s.pos.x, s.pos.z), sv > 0.3 ? snowHere() : 0, dt);
+    }
     if (s.heaveLoad > 0) audio?.holdBreath();
     audio?.rockSide(s.side, s.rockSpeed, s.fatigue, s.phase === 'contact', s.heaveLoad > 0 || s.exhausted, surfaceAt(ph.rock.translation().x, ph.rock.translation().z), dt);
 
@@ -1157,6 +1188,7 @@ async function main(): Promise<void> {
     s.breathLift = audio ? audio.breathLift() : -1;
     profiler.cpu('s:camera', true);
     placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean + hands.jolt, hands.dip, hands.climbLean, hands.rise);
+    tumbleFx.update(s, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:camera', false);
     {
       // El vaho, en el frío: del color del aire del lugar, un poco más claro.
@@ -1193,6 +1225,8 @@ async function main(): Promise<void> {
     if (finale && finale.t > 1) hands.group.visible = false;
     if (finale && !freeCam.on) finale.camera(camera, paused ? 0 : sdt);
     finale?.sound(audio, camera);
+    // Cae y empieza a amanecer (sin presentación, ya está caída).
+    if (!arrival || arrival.since > 0) ascent.fallen = true;
     // La presentación: la piedra que cae, el polvo y el humo.
     if (arrival) {
       if (!paused) arrival.update(sdt, camera, audio);
@@ -1225,6 +1259,7 @@ async function main(): Promise<void> {
       }
     }
     props.update(camera.position, world.scene.fog?.color);
+    rocksView.update(camera.position, weather().wet);
     rockfallView.sync(rockfall, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:weatherFx', false);
     skyFire.setAmbient(world.scene.fog!.color);
@@ -1239,7 +1274,16 @@ async function main(): Promise<void> {
         // ¿Algo del terreno (o una roca) entre el ojo y el sol?
         vis = 1;
         const p = camera.position;
-        for (let d = 3; d < 700; d *= 1.22) {
+        if (T.dawnByStone) {
+          // El sol sale de a poco de atrás de la cima, que está lejos: cuánto
+          // del disco pasa el borde del terreno, no sí o no.
+          const flat = Math.max(0.01, Math.hypot(sd.x, sd.z)), ux = sd.x / flat, uz = sd.z / flat;
+          let edge = -1;
+          for (let d = 3; d < (T.viewFar ?? 700); d += Math.max(1, Math.min(12, d * 0.12)))
+            edge = Math.max(edge, (heightAt(p.x + ux * d, p.z + uz * d) - p.y) / d);
+          const r = P.sunSize, up = ((Math.atan2(sd.y, flat) - Math.atan(edge)) * 180) / Math.PI;
+          vis = smoothstep(-r, r * 0.6, up);
+        } else for (let d = 3; d < 700; d *= 1.22) {
           if (heightAt(p.x + sd.x * d, p.z + sd.z * d) > p.y + sd.y * d) {
             vis = 0;
             break;
@@ -1270,11 +1314,11 @@ async function main(): Promise<void> {
       : 0;
     const fdt = paused ? 0 : sdt;
     faint += (faintWant - faint) * (1 - Math.exp(-fdt * (faintWant > faint ? 1.5 : 0.5)));
-    post.faint = settings.visionFx ? faint : 0;
+    post.faint = settings.visionFx ? Math.max(faint, tumbleFx.daze) : 0;
     // Al límite, la mirada se desenfoca: sube despacio y tarda en irse.
     const spotsWant = finale ? 0 : P.tiredBlur * smoothstep(0.35, 1, tiredness(s)) * (s.exhausted || s.collapsed ? 1 : 0.6);
     spots += (spotsWant - spots) * (1 - Math.exp(-fdt * (spotsWant > spots ? 0.6 : 0.25)));
-    post.unfocus = settings.visionFx ? spots : 0;
+    post.unfocus = settings.visionFx ? Math.max(spots, tumbleFx.blur) : 0;
     // Gotas sobre la vista: aparecen con la lluvia (más mirando hacia arriba)
     // y tardan en secarse cuando para.
     const lensWant = finale ? 0 : weather().rain * (0.7 + 0.3 * smoothstep(-0.2, 0.4, s.pitch));
@@ -1289,7 +1333,7 @@ async function main(): Promise<void> {
     post.dore = P.dore;
     post.gradeHue = P.gradeHue / 360;
     // En la tormenta de nieve oscura, sin el ámbar: gris azulado.
-    post.gradeAmount = P.gradeAmount * (1 - 0.9 * smoothstep(0, 0.7, weather().storm) * (terrain().stormDark ?? 0));
+    post.gradeAmount = P.gradeAmount * (1 - 0.85 * Math.max(world.sky.nightClear, smoothstep(0.84, 0.92, world.sky.state.t))) * (1 - 0.9 * smoothstep(0, 0.7, weather().storm) * (terrain().stormDark ?? 0));
     post.gradeCold = P.gradeCold;
     // Con la lluvia el tono se apaga hacia el gris (si el terreno lo pide).
     {
@@ -1495,6 +1539,7 @@ async function main(): Promise<void> {
       freeCamOff: () => {
         if (freeCam.on) toggleFreeCam();
       },
+      tumbleNow,
       /** El clima ya asentado para donde está el jugador (capturas comparables). */
       settleWeather: () => updateWeather(s.pos.y, 600, s.pos.x, s.pos.z),
       height: (x: number, z: number) => heightAt(x, z),

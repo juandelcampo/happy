@@ -2,6 +2,8 @@
 // opciones (options.ts) y se guardan en el navegador. Son distintos de los
 // parámetros de diseño de config.ts, que solo toca el panel de depuración.
 
+import { P } from './config.ts';
+
 export interface Settings {
   lang: 'es' | 'en';
   /** 0..1 */
@@ -43,6 +45,11 @@ export const DIFFICULTY: Record<Settings['difficulty'], { force: number; aerobic
 /** Los multiplicadores de la dificultad elegida. */
 export function difficulty(): (typeof DIFFICULTY)['normal'] {
   return DIFFICULTY[settings.difficulty] ?? DIFFICULTY.normal;
+}
+
+/** La fuerza de diseño de una mano en esta dificultad (N). */
+export function handForceBase(): number {
+  return settings.difficulty === 'dificil' ? P.handForceHard : P.handForce;
 }
 
 /** El del navegador: español si lo pide, si no inglés. */

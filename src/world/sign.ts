@@ -82,6 +82,8 @@ export class Sign {
   /** Para el sonido: zumbido 0..1, y eventos de clic y chispa. */
   hum = 0;
   private dipped = false;
+  private rust: THREE.MeshStandardMaterial;
+  private clear = 1;
   onClick: () => void = () => {};
   onSpark: () => void = () => {};
 
@@ -147,6 +149,7 @@ export class Sign {
       }
     }
     for (const p of poles) this.group.add(p);
+    this.rust = rust;
 
     // El tablero que lo alimenta es un modelo (propPlaces.ts: electricBox), detrás.
 
@@ -154,6 +157,27 @@ export class Sign {
     this.light = new THREE.PointLight(0xffb468, 0, 45, 1.5);
     this.light.position.set(0, 2.5, 7);
     this.group.add(this.light);
+  }
+
+  /**
+   * La bruma del cartel (0: tapado, 1: limpio): se funde con lo que tiene
+   * atrás, así contra el cielo tampoco se lo adivina. Una vez prendido, limpio.
+   */
+  setClear(k: number): void {
+    if (this.phase !== 'off') k = 1;
+    if (Math.abs(k - this.clear) < 0.004 && k !== 0 && k !== 1) return;
+    if (k === this.clear) return;
+    this.clear = k;
+    const mats = [this.rust, ...this.letters.map((l) => l.mat)];
+    for (const m of mats) {
+      m.opacity = k;
+      if (m.transparent !== k < 1) {
+        m.transparent = k < 1;
+        m.needsUpdate = true;
+      }
+    }
+    // (La luz queda: prenderla y apagarla recompila todo.)
+    for (const o of this.group.children) if (o instanceof THREE.Mesh) o.visible = k > 0;
   }
 
   /** Empieza la secuencia (al llegar la piedra). */

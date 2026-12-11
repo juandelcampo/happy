@@ -194,6 +194,7 @@ export class ProtoAudio {
   // la piedra; lo demás, directo a la salida o al filtro del ambiente.
   private rockGrit: GainNode;
   private rockHits: GainNode;
+  private ears: BiquadFilterNode;
   /** Desprendimientos: su propio canal, ubicado donde caen. */
   private fallIn: GainNode;
   private fallPan: PannerNode;
@@ -203,7 +204,12 @@ export class ProtoAudio {
     this.ctx = new AudioContext();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
-    this.master.connect(this.ctx.destination);
+    // Un golpe fuerte en la cabeza deja todo sordo un momento (fallHit).
+    this.ears = this.ctx.createBiquadFilter();
+    this.ears.type = 'lowpass';
+    this.ears.frequency.value = 20000;
+    this.ears.Q.value = 0.5;
+    this.master.connect(this.ears).connect(this.ctx.destination);
     this.noise = this.makeNoise(3);
     // Sonidos del mundo (viento; después cigarras, pájaros): pasan por un
     // filtro que se va cerrando lejos de la piedra.
@@ -1526,9 +1532,9 @@ export class ProtoAudio {
     this.burst({ at: this.ctx.currentTime + 0.05, dur: 0.45, gain: 0.12 + 0.1 * strength, type: 'bandpass', freq: 900, q: 1.4, attack: 0.02, freqEnd: 600, dest: this.out.quejidos });
   }
 
-  /** Cargar el cuerpo: toma aire hondo y lo aguanta (holdBreath) hasta soltar. */
+  /** Echarse atrás para meter el hombro: toma aire, corto. */
   heaveLoad(): void {
-    this.gasp(0.6, 0.11, 1150, 1700);
+    this.gasp(0.25, 0.11, 1150, 1700);
   }
 
   /** Toma aire en `dur` s y lo aguanta: holdBreath, por cuadro, lo sigue aguantando. */
@@ -1647,6 +1653,116 @@ export class ProtoAudio {
     this.burst({ dur: 0.35, gain: 0.15, type: 'bandpass', freq: 1100, q: 1.2, attack: 0.01, freqEnd: 700, dest: this.out.quejidos });
   }
 
+  // ── Caer rodando (player/walk.ts) ──────────────────────────────────────
+
+  /**
+   * Un golpe del cuerpo: el peso (grave), la carne (sorda y seca), lo que
+   * pisa (tierra y piedritas que saltan; en la nieve, casi nada) y, si es
+   * fuerte o contra roca, el chasquido. Los fuertes sacan el aire y dejan
+   * todo sordo un momento.
+   */
+  fallHit(strength: number, surface: string, snow: number, wet: number): void {
+    const now = this.ctx.currentTime;
+    const out = this.fallOut();
+    const k = clamp(strength, 0, 1);
+    const vary = 0.88 + Math.random() * 0.24;
+    const bare = 1 - clamp(snow, 0, 1);
+    this.thump((0.2 + 0.7 * k) * vary, lerp(84, 44, k) * vary, 0.14 + 0.26 * k, 0, now, out);
+    this.burst({ at: now, dur: 0.07 + 0.09 * k, gain: (0.15 + 0.5 * k) * (0.6 + 0.4 * bare), type: 'lowpass', freq: lerp(700, 380, k) * vary, q: 0.7, attack: 0.002, dest: out });
+    if (snow > 0.1) this.burst({ at: now, dur: 0.25 + 0.2 * k, gain: (0.06 + 0.14 * k) * snow, type: 'bandpass', freq: 1100 * vary, freqEnd: 500, q: 0.6, attack: 0.01, dest: out });
+    if (wet * bare > 0.3) this.burst({ at: now, dur: 0.12, gain: (0.05 + 0.1 * k) * wet, type: 'bandpass', freq: 1500 * vary, freqEnd: 600, q: 0.9, attack: 0.004, dest: out });
+    if (bare > 0.1) {
+      this.avalanche(now + 0.004, Math.round((5 + 18 * k) * bare), 0.05 + 0.12 * k, (0.35 + 0.6 * k) * bare, surface, out);
+      // Lo que sigue cayendo después del golpe.
+      if (k > 0.4) this.avalanche(now + 0.16, Math.round(7 * k * bare), 0.6, 0.3 * k * bare, surface, out);
+    }
+    if (surface === 'rock' && bare > 0.3) {
+      this.burst({ at: now, dur: 0.03, gain: 0.12 + 0.28 * k, type: 'highpass', freq: 1900, q: 0.7, attack: 0.001, dest: out });
+      this.thump(0.1 + 0.2 * k, 165 * vary, 0.06, 0, now, out);
+    }
+    // La voz: los chicos casi no se quejan; los fuertes, y después sin aire.
+    if (k > 0.65) this.grunt(0.8, 0.5, 1.04, { urgent: true, effort: 1 });
+    else if (k > 0.35 || Math.random() < 0.25) this.grunt(0.45 + 0.5 * k, 1.1, 1.06, { urgent: true, effort: 0.3 + 0.6 * k });
+    this.nextBreath = Math.max(this.nextBreath, now + 0.4 + 0.8 * k);
+    if (k > 0.6) {
+      const f = this.ears.frequency;
+      const low = lerp(1500, 550, (k - 0.6) / 0.4);
+      f.cancelScheduledValues(now);
+      f.setValueAtTime(20000, now); // el golpe, entero
+      f.setValueAtTime(20000, now + 0.05);
+      f.exponentialRampToValueAtTime(low, now + 0.14);
+      f.setValueAtTime(low, now + 0.35);
+      f.exponentialRampToValueAtTime(20000, now + 1.2 + 1.3 * k);
+    }
+  }
+
+  /** Se quedó sin suelo: toma aire de golpe y lo aguanta hasta el golpe. */
+  fallOff(): void {
+    this.gasp(0.2, 0.16, 1500, 2500);
+  }
+
+  /** Por cuadro. `slide`: m/s contra el suelo; `speed`: m/s rodando (con lo que cae); `air`: despegado. */
+  fallRun(slide: number, speed: number, tumbling: boolean, air: boolean, surface: string, snow: number, dt: number): void {
+    const now = this.ctx.currentTime;
+    if (this.fallWas && !tumbling) {
+      // Quedó tirado: lo último que se acomoda, un silencio, y recién ahí el aire.
+      this.avalanche(now + 0.1, 5, 0.9, 0.2 * (1 - snow), surface, this.fallOut());
+      this.cutVoice(now);
+      if (this.samples) {
+        const d = this.voicePlay(this.pick(this.samples.pant), 0.85, 0.86, 9000, now + 0.9);
+        this.nextBreath = now + 0.9 + d + 0.2;
+      }
+    }
+    this.fallWas = tumbling;
+    if (!air && slide > 0.3 && dt > 0) {
+      const k = clamp(slide / 6, 0, 1), bare = 1 - 0.85 * snow;
+      for (let i = Math.floor(55 * k * bare * dt + Math.random()); i > 0; i--) this.particle(now + Math.random() * dt, (0.1 + 0.25 * k) * powerLaw(), surface, true, this.fallOut());
+      for (let i = Math.floor(260 * k * dt + Math.random()); i > 0; i--) {
+        const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
+        this.grain(now + Math.random() * dt, buf, 0.6 + Math.random() * 0.3, (0.05 + 0.12 * k) * (0.4 + Math.random() * 0.6), this.fallOut());
+      }
+    }
+    // El aire en los oídos: un solo ruido, conectado solo mientras hace falta.
+    const want = 0.3 * clamp((speed - 2) / 12, 0, 1) ** 1.3;
+    if (want > 0 && !this.rush) {
+      const src = this.loop(this.noise);
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 0.5;
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.fallOut());
+      this.rush = { src, f, g, off: now };
+    }
+    if (this.rush) {
+      const r = this.rush;
+      r.g.gain.setTargetAtTime(want, now, want > 0 ? 0.08 : 0.2);
+      r.f.frequency.setTargetAtTime(350 + 70 * Math.min(speed, 20), now, 0.1);
+      if (want > 0) r.off = now;
+      else if (now - r.off > 1.5) {
+        r.src.stop();
+        r.g.disconnect();
+        this.rush = null;
+      }
+    }
+  }
+
+  /** Los golpes de la caída juntan muchas capas: un tope suave, que además los aprieta (sin él, saturaban). */
+  private fallOut(): AudioNode {
+    if (this.fallBus) return this.fallBus;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.4; // la curva va de −1 a 1: entran hasta 2,5
+    const top = this.ctx.createWaveShaper();
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < curve.length; i++) curve[i] = 0.62 * Math.tanh((((i / 512) - 1) * 2.5) / 0.62);
+    top.curve = curve;
+    g.connect(top).connect(this.out.cuerpo);
+    return (this.fallBus = g);
+  }
+  private fallBus: GainNode | null = null;
+  private fallWas = false;
+  private rush: { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; off: number } | null = null;
+
   private makeNoise(seconds: number): AudioBuffer {
     const b = this.ctx.createBuffer(1, this.ctx.sampleRate * seconds, this.ctx.sampleRate);
     const d = b.getChannelData(0);
@@ -1723,10 +1839,31 @@ export class ProtoAudio {
     if (click > 0) this.burst({ at: t, dur: 0.08, gain: gain * click, type: 'lowpass', freq: 900, dest });
   }
 
-  escape(): void {
-    this.thump(0.6, 45, 0.6, 0.8, undefined, this.out.cuerpo);
-    this.burst({ dur: 1.4, gain: 0.12, type: 'bandpass', freq: 2600, q: 0.5, attack: 0.05, dest: this.out.cuerpo });
-    this.burst({ at: this.ctx.currentTime + 0.08, dur: 0.5, gain: 0.2, type: 'bandpass', freq: 1100, q: 1.5, attack: 0.03, freqEnd: 700, dest: this.out.quejidos });
+  /**
+   * Se le va de las manos. Nada de golpe ni de soplido: las dos palmas que se
+   * despegan raspando, el pie que busca apoyo y la voz. La piedra que se va
+   * suena sola, por lo que rueda (rockRoll, rockHit).
+   */
+  escape(downhill: boolean, surface: string, dirt: readonly number[]): void {
+    const now = this.ctx.currentTime;
+    for (const side of [0, 1]) {
+      this.handLift(side, 1);
+      const n = 5 + Math.round(6 * (dirt[side] ?? 0));
+      for (let i = 0; i < n; i++) this.grit(now + Math.random() * 0.14, 0.1, this.handOut(side));
+    }
+    this.skid(downhill ? 0.8 : 1, surface);
+    this.grunt(downhill ? 0.5 : 0.75, 0.5, 1.03, { urgent: true, effort: downhill ? 0.45 : 0.8 });
+  }
+
+  /** El talón se clava y patina: la pisada grabada, más lenta y pesada, y el ripio que arrastra. */
+  skid(k: number, surface: string): void {
+    if (this.away > 0.6) return;
+    const now = this.ctx.currentTime;
+    if (this.samples) {
+      const rate = (surface === 'rock' ? 0.85 : 0.68) * (0.92 + Math.random() * 0.16);
+      this.play(this.pick(this.samples.run), 0.3 * k * (0.85 + Math.random() * 0.3), rate, { lowpass: 2600, dest: this.out.pasos });
+    }
+    this.avalanche(now + 0.03, Math.round(4 + 7 * k), 0.22, 0.28 * k, surface, this.out.pasos);
   }
 
   /** Impacto durante una caída, atenuado por la distancia. */

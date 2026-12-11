@@ -10,9 +10,10 @@
 // acompaña, y algo mayor que la máxima si la piedra viene hacia el jugador
 // (aguantar cuesta menos que empujar).
 
-import { difficulty } from '../settings.ts';
+import { difficulty, handForceBase } from '../settings.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from '../config.ts';
+import { advanceSteps } from './body.ts';
 import { PHYSICS_DT, type Physics } from '../physics.ts';
 import { SURFACE_FOOTING, SURFACE_FRICTION, groundSlope, heightAt, pebbleToWedge, slopeAlong, surfaceAt, terrain } from '../world/terrain.ts';
 import { ROCK_AXES } from '../world/rockShape.ts';
@@ -83,7 +84,7 @@ export function handForceMax(s: PlayerState): number {
   // Mojado o sobre nieve, los pies resbalan: se empuja con menos fuerza.
   const wet = (1 - P.wetFooting * weather().wet) * (1 - P.snowFooting * snowUnder(s.pos.x, s.pos.z));
   const d = difficulty();
-  return P.handForce * footing * wet * (1 - P.fatigueWeakness * s.weak) * (1 - Math.min(1, P.footSlipLoss * d.slip) * s.footSlip);
+  return handForceBase() * footing * wet * (1 - P.fatigueWeakness * s.weak) * (1 - Math.min(1, P.footSlipLoss * d.slip) * s.footSlip);
 }
 
 /**
@@ -135,8 +136,6 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.phase = 'engaging';
   s.engageT = 0;
   s.holdT = 0;
-  s.loseT = 0;
-  s.loseV = 0;
   s.freeLook = false;
   events.push({ type: 'engage' });
 }
@@ -194,11 +193,11 @@ export function dodgeRock(s: PlayerState, ph: Physics, events: SimEvent[]): void
 }
 
 /** Pone al jugador con las manos sobre la piedra, mirando cuesta arriba. */
-export function placeAtRock(s: PlayerState, ph: Physics): void {
+export function placeAtRock(s: PlayerState, ph: Physics, face?: number): void {
   const t = ph.rock.translation();
   let g = groundSlope(t.x, t.z, 3);
   if (g.deg < 1.5) g = groundSlope(t.x, t.z + 6, 3); // en un rellano, mirar hacia la próxima subida
-  const yaw = g.deg > 0.5 ? Math.atan2(g.downX, g.downZ) : Math.PI; // cuesta arriba = opuesto a "abajo"
+  const yaw = face ?? (g.deg > 0.5 ? Math.atan2(g.downX, g.downZ) : Math.PI); // cuesta arriba = opuesto a "abajo"
   s.bodyYaw = s.pushYaw = s.lookYaw = yaw;
   s.pitch = -0.12;
   s.phase = 'contact';
@@ -213,31 +212,41 @@ export function placeAtRock(s: PlayerState, ph: Physics): void {
 }
 
 /**
- * El hombro (Espacio). Mantenido, el cuerpo se echa atrás y carga mientras
- * las manos sostienen; al soltar, se mete entero contra la piedra: un empujón
- * corto, encima de las manos. La fuerza crece más rápido que lo que cuesta:
- * a toques no sirve. (Frenar la piedra que se viene es cosa de las manos, no
- * de esta tecla: Juan, 2026-12-09.)
+ * El hombro (Espacio): un toque (Juan, 2026-12-10: que no haya que mantenerlo).
+ * El cuerpo se echa atrás solo, un instante, y se mete entero contra la
+ * piedra: un empujón corto, encima de las manos. Con el envión del vaivén
+ * (updateSway) entra enseguida y con todo. (Frenar la piedra que se viene es
+ * cosa de las manos, no de esta tecla: Juan, 2026-12-09.)
  */
-function updateHeave(s: PlayerState, intent: Intent, able: boolean, dt: number, events: SimEvent[]): void {
+function updateHeave(s: PlayerState, ph: Physics, intent: Intent, able: boolean, dt: number, events: SimEvent[]): void {
   s.heaveT = Math.max(0, s.heaveT - dt);
   s.heaveRest = Math.max(0, s.heaveRest - dt);
-  const held = !!intent.body && able;
-  if (held && s.heaveRest <= 0 && s.heaveT <= 0) {
-    if (s.heaveLoad === 0) events.push({ type: 'heaveLoad' });
+  // El toque se recuerda un momento, por si todavía se está reponiendo.
+  s.heaveAsk = intent.body && !s.prevBody ? 0.3 : Math.max(0, s.heaveAsk - dt);
+  s.prevBody = !!intent.body;
+  // Controles trabados, o no puede más: se deshace sin empujar.
+  if (!able || intent.body === undefined) s.heaveLoad = s.heaveAsk = 0;
+  else if (s.heaveLoad === 0 && s.heaveAsk > 0 && s.heaveRest <= 0) {
+    s.heaveAsk = 0;
+    s.heaveLoad = 1e-3;
+    if (s.swayGo <= 0) events.push({ type: 'heaveLoad' }); // con el envión entra ya, sin tomar aire
+  }
+  if (s.heaveLoad > 0) {
     s.heaveLoad = Math.min(1, s.heaveLoad + dt / P.heaveCharge);
-  } else if (s.heaveLoad > 0 && !held) {
-    // Soltó (si los controles se trabaron o no puede más, se deshace sin empujar).
-    if (able && intent.body === false) {
-      s.heaveK = Math.pow(s.heaveLoad, 1.6);
-      s.heaveT = P.heaveSeconds;
+    const swing = s.swayGo > 0 ? s.sway : 0;
+    if (s.heaveLoad >= 1 || swing > 0) {
+      const t = ph.rock.translation();
+      const wedged = !!terrain().swayAt?.(t.x, t.z);
+      s.heaveK = wedged ? lerp(P.heaveStuck, P.heaveSwing, swing) : P.heaveCold;
+      s.heaveT = s.heaveFor = wedged ? lerp(P.heaveSeconds, P.heaveCarry, swing) : P.heaveSeconds;
+      if (swing > 0) s.swayGo = Math.max(s.swayGo, s.heaveT + 0.3);
       s.heaveSide = Math.floor(s.stepPhase / Math.PI) % 2 ? 1 : -1;
-      if (s.heaveLoad > 0.6) s.heaves++;
-      s.heaveRest = P.heaveSeconds + P.heaveRest;
-      if (P.fatigueEnabled) s.fatigue = Math.min(1, s.fatigue + P.heaveCost * (0.25 + 0.75 * s.heaveLoad));
-      events.push({ type: 'heave', strength: s.heaveK * (1 - s.weak) });
+      s.heaves++;
+      s.heaveRest = s.heaveT + P.heaveRest;
+      if (P.fatigueEnabled) s.fatigue = Math.min(1, s.fatigue + P.heaveCost * Math.max(0.5, Math.min(1, s.heaveK)));
+      events.push({ type: 'heave', strength: Math.min(1, s.heaveK) * (1 - s.weak) });
+      s.heaveLoad = 0;
     }
-    s.heaveLoad = 0;
   }
   // Trabada un rato, el cuerpo lo insinúa solo: se echa un poco atrás, como
   // buscando envión, y vuelve (solo se ve; hasta que aprende a usarlo).
@@ -245,15 +254,70 @@ function updateHeave(s: PlayerState, intent: Intent, able: boolean, dt: number, 
   s.stallT = stalled ? s.stallT + dt : Math.max(0, s.stallT - dt * 3);
   const h = (s.stallT - 2) % 4.5;
   const hint = s.stallT > 2 && h < 1 ? 0.4 * Math.sin(Math.PI * h) : 0;
-  const lean = s.heaveT > 0 ? s.heaveK * (1 - 0.6 * s.weak) : -Math.max(s.heaveLoad, hint);
+  // En el vaivén, el cuerpo va y viene con la piedra.
+  const lean =
+    s.heaveT > 0 ? Math.min(1, s.heaveK) * (1 - 0.6 * s.weak)
+    : s.swayGo > 0 ? 0.55 * s.sway
+    : -Math.max(s.heaveLoad, hint, s.swaying ? clamp(s.swayBack * 2.5, 0, 0.8) : 0);
   s.heaveLean += (lean - s.heaveLean) * (1 - Math.exp(-dt * (s.heaveT > 0 ? 16 : 6)));
+}
+
+/**
+ * El vaivén: trabada contra un escalón (terrain.swayAt), con W no alcanza.
+ * Soltarla la deja venir un poco contra el cuerpo, que la devuelve; empujar
+ * cuando ya vuelve a ir para adelante suma envión, y con unos cuantos a
+ * tiempo (y el hombro) pasa. Empujar mientras todavía se viene lo corta.
+ */
+function updateSway(s: PlayerState, ph: Physics, want: boolean, able: boolean, dt: number, events: SimEvent[]): void {
+  const t = ph.rock.translation();
+  s.swayGo = Math.max(0, s.swayGo - dt);
+  if (!able || !terrain().swayAt?.(t.x, t.z)) {
+    s.swaying = false;
+    s.sway = s.swayStuck = s.swayGo = 0;
+    return;
+  }
+  const v = s.rockSpeedAlong;
+  if (s.swaying) {
+    const [bx, bz] = headingVec(s.bodyYaw);
+    s.swayBack = (s.swayX - t.x) * bx + (s.swayZ - t.z) * bz;
+    s.swayPeak = Math.max(s.swayPeak, s.swayBack);
+    s.swayT += dt;
+    if (want) {
+      // A tiempo: ya dio la vuelta (o está por darla) y todavía tiene recorrido.
+      const onTime = s.swayPeak > 0.04 && v > -0.06;
+      s.sway = onTime ? Math.min(1, s.sway + 1 / P.swayBeats) : s.sway * 0.4;
+      s.swayGo = onTime ? 0.9 : 0;
+      s.swaying = false;
+      if (onTime) events.push({ type: 'sway', strength: s.sway });
+    } else if (s.swayT > 3) {
+      // Se quedó quieta: otra vez, a sostener.
+      s.swaying = false;
+      s.sway = s.swayStuck = 0;
+    }
+    return;
+  }
+  if (want) {
+    s.swayStuck = s.strain > 0.5 && Math.abs(v) < 0.08 ? Math.min(1, s.swayStuck + dt) : Math.max(0, s.swayStuck - dt);
+    if (s.swayGo <= 0) s.sway = Math.max(0, s.sway - dt * 0.5);
+  } else if (s.swayStuck > 0.35 || s.sway > 0) {
+    s.swaying = true;
+    s.swayX = t.x;
+    s.swayZ = t.z;
+    s.swayBack = s.swayPeak = s.swayT = s.swayStuck = 0;
+  }
 }
 
 /** 0..1: acá la piedra se va de lado (0: como siempre). En el descanso y en lo llano, nada. */
 function veerNow(s: PlayerState, ph: Physics): number {
   if (P.veer <= 0) return 0;
   const t = ph.rock.translation();
-  return (terrain().veerAt?.(t.x, t.z) ?? 0) * smoothstep(P.landingDeg, 10, s.slopeDeg);
+  const marked = (terrain().veerAt?.(t.x, t.z) ?? 0) * smoothstep(P.landingDeg, 10, s.slopeDeg);
+  // Donde manda la ladera: lo dice el suelo, por cuánto cae de costado.
+  const hill = P.sideHill * (terrain().sideHillAt?.(t.x, t.z) ?? 0);
+  if (hill <= 0) return marked;
+  const [bx, bz] = headingVec(s.bodyYaw);
+  const cross = Math.abs(slopeAlong(t.x, t.z, -bz, bx, 1.6));
+  return Math.max(marked, clamp(hill, 0, 1) * smoothstep(P.sideHillFrom, P.sideHillFull, cross));
 }
 
 /**
@@ -269,7 +333,8 @@ function updateSide(s: PlayerState, ph: Physics, strafe: number, on: number, dt:
   const settle = lerp(4, s.pushing ? P.veerFollow : P.veerSettle, on);
   s.side = clamp(s.side * Math.exp(-settle * dt), -0.8, 0.8);
   if (Math.abs(s.side) < 1e-4) s.side = 0;
-  s.sideT = Math.abs(s.side) > P.veerLose ? s.sideT + dt : Math.max(0, s.sideT - dt * 2);
+  // Solo empujando se pierde: con W suelta, el cuerpo plantado la tiene.
+  s.sideT = s.pushing && Math.abs(s.side) > P.veerLose ? s.sideT + dt : Math.max(0, s.sideT - dt * 2);
 }
 
 /** Lógica por cuadro en contacto con la piedra (o acercándose a ella). */
@@ -325,10 +390,9 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   s.twist += (twistWant - s.twist) * (1 - Math.exp(-dt / P.twistRise));
   if (Math.abs(s.twist) < 0.01 && twistWant === 0) s.twist = 0;
   if ((left || right) && s.freeLook) s.freeLook = false;
-  updateHeave(s, intent, able, dt, events);
-  // De rodillas: tampoco, hasta haberse levantado. Cargando el cuerpo, las
-  // manos solo sostienen.
-  const wantsPush = (left || right) && s.heaveLoad === 0 && !s.exhausted && !s.collapsed && s.kneel < 0.15;
+  updateHeave(s, ph, intent, able, dt, events);
+  // De rodillas: tampoco, hasta haberse levantado.
+  const wantsPush = (left || right) && !s.exhausted && !s.collapsed && s.kneel < 0.15;
 
   // Se le aflojan las piernas: agotado en pendiente, si insiste en empujar
   // (o se agota en plena flojera), cae de rodillas contra la piedra. Las
@@ -363,6 +427,7 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
     s.pushYaw = s.bodyYaw;
   }
   updateSide(s, ph, intent.strafe, veer, dt);
+  updateSway(s, ph, s.pushing, able, dt, events);
   // Corrido a un costado, la empuja torcida.
   if (s.pushing && veer > 0) {
     const steered = wrapAngle(s.pushYaw - s.bodyYaw) * (1 - veer);
@@ -383,7 +448,7 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   // Sin empujar, las manos sostienen. Si queda trabada (una piedrita
   // cuesta abajo, o quieta en una pendiente que lo permite), descansan.
   // Girándola tampoco: las manos están trabajando.
-  if (!s.pushing && twistWant === 0 && !s.onLanding) {
+  if (!s.pushing && twistWant === 0 && !s.onLanding && !s.swaying) {
     if (s.anchored) {
       s.anchored = s.rockSpeed < 0.1;
     } else if (s.holdT > 0.3 && s.rockSpeed < 0.04) {
@@ -405,30 +470,29 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   const [bx, bz] = headingVec(s.bodyYaw);
   const gapNow = (t.x - s.pos.x) * bx + (t.z - s.pos.z) * bz;
   const tooFar = gapNow > rockBackExtent(ph, bx, bz) + P.contactGap + 0.9;
-  // O se le va de a poco: rueda cuesta abajo (para atrás o de costado) sin
-  // que las manos la frenen ni la lleven adelante. Dejarse arrastrar no
-  // sirve de nada: la suelta.
-  // Muy cansado, las manos agarran peor: se le escapa antes.
-  const grip = 1 - P.tiredGrip * tiredness(s);
-  const escapeSpeed = P.escapeSpeed * grip;
-  const v = ph.rock.linvel();
-  const down = groundSlope(t.x, t.z, 1.6);
-  const vDown = v.x * down.downX + v.z * down.downZ;
-  const losing = !s.onLanding && !s.anchored && vDown > P.loseSpeed * (0.5 + 0.5 * grip) && s.rockSpeedAlong < 0.1;
-  // Si viene perdiendo velocidad, las manos la están frenando (al soltar W
-  // se acomoda para atrás un momento y se para): eso no es dejarse arrastrar.
-  const braking = vDown < s.loseV - 0.4 * dt;
-  s.loseV = vDown;
-  if (losing) {
-    if (!braking) s.loseT += dt;
-  } else s.loseT = Math.max(0, s.loseT - dt * 2);
+  // O se le va de costado (updateSide) mientras sigue empujando. Para
+  // atrás no se pierde: las manos y el cuerpo la aguantan, y a lo sumo no
+  // avanza (Juan, 2026-12-10: empujándola todo el tiempo, no tiene sentido que
+  // se vaya). Con W suelta, tampoco de costado (applyRockForces: plantarse).
+  // El cansancio no lo cambia: se sentía al azar.
+  const escapeSpeed = P.escapeSpeed;
   // Una ráfaga puede frenarla o moverla, pero no hace que se suelte: mientras
   // sopla (y un momento después) las manos aguantan.
   gustHold = weather().gust > 0.05 ? 1.2 : Math.max(0, gustHold - dt);
-  if (gustHold > 0) s.loseT = 0;
-  const dragged = s.loseT > P.loseTime * grip;
-  if ((s.rockSpeedAlong < -escapeSpeed && gustHold <= 0) || tooFar || dragged || s.sideT > P.veerTime * grip) {
-    const cause = s.sideT > P.veerTime * grip ? 'side' : tooFar ? 'tooFar' : s.rockSpeedAlong < -escapeSpeed ? (s.pushing ? 'jolt' : 'released') : 'dragged';
+  const aside = s.sideT > P.veerTime;
+  // Que se note antes de que pase: el cuerpo tiembla cada vez más.
+  s.shake = Math.max(s.shake, (0.5 * s.sideT) / P.veerTime);
+  // En bajada, empujándola, se embala y se va sola (Juan, 2026-12-11: ahí sí
+  // tiene sentido). Soltar W a tiempo la frena (applyRockForces: plantarse).
+  const ranAway = s.pushing && s.slopeDeg < -P.downhillDeg && s.rockSpeedAlong > P.downhillLose;
+  if ((s.rockSpeedAlong < -escapeSpeed && gustHold <= 0) || tooFar || aside || ranAway) {
+    const cause = ranAway ? 'downhill' : aside ? 'side' : tooFar ? 'tooFar' : s.pushing ? 'jolt' : 'released';
+    if (ranAway) {
+      // El cuerpo venía con ella: le quedan unos pasos de envión.
+      const v = ph.rock.linvel(), k = Math.min(1, 2 / Math.max(0.1, Math.hypot(v.x, v.z)));
+      s.slipV = { x: v.x * k, z: v.z * k };
+      s.footSlip = 0.7;
+    }
     escape(s, events, cause);
     return;
   }
@@ -491,13 +555,36 @@ function escape(s: PlayerState, events: SimEvent[], cause: EscapeCause): void {
   s.forceL = s.forceR = 0;
   letGo(s);
   s.slipT = 0;
-  s.loseT = 0;
-  s.loseV = 0;
-  s.shake = 1;
+  // Se va para adelante: sin el golpe de cuando se viene encima.
+  s.shake = cause === 'downhill' ? Math.max(s.shake, 0.3) : 1;
   s.holdT = 0;
   s.freeLook = false;
-  s.fatigue = Math.min(1, s.fatigue + 0.08);
+  if (cause !== 'downhill') s.fatigue = Math.min(1, s.fatigue + 0.08);
   events.push({ type: 'escape', cause });
+}
+
+/** Recién perdida: el cuerpo sigue unos pasos con el envión que traía (solo en bajada). */
+export function updateSlipping(s: PlayerState, ph: Physics, dt: number, events: SimEvent[]): void {
+  s.slipT += dt;
+  const v = Math.hypot(s.slipV.x, s.slipV.z);
+  if (v > 0.15) {
+    const x = s.pos.x + s.slipV.x * dt, z = s.pos.z + s.slipV.z * dt;
+    const t = ph.rock.translation();
+    // Ni contra ella, ni a un barranco.
+    const clear = Math.hypot(t.x - x, t.z - z) > ROCK_AXES.x + 0.4;
+    if (clear && heightAt(s.pos.x + (s.slipV.x / v) * 0.6, s.pos.z + (s.slipV.z / v) * 0.6) > s.pos.y - 0.6) {
+      s.pos = { x, y: heightAt(x, z), z };
+      advanceSteps(s, v * dt, events);
+    }
+    const f = Math.exp(-dt * 2.6);
+    s.slipV.x *= f;
+    s.slipV.z *= f;
+  }
+  if (s.slipT > 1.1) {
+    s.phase = 'walking';
+    s.slipV = { x: 0, z: 0 };
+  }
+  dodgeRock(s, ph, events);
 }
 
 type V3 = { x: number; y: number; z: number };
@@ -648,6 +735,8 @@ export function updateGrips(s: PlayerState, ph: Physics, dt: number, _events: Si
 function letGo(s: PlayerState): void {
   s.heaveLoad = s.heaveT = s.heaveLean = s.stallT = 0;
   s.side = s.sideT = 0;
+  s.sway = s.swayGo = s.swayStuck = s.heaveAsk = 0;
+  s.swaying = false;
   s.collapsed = false; // sin la piedra, se levanta
   for (const g of s.grips) {
     g.planted = false;
@@ -764,6 +853,11 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
         const along = Math.max(0.35, ex * dx + ey * dy + ez * dz);
         const need = (0.5 * m * (G * Math.max(0, Math.sin(th)) + P.holdDamping * Math.max(0, -vp))) / along;
         F = Math.min(need, pushMax);
+        // En el vaivén: aflojan para que se venga, y la devuelven como un resorte.
+        if (s.swaying) {
+          const a = G * Math.max(0, Math.sin(th)) * (1 - P.swayGive) + P.swaySpring * Math.max(0, s.swayBack) - P.swayDamp * vp + 12 * Math.max(0, -vp - P.swayCatch);
+          F = clamp((0.5 * m * a) / along, 0, pushMax);
+        }
       }
       h.F = Math.max(0, F);
       // El giro va a lo largo de la pendiente (no apuntando al centro, como
@@ -817,14 +911,42 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
     const j = clamp(-lat * m * 0.2, -cap, cap) * s.veer;
     rock.applyImpulseAtPoint({ x: -hz * j, y: 0, z: hx * j }, { x: com.x, y: com.y + 0.2, z: com.z }, true);
   }
+  // Plantarse: si la piedra se viene, el cuerpo entero la frena, aunque a los
+  // brazos les agarre flojera. Con W suelta, para cualquier lado cuesta abajo;
+  // empujando, solo para atrás (de costado hay que seguirla). Cansa: es fuerza.
+  // (En un escalón, siempre para atrás: en el hueco del pie, el suelo no dice
+  // hacia dónde se viene. En el vaivén se la deja venir, hasta ahí nomás.)
+  const onStep = holding && !!terrain().swayAt?.(t.x, t.z);
+  const letCome = s.swaying && s.swayBack < P.swayMax && -(v.x * hx + v.z * hz) < P.swayCatch;
+  if (holding && !letCome && (onStep || (near && s.heaveT <= 0 && ground.deg >= P.landingDeg))) {
+    const flat = s.pushing || onStep;
+    const bx = flat ? -hx : ground.downX, bz = flat ? -hz : ground.downZ;
+    const back = v.x * bx + v.z * bz;
+    if (back > 0.05) {
+      const F = Math.min((m * back * 0.5) / dt, P.braceForce * (onStep ? 1.8 : 1));
+      rock.applyImpulse({ x: -bx * F * dt, y: 0, z: -bz * F * dt }, true);
+      s.forceL += F / 2;
+      s.forceR += F / 2;
+    }
+  }
+  // El vaivén: empujada a tiempo, el cuerpo entero va con ella.
+  if (holding && s.swayGo > 0 && s.pushing) {
+    const along = v.x * dx + v.y * dy + v.z * dz;
+    const F =
+      P.swayForce * s.sway * Math.min(1, s.swayGo / 0.3) * (handForceMax(s) / handForceBase()) * difficulty().force *
+      clamp(1 - along / P.heaveSpeed, 0, 1);
+    rock.applyImpulseAtPoint({ x: dx * F * dt, y: dy * F * dt, z: dz * F * dt }, { x: com.x - hx * 0.5, y: com.y + P.heaveUp, z: com.z - hz * 0.5 }, true);
+    s.forceL += F / 2;
+    s.forceR += F / 2;
+  }
   // El hombro: entra rápido y afloja al final; pierde lo mismo que las manos
   // por la flojera, el barro o un pie que resbala.
   if (holding && s.heaveT > 0) {
-    const u = 1 - s.heaveT / P.heaveSeconds;
+    const u = 1 - s.heaveT / s.heaveFor;
     const along = v.x * dx + v.y * dy + v.z * dz;
     const F =
       P.heaveForce * s.heaveK * smoothstep(0, 0.12, u) * (1 - smoothstep(0.75, 1, u)) *
-      (handForceMax(s) / P.handForce) * difficulty().force * clamp(1 - along / P.heaveSpeed, 0, 1);
+      (handForceMax(s) / handForceBase()) * difficulty().force * clamp(1 - along / P.heaveSpeed, 0, 1);
     const at = { x: com.x - hx * 0.5, y: com.y + P.heaveUp, z: com.z - hz * 0.5 };
     rock.applyImpulseAtPoint({ x: dx * F * dt, y: dy * F * dt, z: dz * F * dt }, at, true);
     s.forceL += F / 2;

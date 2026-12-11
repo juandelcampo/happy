@@ -23,7 +23,7 @@ export interface Intent {
 }
 
 /** Por qué se escapó la piedra (para depurar). */
-export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'dragged' | 'side';
+export type EscapeCause = 'jolt' | 'tooFar' | 'released' | 'side' | 'downhill';
 
 export type SimEvent =
   | { type: 'escape'; cause: EscapeCause }
@@ -33,9 +33,12 @@ export type SimEvent =
   | { type: 'catch'; strength: number }
   | { type: 'heaveLoad' } // empezó a cargar el cuerpo
   | { type: 'heave'; strength: number } // metió el hombro (0..1)
+  | { type: 'sway'; strength: number } // empujó a tiempo: 0..1 de envión
   | { type: 'knocked' }
   | { type: 'collapse' } // se le aflojaron las piernas
-  | { type: 'hit'; strength: number } // cayendo, se golpeó
+  /** Cayendo, se golpeó. `x`, `z`: hacia dónde iba (largo 1); `rock`: contra una roca, no contra el suelo. */
+  | { type: 'hit'; strength: number; x?: number; z?: number; rock?: boolean }
+  | { type: 'fall' } // se quedó sin suelo: cae al vacío
   | { type: 'climbGrip'; side: number } // escalando, se agarró una mano (0 izq, 1 der)
   | { type: 'footSlip'; surface: string } // empujando, resbaló un pie (mojado)
   | { type: 'handSlip'; side: number } // empujando, resbaló una mano sobre la piedra mojada
@@ -132,13 +135,27 @@ export interface PlayerState {
   side: number; // m que el cuerpo quedó corrido detrás de la piedra (+ a la derecha; P.veer)
   sideT: number; // s que lleva demasiado corrido
   heaveLoad: number; // 0..1: cargando el cuerpo para meter el hombro (Espacio)
+  heaveAsk: number; // s que se recuerda el toque de Espacio
+  prevBody: boolean; // Espacio, el cuadro anterior
   heaveT: number; // s que le quedan al empujón del hombro
+  heaveFor: number; // s que dura ese empujón
   heaveK: number; // 0..1: con cuánto salió ese empujón
   heaveRest: number; // s hasta poder cargar otra vez
   heaveSide: number; // −1/1: qué hombro entra (el del pie que quedó adelante)
   heaves: number; // cuántos buenos metió (ya sabe: el cuerpo deja de insinuarlo)
   stallT: number; // s empujando con la piedra trabada
+  brake: number; // 0..1 suavizado: en bajada, el cuerpo echado atrás reteniéndola (para la vista)
+  slipV: { x: number; z: number }; // m/s: el envión que le queda al cuerpo cuando se le va en una bajada
   heaveLean: number; // −1..1 suavizado: el cuerpo echado atrás (cargando) o metido en la piedra (para la vista)
+  swayStuck: number; // s trabada contra un escalón (updateSway)
+  swaying: boolean; // W suelta: se la deja venir, y el cuerpo la devuelve
+  swayBack: number; // m que se vino desde donde se trabó
+  swayPeak: number; // m: lo más que se vino esta vez
+  swayT: number; // s desde que dio la vuelta (o desde que se soltó W)
+  swayGo: number; // s que le quedan al empujón a tiempo
+  sway: number; // 0..1: el envión juntado
+  swayX: number; // dónde se trabó
+  swayZ: number;
   strain: number; // 0..1+: fracción de la fuerza máxima que se está haciendo (suavizada)
   power: number; // W que hacen las manos sobre la piedra (suavizado)
   powerNow: number; // ... en el último paso de física
@@ -160,8 +177,6 @@ export interface PlayerState {
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
   slipT: number;
-  loseT: number; // s que la piedra lo viene arrastrando cuesta abajo
-  loseV: number; // m/s cuesta abajo de la piedra en el cuadro anterior (si baja, la están frenando)
   shake: number;
   stepPhase: number;
   stillTime: number;
@@ -224,13 +239,27 @@ export function createPlayerState(): PlayerState {
     side: 0,
     sideT: 0,
     heaveLoad: 0,
+    heaveAsk: 0,
+    prevBody: false,
     heaveT: 0,
+    heaveFor: 1,
     heaveK: 0,
     heaveRest: 0,
     heaveSide: 1,
     heaves: 0,
     stallT: 0,
+    brake: 0,
+    slipV: { x: 0, z: 0 },
     heaveLean: 0,
+    swayStuck: 0,
+    swaying: false,
+    swayBack: 0,
+    swayPeak: 0,
+    swayT: 0,
+    swayGo: 0,
+    sway: 0,
+    swayX: 0,
+    swayZ: 0,
     strain: 0,
     power: 0,
     powerNow: 0,
@@ -252,8 +281,6 @@ export function createPlayerState(): PlayerState {
     lastEscape: null,
     engageT: 0,
     slipT: 0,
-    loseT: 0,
-    loseV: 0,
     shake: 0,
     stepPhase: 0,
     stillTime: 0,

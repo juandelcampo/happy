@@ -36,6 +36,7 @@ attribute vec3 tint;
 attribute float rot;
 uniform float uScale;
 uniform float uMaxSize;
+uniform vec2 uNear;
 varying float vAlpha;
 varying float vHeat;
 varying vec3 vColor;
@@ -51,7 +52,7 @@ void main() {
   // Los muy chicos no desaparecen: se achican hasta un punto y se apagan.
   vAlpha = alpha * clamp(gl_PointSize / 2.0, 0.0, 1.0) * clamp(uMaxSize * 1.6 / max(px, 1.0) - 0.6, 0.0, 1.0);
   // Ni a quemarropa (dentro de la nube no se ve un disco).
-  vAlpha *= smoothstep(0.4, 2.5, -mv.z - size * 0.3);
+  vAlpha *= smoothstep(uNear.x, uNear.y, -mv.z - size * 0.3);
   gl_PointSize = max(gl_PointSize, 2.0);
   vHeat = heat;
   vColor = tint;
@@ -143,7 +144,8 @@ export class Puffs {
   private rot: Float32Array;
   private mat: THREE.ShaderMaterial;
 
-  constructor(readonly max: number, additive: boolean) {
+  /** `near`: m de la cámara entre los que se desvanece (a quemarropa no se ve un disco). */
+  constructor(readonly max: number, additive: boolean, near: [number, number] = [0.4, 2.5]) {
     this.pos = new Float32Array(max * 3);
     this.size = new Float32Array(max);
     this.alpha = new Float32Array(max);
@@ -163,6 +165,7 @@ export class Puffs {
       uniforms: {
         uScale: { value: 500 },
         uMaxSize: { value: 400 },
+        uNear: { value: new THREE.Vector2(...near) },
         uLight: { value: new THREE.Color(1, 1, 1) },
         uAdd: { value: additive ? 1 : 0 },
         uTex: { value: puffTexture() },

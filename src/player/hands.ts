@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { P } from '../config.ts';
+import { handForceBase } from '../settings.ts';
 import { heightAt } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { meshHeightAt } from '../world/terrainMesh.ts';
@@ -286,8 +287,10 @@ export class Hands {
    * pasar hasta un buen rato después.
    */
   private updateLook(s: PlayerState, dt: number): number {
-    const still = s.rockSpeed < 0.05 && !s.pushing && !s.freeLook;
-    const quiet = this.lookForce || (still && (s.phase === 'walking' || (s.phase === 'contact' && (s.onLanding || s.anchored))));
+    // Cayendo o tirado, no: las manos se van enseguida.
+    const down = s.tumble > 0 || s.lying > 0.3;
+    const still = s.rockSpeed < 0.05 && !s.pushing && !s.freeLook && !down;
+    const quiet = (this.lookForce && !down) || (still && (s.phase === 'walking' || (s.phase === 'contact' && (s.onLanding || s.anchored))));
     const idle = this.lookForce ? Infinity : this.idle;
     this.lookCool -= dt;
     if (!this.lookOn && quiet && idle > P.lookAfter && this.lookCool <= 0) {
@@ -309,7 +312,7 @@ export class Hands {
       // La izquierda primero; la derecha llega un poco después y se va antes.
       const lag = i * 0.9;
       const want = this.lookOn && this.lookT > lag && this.lookT < this.lookDur - lag * 0.5 ? 1 : 0;
-      const rate = want ? 1.1 : this.idle < 0.1 ? 6 : 1.6;
+      const rate = want ? 1.1 : down ? 14 : this.idle < 0.1 ? 6 : 1.6;
       this.lookAmt[i] += (want - this.lookAmt[i]) * (1 - Math.exp(-dt * rate));
       most = Math.max(most, this.lookAmt[i]);
     }
@@ -500,7 +503,8 @@ export class Hands {
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const looking = this.updateLook(s, dt);
     this.dip = smoothstep(0, 1, looking) * 0.19;
-    const targetOpen = s.phase === 'slipping' ? 1 : 0;
+    // (En bajada se le va para adelante: los brazos quedan tendidos hacia ella, no se abren.)
+    const targetOpen = s.phase === 'slipping' ? (s.lastEscape === 'downhill' ? 0.3 : 1) : 0;
     this.open += (targetOpen - this.open) * (1 - Math.exp(-dt * (targetOpen ? 14 : 3)));
     // Escalando la ladera, las manos se ven agarradas al suelo.
     const climbing = s.phase === 'walking' && s.tumble <= 0 && (s.climb[0].shown || s.climb[1].shown);
@@ -637,7 +641,7 @@ export class Hands {
       if (climbing && !s.climb[i].shown) y -= 0.5;
       // Temblor: cansancio general y, en cada brazo, empujar con toda su fuerza.
       const force = contact
-        ? (h.side < 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce)
+        ? (h.side < 0 ? s.forceL : s.forceR) / Math.max(1, handForceBase())
         : climbing && s.climb[i].planted
           ? s.strain
           : 0;
@@ -838,7 +842,7 @@ export class Hands {
         // en el aire, flojos y doblados.
         h.contact += ((h.touching ? press : 0) - h.contact) * (1 - Math.exp(-dt * 16));
         t.contact = h.contact;
-        const handForce = climbing ? (s.climb[i].planted ? s.strain : 0) : (i === 0 ? s.forceL : s.forceR) / Math.max(1, P.handForce);
+        const handForce = climbing ? (s.climb[i].planted ? s.strain : 0) : (i === 0 ? s.forceL : s.forceR) / Math.max(1, handForceBase());
         h.press += (clamp(handForce, 0, 1) - h.press) * (1 - Math.exp(-dt * 8));
         // Los dedos tiemblan también: la presión salta de a poco.
         t.press = clamp(h.press + h.shake * 0.25 * Math.sin(time * 71 + h.side * 3) * Math.sin(time * 13.7 + h.side), 0, 1);
@@ -893,7 +897,8 @@ export class Hands {
       const ext = (contact ? lerp(0.95, 0.88, pushing) : 0.97) - 0.14 * load - 0.09 * this.strideFlex * beat - 0.12 * steep;
       // El hombro (Espacio): cargando, los brazos se estiran y el cuerpo queda
       // atrás; al soltar, los codos se doblan de golpe y entra.
-      const back = contact ? Math.max(0, -s.heaveLean) : 0;
+      // Igual en bajada: la retiene con los brazos estirados y el peso atrás.
+      const back = contact ? Math.max(0, -s.heaveLean, s.brake) : 0;
       const into = contact ? Math.max(0, s.heaveLean) : 0;
       const extH = lerp(ext, 0.985, back) - 0.2 * into;
       // El cuerpo va hacia las manos: adelante y, si están por encima de los

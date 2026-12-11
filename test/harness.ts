@@ -5,7 +5,7 @@ import { PHYSICS_DT, type Physics, createPhysics, initRapier, placeRock, rockCon
 import { updateFatigue } from '../src/player/body.ts';
 import { type LeashState, createLeash, updateLeash } from '../src/player/leash.ts';
 import {
-  applyRockForces, canCatch, canEngage, catchRock, dodgeRock, placeAtRock, startEngage, updateContact, updateDerived,
+  applyRockForces, canCatch, canEngage, catchRock, dodgeRock, placeAtRock, startEngage, updateContact, updateDerived, updateSlipping,
 } from '../src/player/push.ts';
 import { type Intent, type PlayerState, type SimEvent, createPlayerState } from '../src/player/state.ts';
 import { updateVoid } from '../src/player/void.ts';
@@ -81,9 +81,7 @@ export function frame(sim: Sim, intent: Intent): SimEvent[] {
       updateContact(s, ph, intent, dt, ev);
       break;
     case 'slipping':
-      s.slipT += dt;
-      if (s.slipT > 1.1) s.phase = 'walking';
-      dodgeRock(s, ph, ev);
+      updateSlipping(s, ph, dt, ev);
       break;
     case 'walking':
       if (sim.leash?.lost) updateVoid(sim.leash, s, ph, intent, dt, ev);

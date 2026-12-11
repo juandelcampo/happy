@@ -40,6 +40,7 @@ export const P = {
   slopeEasyDeg: 7, // para el cansancio: pendiente "suave" ...
   slopeSteepDeg: 30, // ... y "fuerte"
   handForce: 12000, // N máximos por mano (juego: un Sísifo, no una persona)
+  handForceHard: 12000, // ... en la dificultad difícil
   handMaxSpeed: 1.2, // m/s: a esta velocidad la mano ya no alcanza a empujar
   handEccentric: 1.4, // aguantar la piedra que viene: × la fuerza máxima
   handHeight: 1.0, // m sobre los pies donde apoyan las manos (a media piedra; en pendiente fuerte suben, ver handAboveCenter)
@@ -53,14 +54,27 @@ export const P = {
   twistShare: 1, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
   twistPull: 1, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
   twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
-  // El hombro (Espacio): mantener carga el cuerpo, soltar lo mete en la piedra.
-  heaveForce: 20000, // N del hombro, a plena carga (encima de las manos)
+  // El hombro (Espacio): un toque; el cuerpo toma envión solo y entra.
+  heaveForce: 20000, // N del hombro, (encima de las manos)
+  heaveCold: 0.75, // en cualquier lado, entra con esto de su fuerza
+  heaveStuck: 0.2, // trabada en un escalón y sin envión: casi no la mueve
+  heaveSwing: 1.6, // ... y con todo el envión del vaivén
   heaveSeconds: 0.8, // s que dura el empujón
-  heaveCharge: 0.9, // s hasta cargar del todo
-  heaveRest: 0.5, // s hasta poder cargar otra vez
+  heaveCarry: 1.6, // ... y con todo el envión: la acompaña hasta arriba del escalón
+  heaveCharge: 0.25, // s que tarda en echarse atrás antes de entrar
+  heaveRest: 0.7, // s hasta poder meterlo otra vez
   heaveSpeed: 1.3, // m/s: si la piedra ya va a esto, el hombro no suma
   heaveUp: 0.55, // m sobre el centro de la piedra donde empuja (la ayuda a volcar)
-  heaveCost: 0.1, // cansancio que cuesta uno a plena carga
+  heaveCost: 0.1, // cansancio que cuesta uno con todo
+  // El vaivén (push.ts, updateSway): trabada en un escalón, soltar W la deja
+  // venir; empujar cuando vuelve a ir para adelante suma envión.
+  swayForce: 9000, // N que suma el cuerpo con todo el envión (encima de las manos)
+  swaySpring: 14, // 1/s²: cuánto la devuelve el cuerpo cuando se viene
+  swayDamp: 0.7, // 1/s: lo que se pierde en cada ida y vuelta
+  swayGive: 0.7, // al soltar W, cuánto de su peso dejan de sostener las manos
+  swayMax: 0.35, // m que se la deja venir, como mucho
+  swayCatch: 0.45, // m/s: si se viene más rápido, el cuerpo se planta
+  swayBeats: 3, // empujones a tiempo hasta tener todo el envión
   // La piedra se va de lado (push.ts, updateSide). El cuerpo ya no se
   // acomoda solo detrás de ella: hay que seguirla con A/D.
   veer: 1, // 0 como siempre; 1 se va; más, se va más rápido (solo donde el terreno lo pide: veerAt)
@@ -70,7 +84,11 @@ export const P = {
   veerSettle: 1.2, // 1/s: sin empujar, el cuerpo se vuelve a acomodar solo
   veerHold: 0.6, // sin empujar, las palmas la frenan de costado con esto de su fuerza
   veerLose: 0.6, // m corrido a partir de los que las manos ya no la tienen
-  veerTime: 0.8, // s así hasta que se le va
+  veerTime: 1.6, // s empujando así hasta que se le va
+  // Donde manda la ladera (terrain.sideHillAt): se va para donde cae el suelo.
+  sideHill: 1, // 0 el cuerpo la sigue solo, como antes; 1 hay que sostenerla desde abajo
+  sideHillFrom: 2.5, // grados de costado desde los que se empieza a ir
+  sideHillFull: 6, // ... y desde los que hay que seguirla del todo
   steerMaxDeg: 30, // cuánto se puede desviar el empuje respecto del cuerpo
   steerRate: 0.8, // rad/s que gira la mirada con A/D al empujar
   turnRate: 0.7, // rad/s que gira el cuerpo alrededor de la piedra al avanzar
@@ -84,8 +102,9 @@ export const P = {
   creepRoll: 1.6, // ... y a volcarse cuesta abajo (brazo de palanca, m)
   looseFriction: 0.5, // agarre cuando nadie la sostiene en pendiente
   escapeSpeed: 1.1, // m/s cuesta abajo a partir de la cual la piedra se escapa
-  loseSpeed: 0.3, // m/s: bajando así (para atrás o de costado) sin que la frene, se le va
-  loseTime: 0.8, // s dejándose arrastrar hasta que la suelta
+  downhillDeg: 5, // grados de bajada desde los que, empujándola, se puede embalar ...
+  downhillLose: 1.8, // ... y m/s a los que se va de las manos, rodando sola (soltar W la frena)
+  braceForce: 14000, // N con los que el cuerpo, plantado, la frena si se viene
 
   // Cansancio. Lo que cansa es la fuerza, no el tiempo. Agotado no se puede
   // empujar, pero las manos siguen sosteniendo: la piedra no se suelta.
@@ -106,7 +125,7 @@ export const P = {
   // lastiman más.
   spentSeconds: 150, // s hasta que se pasa el haber llegado al límite
   spentRecover: 0.55, // recién agotado, recupera el cansancio esto más lento (×)
-  tiredGrip: 0.4, // muy cansado, la piedra se escapa con esto menos (× velocidad y tiempo de escape)
+  tiredGrip: 0.4, // muy cansado, atajarla cuando viene cayendo: hasta esto menos de velocidad (×)
   tiredWound: 2, // muy cansado, las manos se lastiman esto más (+× herida)
   tiredBlur: 1, // la mirada se desenfoca, muy cansado (×; 0 = nunca)
   heartRest: 60, // latidos por minuto descansado
@@ -216,6 +235,7 @@ export const P = {
   climbEyeOff: 0.42, // m de los ojos a la ladera
   tumbleRadius: 0.55, // m: radio con el que rueda el cuerpo (más grande: gira más despacio)
   getUpSeconds: 2.4, // s para levantarse después de caer
+  fallViolence: 1, // los golpes al caer: cuánto sacuden la vista y cuánta tierra levantan (×)
 
   walkSpeed: 1.4,
   runSpeed: 3.5,

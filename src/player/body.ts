@@ -1,6 +1,6 @@
 // El cuerpo: cansancio y cómo se traduce en la cámara. Nunca en números.
 
-import { difficulty } from '../settings.ts';
+import { difficulty, handForceBase } from '../settings.ts';
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import { heightAt, terrainOrNull } from '../world/terrain.ts';
@@ -21,6 +21,11 @@ export function aerobicNow(heat = weather().heat): number {
 
 export function updateFatigue(s: PlayerState, dt: number): void {
   if (s.phase !== 'walking') s.running = 0;
+  // En bajada se la retiene con el peso atrás: sin W, del todo; con W, cada vez
+  // más a medida que se embala y tira de los brazos.
+  const pull = s.pushing ? 0.3 + 0.7 * smoothstep(0.9, P.downhillLose, s.rockSpeedAlong) : 1;
+  const brake = s.phase === 'contact' ? smoothstep(4, 10, -s.slopeDeg) * pull : 0;
+  s.brake += (brake - s.brake) * (1 - Math.exp(-dt * 5));
   const effort = s.phase === 'contact' ? s.effort : 0;
   let rate = 0;
   // El sol del desierto: se aguanta menos sin cansarse, y se recupera peor.
@@ -140,9 +145,10 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
 
   // Paso: más corto y con un empujón hacia adelante si se empuja.
   const stepS = Math.sin(s.stepPhase);
-  const bobY = -Math.abs(stepS) * 0.028 * b * (push + walking * 0.8);
-  const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * (push + walking);
-  const lunge = Math.abs(stepS) * 0.03 * b * push;
+  const tread = Math.max(push, s.brake);
+  const bobY = -Math.abs(stepS) * 0.028 * b * (tread + walking * 0.8);
+  const bobSide = Math.sin(s.stepPhase * 0.5) * 0.012 * b * (tread + walking);
+  const lunge = Math.abs(stepS) * 0.03 * b * push * (1 - s.brake);
 
   // Respiración: el pecho sube al inhalar y baja al exhalar, al ritmo de lo
   // que se oye (audio). Sin audio todavía, una onda más rápida y profunda
@@ -193,14 +199,15 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
 
   // El cuerpo carga hacia la mano que empuja más, y se agacha con la fuerza.
   const inContact = s.phase === 'contact' ? 1 : 0;
-  const fMax = Math.max(1, P.handForce);
+  const fMax = Math.max(1, handForceBase());
   const side = ((s.forceR - s.forceL) / fMax) * inContact;
   // El hombro (Espacio): cargando, la cabeza baja entre los brazos; al soltar,
   // entra un hombro y la vista se ladea con él. Cuánto va para atrás o se
   // mete el cuerpo lo dan los codos (hands.ts).
   const heaveBack = inContact * Math.max(0, -s.heaveLean);
   const heaveIn = inContact * Math.max(0, s.heaveLean);
-  const heaveDown = heaveBack * 0.1 + heaveIn * 0.05;
+  // Reteniéndola en bajada, las rodillas dobladas: la cadera baja.
+  const heaveDown = heaveBack * 0.1 + heaveIn * 0.05 + s.brake * 0.08;
   // Girándola, el torso rota con el esfuerzo: el hombro que empuja entra,
   // el que tira sale; la vista gira un poco con ellos y carga hacia el lado
   // que empuja.
@@ -220,8 +227,9 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const fz = -Math.cos(s.lookYaw);
   const rx = Math.cos(s.lookYaw);
   const rz = -Math.sin(s.lookYaw);
-  const inLean = s.phase === 'contact' || s.phase === 'engaging' ? lean : 0;
-  const inRise = s.phase === 'contact' || s.phase === 'engaging' ? rise : 0;
+  // (Recién perdida, se deshace de a poco: hands.ts.)
+  const inLean = s.phase !== 'walking' ? lean : 0;
+  const inRise = s.phase !== 'walking' ? rise : 0;
   const ct = smoothstep(0, 1, s.climbT);
   // Contra lo que no se sube caminando, el cuerpo se agacha hacia la ladera.
   const fwd = lunge + inLean + s.balk * 0.1 + breathFwd;
