@@ -531,3 +531,38 @@ test('parado y caminando, el cuerpo real: brazos al costado, espalda derecha', a
     if (i > 5) check('caminando');
   }
 });
+
+/** Cuánto va el torso hacia adelante (rad; mirando a -Z). */
+function torso(w: ReturnType<typeof setup>): number {
+  const bone = (n: string) => w.sb.group.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
+  const d = bone('neck_01').sub(bone('pelvis'));
+  return Math.atan2(-d.z, d.y);
+}
+
+test('reteniéndola en bajada, la sombra va con el peso atrás, no echada encima de la piedra', () => {
+  const lean = (brake: number) => {
+    const w = setup(), s = standing();
+    s.phase = 'contact';
+    s.bodyYaw = 0;
+    s.brake = brake;
+    run(w, s);
+    return torso(w);
+  };
+  const push = lean(0), hold = lean(1);
+  assert.ok(push > 0.1, `empujando, hacia adelante: ${push.toFixed(2)}`);
+  assert.ok(hold < -0.05, `reteniendo, hacia atrás: ${hold.toFixed(2)}`);
+});
+
+test('al írsele la piedra con envión, la sombra da los pasos (quieta, patinaba)', () => {
+  const w = setup(), s = standing();
+  s.phase = 'slipping';
+  let apart = 0;
+  for (let i = 0; i < 60; i++) {
+    s.pos.z -= 1 / 60;
+    s.stepPhase += (1 / 60 / 0.7) * Math.PI;
+    run(w, s, 1);
+    const f = (n: string) => w.sb.group.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()).z;
+    apart = Math.max(apart, Math.abs(f('foot_l') - f('foot_r')));
+  }
+  assert.ok(apart > 0.3, `los pies se abren: ${apart.toFixed(2)} m`);
+});

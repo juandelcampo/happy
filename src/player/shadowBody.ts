@@ -140,6 +140,8 @@ const OWN_RUN_LEAN = 0.1;
 /** En pendiente: subiendo, adelante (por radián de pendiente, y tope); bajando, atrás. */
 /** La cabeza: un poco hacia abajo en reposo (rad) y cuánto de lo que baja o sube la vista. */
 const HEAD_REST = -0.06, HEAD_PITCH = 0.6;
+/** Reteniendo la piedra en bajada: el torso hacia atrás (rad; gira desde la cintura, queda en ~la mitad). */
+const HOLD_LEAN = -0.34;
 const UPHILL_LEAN = 0.45, UPHILL_MAX = 0.26, DOWNHILL_LEAN = 0.3, DOWNHILL_MAX = 0.12;
 type Gait = (typeof GAITS)[number];
 /** Altura del tobillo sobre el suelo en las animaciones (m, ya escalada). */
@@ -1185,7 +1187,8 @@ export class ShadowBody {
       want.push = 1 - s.kneel;
       want.kneel = s.kneel;
     }
-    else if (s.phase === 'walking') {
+    else if (s.phase === 'walking' || s.phase === 'slipping') {
+      // (Al írsele la piedra, unos pasos más con el envión: quieto, patinaba.)
       // Caminar o correr lo dice el juego (s.running, que también alarga el
       // paso), sin umbrales que salten; corriendo, sprint o trote según la
       // velocidad. Todas van al mismo paso: se mezclan sin tijeras.
@@ -1272,6 +1275,18 @@ export class ShadowBody {
     rig.root.quaternion.copy(_qw);
     rig.root.updateMatrixWorld(true);
     const B = rig.bones;
+
+    // Reteniéndola en bajada (s.brake), el peso atrás y los pies adelante: la
+    // animación de empujar lo echaba encima de la piedra. Antes de llevar los
+    // hombros a su lugar, así los que se adelantan son los pies.
+    const hold = contact ? s.brake * (1 - s.kneel) : 0;
+    if (hold > 0.001) {
+      _a.set(1, 0, 0).transformDirection(rig.root.matrixWorld); // izquierda del cuerpo
+      _c.set(0, 0, 1).transformDirection(rig.root.matrixWorld); // adelante
+      B.pelvis.getWorldPosition(_m1);
+      B.neck_01.getWorldPosition(_m2).sub(_m1);
+      turnWorld(B.spine_01, _a, (HOLD_LEAN - Math.atan2(_m2.dot(_c), _m2.y)) * hold);
+    }
 
     // Con los brazos de primera persona apoyados, el cuerpo se corre (de
     // costado) para que sus hombros queden donde nacen esos brazos: la cámara
