@@ -1,7 +1,9 @@
 // El cartel HAPPY, a la manera del de Hollywood: cinco letras sueltas de
 // chapa blanca, de 7 m, paradas sobre caños en el cerro, cada una algo
 // torcida. Nadie lo prende: reacciona a la llegada de la piedra. Se enciende
-// entero un segundo, PPY chisporrotea y se muere, queda HA. Lo que se murió
+// entero un segundo, PPY chisporrotea y se muere, queda HA. En la montaña del
+// juego (terrain.ts: summitLight) ya está prendido desde el amanecer, se lo ve
+// de lejos, y al llegar la piedra pasa directo a morirse. Lo que se murió
 // casi no se ve; lo encendido brilla cálido, iluminado desde abajo.
 
 import * as THREE from 'three';
@@ -84,6 +86,12 @@ export class Sign {
   private dipped = false;
   private rust: THREE.MeshStandardMaterial;
   private clear = 1;
+  /** Prendido desde antes de que llegue la piedra. */
+  lit = false;
+  /** 0..1: qué tan cerca se está (para el zumbido, prendido y esperando). */
+  near = 0;
+  /** 0..1: cuánto brilla entero (el fulgor que se ve de lejos: main.ts). */
+  glow = 0;
   onClick: () => void = () => {};
   onSpark: () => void = () => {};
 
@@ -183,8 +191,22 @@ export class Sign {
   /** Empieza la secuencia (al llegar la piedra). */
   ignite(): void {
     if (this.phase !== 'off') return;
-    this.phase = 'buzz';
+    // Si ya estaba prendido, no hay nada que encender: un clic, un segundo, y se muere.
+    this.phase = this.lit ? 'full' : 'buzz';
     this.phaseT = 0;
+    if (this.lit) this.onClick();
+  }
+
+  /** Como al principio (una partida nueva). */
+  reset(): void {
+    this.phase = 'off';
+    this.phaseT = 0;
+    this.lit = this.dipped = false;
+    this.hum = 0;
+    for (const l of this.letters) {
+      l.level = l.target = 0;
+      l.presence = l.presenceTarget = 1;
+    }
   }
 
   /** Terminó de reírse: la piedra ya se puede ir. */
@@ -198,8 +220,16 @@ export class Sign {
     const L = this.letters;
     switch (this.phase) {
       case 'off':
-        L.forEach((l) => (l.target = 0));
-        this.hum = 0;
+        if (this.lit) {
+          // Esperando, cada tanto flaquea un instante.
+          const ft = this.t % 17;
+          const dip = ft < 0.09 || (ft > 0.2 && ft < 0.26) || (ft > 0.4 && ft < 0.55);
+          L.forEach((l) => (l.target = dip ? 0.45 : 1));
+          this.hum = this.near * (dip ? 0.3 : 0.7);
+        } else {
+          L.forEach((l) => (l.target = 0));
+          this.hum = 0;
+        }
         break;
       case 'buzz':
         // Zumbido creciente, relés que hacen clic, algún parpadeo.
@@ -264,5 +294,6 @@ export class Sign {
       lit += l.level;
     }
     this.light.intensity = lit * 40;
+    this.glow = lit / L.length;
   }
 }

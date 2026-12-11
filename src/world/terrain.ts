@@ -173,6 +173,8 @@ export interface TerrainDef {
   arrivalYaw?: number;
   /** El cartel de la cima, perdido en la bruma: a estos metros empieza a asomar y a estos ya se ve entero. */
   signMist?: [number, number];
+  /** El fulgor del cartel detrás de la cumbre, visto de lejos, para saber adónde ir (main.ts, post.ts). */
+  summitLight?: boolean;
   /** Hasta dónde dibuja la cámara (m); si no, 1200. */
   viewFar?: number;
   /** Cuánto del aire de siempre hay parado ahí (0..1): menos, se ve más lejos. */

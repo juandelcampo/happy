@@ -244,6 +244,7 @@ export class DebugPanel {
     wx.add(P, 'airDawn', 0, 1, 0.01).name('aire: limpio al amanecer (abajo)');
     wx.add(P, 'sunSize', 0.3, 8, 0.1).name('sol: tamaño en el polvo (°)');
     wx.add(P, 'sunGlare', 0, 3, 0.05).name('sol: encandilamiento');
+    wx.add(P, 'summitLight', 0, 1, 0.05).name('fulgor del cartel, de lejos (0 = no hay)');
     wx.add(P, 'glareDim', 0, 0.9, 0.01).name('sol: contraluz (baja exposición)');
     wx.add({ mojar: () => (weather().wet = 1) }, 'mojar').name('Empapar el suelo');
     wx.add({ secar: () => (weather().wet = 0) }, 'secar').name('Secar el suelo');

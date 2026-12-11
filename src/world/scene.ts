@@ -210,6 +210,11 @@ export function buildWorld(): World3D {
         ground.update(cam.position.x, cam.position.z, 2);
       }
       if (sign && T.signMist) sign.setClear(1 - smoothstep(T.signMist[1], T.signMist[0], cam.position.distanceTo(sign.group.position)));
+      if (sign && T.summitLight) {
+        // Se prende cuando empieza a salir el sol, y lo encuentra prendido el que llega (Juan).
+        sign.lit = timeOfDay > 0.02;
+        sign.near = 1 - smoothstep(8, 55, cam.position.distanceTo(sign.group.position));
+      }
       sign?.update(dt);
     },
   };

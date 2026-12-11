@@ -170,6 +170,7 @@ export const P = {
   airDawn: 1, // abajo, al amanecer: el aire limpio (después el día levanta el polvo)
   sunSize: 8, // grados: el radio del sol que se ve en el polvo (enorme; el de verdad mide 0,27)
   sunGlare: 0, // cuánto encandila el sol a la vista (el resplandor)
+  summitLight: 1, // el fulgor del cartel visto de lejos: cuánto brilla (0: no hay)
   glareDim: 0.3, // mirando al sol, cuánto baja la exposición (contraluz, siluetas)
   skyWhite: 0, // cuánto tira a blanco grisáceo el cielo velado (de día)
   skyClouds: 0, // las vetas de nubes del cielo (0: sin nubes; el mar de nubes de la mitad sigue)

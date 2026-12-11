@@ -169,6 +169,7 @@ async function main(): Promise<void> {
   if (rockGlowLight) world.scene.add(rockGlowLight);
   let rockGlowLevel = 1;
   let rockGlowSpent = false;
+  let peakK = 0; // la luz de la cima, suavizada
   let stoneGlow = 0; // su brillo cuando llama de lejos (audio/stoneBreath.ts), suavizado
   if (rockGlow > 0)
     onRockModel(({ material }) => {
@@ -298,6 +299,7 @@ async function main(): Promise<void> {
       ascent = new Ascent();
       credits.stop();
       zoneMusic.reset();
+      world.sign?.reset();
       resetWeather();
     }
     updateDerived(s, ph);
@@ -1303,6 +1305,24 @@ async function main(): Promise<void> {
       post.sunGlare = P.sunGlare * day * vis;
       post.glareWide = 0.18 * P.sunGlare;
       renderer.toneMappingExposure = world.exposure * settings.brightness * (1 - P.glareDim * glareEye);
+    }
+    if (T.summitLight && world.sign) {
+      // La luz de la cima (Juan, 2026-12-11): adónde ir, sin marcar por dónde.
+      // Es el fulgor del cartel HAPPY, visto de lejos: eléctrico, cada tanto flaquea.
+      // Se prende cuando empieza a salir el sol (Juan), detrás de la misma
+      // cumbre, y queda cuando él se despega. La tapan las
+      // nubes y las ráfagas; en las calmas vuelve. Cerca baja a un halo,
+      // mientras aparecen las letras, prendidas; y se muere con ellas (sign.ts).
+      const w = weather();
+      post.peakPos.copy(world.sign.group.position);
+      post.peakPos.y += 12;
+      const calm = 1 - smoothstep(0.45, 0.8, w.gustShape);
+      const cover = Math.min(1, Math.max(w.sandstorm, w.storm, w.rain, 0.7 * w.cloud, 0.8 * w.snow));
+      const want = finale ? 0
+        : smoothstep(0.02, 0.032, world.sky.state.t) * (1 - cover * (1 - 0.6 * calm)) * (1 - world.inCloud) *
+          (0.3 + 0.7 * smoothstep(35, 130, camera.position.distanceTo(post.peakPos)));
+      peakK += (want - peakK) * (1 - Math.exp(-(paused ? 0 : sdt) / 1.5));
+      post.peakLight = P.summitLight * peakK * world.sign.glow;
     }
     post.desat = finale ? 0 : P.stoneGrey * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.

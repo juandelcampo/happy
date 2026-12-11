@@ -47,6 +47,7 @@ interface Spec {
   /** Dónde cae el jugador en la llegada. */
   arrivalSpawn?: { x: number; z: number };
   signMist?: [number, number];
+  summitLight?: boolean;
   viewFar?: number;
   /** El círculo de columnas donde cae la piedra: hacia dónde va su hueco (yaw). */
   ring?: number;
@@ -136,6 +137,7 @@ const FOURTH_BARE: Spec = {
   startOpen: [120, 330],
   startMist: { density: 0.005, height: 30 },
   signMist: [130, 35],
+  summitLight: true,
   summit: { x: -11, z: 15 },
   // Por el hombro de la montaña, que sube casi sin bajadas.
   stops: [
@@ -311,6 +313,7 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
       lowMistAt: (x: number, z: number) => ({ height: spec.startMist!.height, density: spec.startMist!.density * (1 - smoothstep(200, 520, Math.hypot(x - START.x, z - START.z))) }),
     }),
     signMist: spec.signMist,
+    summitLight: spec.summitLight,
     viewFar: spec.viewFar,
     arrivalSpawn: spec.arrivalSpawn,
     places,

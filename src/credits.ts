@@ -24,7 +24,8 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('música · al final', 'music · ending'), '“Master of the Universe”', 'MC Cullah · Be Fear Not Love · CC BY 4.0 · Free Music Archive'],
   [L('brazos', 'arms'), L('“Rigged Arms” de mrgyarmati', '“Rigged Arms” by mrgyarmati'), 'CC BY 4.0'],
   [L('la piedra', 'the boulder'), L('“MET01 Meteor” de Hodisfut', '“MET01 Meteor” by Hodisfut'), 'CC BY 4.0'],
-  [L('la montaña', 'the mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
+  [L('la montaña', 'the mountain'), L('“Rugged_terrain” de Kubocarte', '“Rugged_terrain” by Kubocarte'), 'CC BY 4.0'],
+  [L('la otra montaña', 'the other mountain'), L('“Snow Mountain” de AbsoluteWitchCreations', '“Snow Mountain” by AbsoluteWitchCreations'), 'CC BY 4.0'],
   [L('la nieve', 'the snow'), L('“Snow Material” de Rares Orza', '“Snow Material” by Rares Orza'), 'CC BY 4.0'],
   [L('las columnas', 'the columns'), L('“Broken Medieval column set” de Sousinho', '“Broken Medieval column set” by Sousinho'), 'CC BY 4.0'],
   [L('las rocas', 'the rocks'), L('“beach rock collection 1–4” de That’s Cool Jack', '“beach rock collection 1–4” by That’s Cool Jack'), 'CC BY 4.0'],
@@ -33,6 +34,7 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
   [L('el suelo y las paredes', 'the ground and the walls'), 'Amal Kumar · Rob Tuytel', 'Poly Haven · CC0'],
   [L('la silla, el vino y el equipo', 'the chair, the wine and the stereo'), 'wamala · Sakthivel G · tomasl', 'Sketchfab · CC BY 4.0'],
   [L('la luna', 'the moon'), L('“The Moon” de SebastianSosnowski · NASA LRO', '“The Moon” by SebastianSosnowski · NASA LRO'), L('CC BY 4.0 · dominio público', 'CC BY 4.0 · public domain')],
+  [L('la galaxia', 'the galaxy'), L('“Night Sky Visible Spectrum Monochromatic” de commonfactory', '“Night Sky Visible Spectrum Monochromatic” by commonfactory'), 'CC BY 4.0'],
   [L('la Tierra', 'the Earth'), 'NASA · Blue Marble 2002', L('dominio público', 'public domain')],
   [L('truenos', 'thunder'), 'Dave Welsh · AyaDrevis', 'Freesound · CC0'],
   [L('quejidos', 'groans'), 'DeqstersLab', 'Freesound · CC0'],
@@ -48,9 +50,10 @@ export const LINES: [Text | '', Text | string, (Text | string)?][] = [
 const CARDS: { head: Text | null; from: number; to: number; at: number; until: number }[] = [
   { head: null, from: 0, to: 2, at: 11.5, until: 17 },
   { head: L('música', 'music'), from: 2, to: 5, at: 18, until: 24.5 },
-  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 17, at: 25.3, until: 33.8 },
-  { head: L('sonido', 'sound'), from: 17, to: 24, at: 34.6, until: 43.8 },
-  { head: null, from: 24, to: 25, at: 44.8, until: 49.5 },
+  { head: L('modelos y texturas', 'models and textures'), from: 5, to: 12, at: 25.2, until: 29.4 },
+  { head: L('modelos y texturas', 'models and textures'), from: 12, to: 19, at: 30, until: 34 },
+  { head: L('sonido', 'sound'), from: 19, to: 26, at: 34.6, until: 43.8 },
+  { head: null, from: 26, to: 27, at: 44.8, until: 49.5 },
 ];
 
 export class Credits {
