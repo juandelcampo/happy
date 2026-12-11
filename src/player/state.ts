@@ -117,6 +117,7 @@ export interface PlayerState {
   hop: number; // m sobre el suelo (rebotando al rodar)
   hopV: number; // m/s
   tumbleStill: number; // s rodando casi quieto (trabado)
+  tumbleFlat: number; // rodando: 1 tirado plano (de espaldas o boca abajo), 0 de canto
   balk: number; // 0..1: caminando contra lo que no se sube: el cuerpo se inclina y hace fuerza
   scramble: boolean; // un escalón corto: las manos se agarraron solas (climb.ts autoScramble)
   walkSide: number; // -1/1: hacia qué costado se desvía subiendo de frente lo muy empinado
@@ -224,6 +225,7 @@ export function createPlayerState(): PlayerState {
     hop: 0,
     hopV: 0,
     tumbleStill: 0,
+    tumbleFlat: 1,
     balk: 0,
     walkSide: 1,
     scramble: false,

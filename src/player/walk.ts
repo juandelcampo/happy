@@ -224,6 +224,7 @@ export function startTumble(s: PlayerState, events: SimEvent[], air = false): vo
   _q.setFromEuler(_e.set(s.pitch, s.lookYaw, 0, 'YXZ'));
   s.tq = { x: _q.x, y: _q.y, z: _q.z, w: _q.w };
   s.tw = { x: 0, y: 0, z: 0 };
+  s.tumbleFlat = 0; // arranca parado: de canto
   s.hop = 0;
   s.hopV = 1.2; // el primer golpe lo despega del suelo
   if (air) events.push({ type: 'fall' });
@@ -247,7 +248,9 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   // Roce extra en el suelo: sin esto en lo plano nunca frena.
   if (!air) {
     // El cuerpo no es una rueda: cada vuelta raspa y frena bastante.
-    const f = Math.exp(-dt * (g.deg < P.slideDeg ? 1.5 : 0.45));
+    // Plano se arrastra y frena; de canto, volcándose, avanza.
+    const drag = 0.5 + s.tumbleFlat;
+    const f = Math.exp(-dt * (g.deg < P.slideDeg ? 1.5 : 0.45) * drag);
     s.slide.x *= f;
     s.slide.z *= f;
   }
@@ -266,15 +269,25 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
     const vx = s.slide.x * c - s.slide.z * sn, vz = s.slide.x * sn + s.slide.z * c;
     s.slide.x = vx * (0.93 - 0.15 * strength);
     s.slide.z = vz * (0.93 - 0.15 * strength);
-    const kick = 2.5 * strength;
+    const kick = 4 * strength;
     s.tw.x += (Math.random() - 0.5) * kick;
     s.tw.y += (Math.random() - 0.5) * kick * 1.4;
     s.tw.z += (Math.random() - 0.5) * kick;
+    // A veces se traba en un hombro: el giro casi se corta (o rebota para
+    // atrás) y después la ladera lo vuelve a voltear.
+    if (strength > 0.45 && Math.random() < 0.35) {
+      const back = Math.random() < 0.3 ? -0.35 : 0.1;
+      s.tw.x *= back;
+      s.tw.z *= back;
+    }
     s.hopV = Math.max(s.hopV, 0.6 + 1.6 * strength * Math.random());
   }
 
   // Giro: en el suelo tiende a rodar como un tronco (eje: de costado a la
-  // caída); en el aire conserva el que traía.
+  // caída); en el aire conserva el que traía. Pero el cuerpo no es redondo:
+  // tirado de espaldas o boca abajo se arrastra casi sin girar, y de canto
+  // se vuelca de golpe. Y nunca gira parejo sobre un solo eje: la cabeza
+  // cabecea de costado todo el tiempo.
   const R = P.tumbleRadius;
   let wx = s.slide.z / R, wz = -s.slide.x / R;
   const wl = Math.hypot(wx, wz);
@@ -284,10 +297,35 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
     wz *= wMax / wl;
   }
   if (!air) {
-    const k = 1 - Math.exp(-dt * 2.5);
+    if (wl > 1e-3) {
+      // La cara del cuerpo que va pasando por el suelo (lo que mira, visto
+      // de frente al eje de giro): vertical, está plano; horizontal, de canto.
+      _q.set(s.tq.x, s.tq.y, s.tq.z, s.tq.w);
+      _v.set(0, 0, -1).applyQuaternion(_q);
+      const ax = wx / wl, az = wz / wl;
+      const along = _v.x * ax + _v.z * az;
+      const bx = _v.x - ax * along, bz = _v.z - az * along, by = _v.y;
+      const flat = Math.abs(by) / Math.max(1e-3, Math.hypot(bx, by, bz));
+      // Se volcó de canto a plano: cae de lleno contra el suelo.
+      if (s.tumbleFlat < 0.55 && flat > 0.85 && sv > 1.5) {
+        const strength = clamp(0.2 + sv / 12, 0.2, 0.7);
+        s.shake = Math.max(s.shake, 0.3 + 0.4 * strength);
+        hit(s, events, strength);
+      }
+      s.tumbleFlat = flat;
+      const roll = 0.25 + 1.75 * (1 - flat) ** 1.5;
+      wx *= roll;
+      wz *= roll;
+    }
+    const k = 1 - Math.exp(-dt * 1.8);
     s.tw.x += (wx - s.tw.x) * k;
     s.tw.y += (0 - s.tw.y) * k;
     s.tw.z += (wz - s.tw.z) * k;
+    // Cabeceo: empujones chicos y al azar, más fuertes cuanto más rápido.
+    const jolt = Math.min(1, sv / 5) * 9 * Math.sqrt(dt);
+    s.tw.x += (Math.random() - 0.5) * jolt;
+    s.tw.y += (Math.random() - 0.5) * jolt * 1.6;
+    s.tw.z += (Math.random() - 0.5) * jolt;
   }
   const w = Math.hypot(s.tw.x, s.tw.y, s.tw.z);
   if (w > 1e-5) {
