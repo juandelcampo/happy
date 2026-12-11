@@ -145,4 +145,38 @@ describe('las manos, siempre por afuera de la piedra', () => {
     }
     assert.ok(moved < 0.01, `se corrió ${(moved * 100).toFixed(1)} cm en un cuadro`);
   });
+
+  it('empujando cuesta arriba con envión: la cabeza no entra en la piedra', async () => {
+    await useTerrain('ramp');
+    const rock = await loadRock();
+    accelerateRaycast(rock);
+    const rig = ArmRig.fromModel(await loadGlb('public/models/arms.glb'));
+    const hands = new Hands(rig), cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 500);
+    new THREE.Scene().add(cam, hands.group, rock);
+    const sim = simAtRock(0, 64), { s, ph } = sim;
+    for (let k = 0; k < 20; k++) ph.world.step();
+    placeAtRock(s, ph);
+    const [b, d] = [new THREE.Vector3(), new THREE.Vector3()];
+    let head = 1;
+    const ray = new THREE.Raycaster();
+    for (let f = 0; f < 300; f++) {
+      frame(sim, idle({ push: true, body: f % 75 === 0 }));
+      const t = ph.rock.translation(), q = ph.rock.rotation();
+      rock.position.set(t.x, t.y, t.z);
+      rock.quaternion.set(q.x, q.y, q.z, q.w);
+      rock.updateMatrixWorld();
+      placeCamera(cam, s, f * DT, DT, hands.lean + hands.jolt, hands.dip, hands.climbLean, hands.rise);
+      hands.keepHeadOut(cam, rock);
+      cam.updateMatrixWorld();
+      hands.update(cam, s, rock, DT, f * DT);
+      if (f < 40 || s.phase !== 'contact') continue;
+      d.copy(cam.position).sub(rock.position);
+      const r = d.length();
+      d.normalize();
+      ray.set(b.copy(rock.position).addScaledVector(d, 1.2), d.clone().negate());
+      const hit = ray.intersectObject(rock, false)[0];
+      head = Math.min(head, r - (1.2 - hit.distance));
+    }
+    assert.ok(head > 0.12, `los ojos, a ${(head * 100).toFixed(0)} cm de la piedra`);
+  });
 });

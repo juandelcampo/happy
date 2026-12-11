@@ -144,6 +144,13 @@ const WARM_S = 3.4;
 const LOSS_S = 0.85;
 /** Con las manos en la piedra, cuánto se inclina el torso (rad): como mirándola derecho. */
 const BODY_PITCH = -0.12;
+/** Los ojos, como mínimo a esto de la piedra; la cara (esto más adelante), a esto otro (m). */
+const HEAD_CLEAR = 0.15;
+const FACE_AHEAD = 0.09;
+const FACE_CLEAR = 0.04;
+/** Siguiendo a la piedra que se corrió al otro lado: lo más que pasa del medio, y lo menos que queda de la otra mano (m). */
+const FOLLOW_CROSS = 0.025;
+const HANDS_APART = 0.13;
 /** Ninguna mano pasa de acá hacia el otro lado (m desde el medio de la vista). */
 const OWN_SIDE = 0.07;
 
@@ -214,6 +221,9 @@ export class Hands {
   private bodyRight = new THREE.Vector3(1, 0, 0);
   private hQ = new THREE.Quaternion();
   private hFrom = new THREE.Quaternion();
+  private hC = new THREE.Vector3();
+  private hF = new THREE.Vector3();
+  private hS = new THREE.Vector3();
   private tmpE = new THREE.Euler();
   // (De surface, surfaceNormal, place y outside: nadie más los usa.)
   private rayFrom = new THREE.Vector3();
@@ -397,7 +407,13 @@ export class Hands {
     this.placeMoved = need > 0;
     ok(need);
     dir.copy(this.pD);
-    return side > 0.01; // (cruzada, ya no: que la suelte)
+    if (side > 0.01) return true;
+    // La piedra se corrió al otro lado: la mano la sigue por su borde, aunque
+    // pase un poco del medio del cuerpo (Juan, 2026-12-11), mientras quede
+    // de su lado de la otra mano y no se vaya del todo.
+    const o = this.group.localToWorld(this.pTo.copy(this.hands[1 - i].at)).sub(this.group.position);
+    const apart = side - o.dot(this.bodyRight) * h.side;
+    return side > -FOLLOW_CROSS && apart > HANDS_APART;
   }
 
   /**
@@ -431,6 +447,28 @@ export class Hands {
       else lo = mid;
     }
     this.group.quaternion.slerpQuaternions(this.hFrom, cam.quaternion, hi);
+  }
+
+  /**
+   * La cabeza nunca entra en la piedra (Juan, 2026-12-11: empujando desde
+   * abajo, con el envión, se metía). Si los ojos, o la cara un poco más
+   * adelante, quedan más cerca que esto de su superficie, la vista se corre
+   * hacia afuera lo justo.
+   */
+  keepHeadOut(cam: THREE.Camera, rock: THREE.Object3D): void {
+    for (let it = 0; it < 2; it++) {
+      const c = this.hC.copy(cam.position).sub(rock.position);
+      const r = c.length();
+      if (r > 1.4 || r < 1e-3) return;
+      c.divideScalar(r);
+      let need = this.surface(rock, c, this.hS).distanceTo(rock.position) + HEAD_CLEAR - r;
+      // La cara: un poco adelante de los ojos.
+      const f = this.hF.set(0, 0, -FACE_AHEAD).applyQuaternion(cam.quaternion).add(cam.position).sub(rock.position);
+      const rf = f.length();
+      if (rf > 1e-3) need = Math.max(need, this.surface(rock, f.divideScalar(rf), this.hS).distanceTo(rock.position) + FACE_CLEAR - rf);
+      if (need <= 1e-4) return;
+      cam.position.addScaledVector(c, need);
+    }
   }
 
   /** Dónde apoyaría una mano nueva (mundo): donde dice la física; si no encontró, frente al hombro. */
@@ -972,8 +1010,9 @@ export class Hands {
             astray = !this.place(i, rock, this.tmpW, dir);
             if (this.placeMoved) h.drag += this.surface(rock, dir, this.tmpP2).distanceTo(this.tmpW);
             if (this.placeMoved || mx || my) h.stick.copy(dir).applyQuaternion(toRock);
-            // ¿Da un paso? De a una, salvo que ya esté muy mal.
-            if ((h.stepDue || h.drag > DRAG_MAX) && (!o.flying || h.drag > 3 * DRAG_MAX)) {
+            // ¿Da un paso? De a una, siempre: nunca sueltan la piedra las dos
+            // a la vez (Juan, 2026-12-11). La otra tiene que estar apoyada.
+            if ((h.stepDue || h.drag > DRAG_MAX) && !o.flying && o.touching) {
               this.surface(rock, dir, this.tmpW);
               const to = this.tmpN;
               this.place(i, rock, this.homeOf(i, g, this.tmpD), to, STEP_SPARE);

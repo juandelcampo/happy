@@ -1246,6 +1246,7 @@ async function main(): Promise<void> {
     s.breathLift = audio ? audio.breathLift() : -1;
     profiler.cpu('s:camera', true);
     placeCamera(camera, s, time, paused ? 0 : sdt, hands.lean + hands.jolt, hands.dip, hands.climbLean, hands.rise);
+    if (!(ascent.finale && ascent.finale.t > 1)) hands.keepHeadOut(camera, world.rock);
     tumbleFx.update(s, paused ? 0 : sdt, camera, sceneH, world.scene.fog!.color);
     profiler.cpu('s:camera', false);
     {
