@@ -9,6 +9,7 @@ import { P } from '../config.ts';
 import { haze, hazeDensity, updateHazeCamera } from '../render/haze.ts';
 import { heightAt, terrain } from './terrain.ts';
 import type { World3D } from './scene.ts';
+import { stoneOver } from './terrainMesh.ts';
 import type { WeatherState } from './weather.ts';
 
 /** Material que se oscurece y brilla mojado; se guarda cómo era seco. */
@@ -110,6 +111,7 @@ export class WeatherFx {
         hemi.groundColor.lerp(this.tint.copy(this.ochre).multiplyScalar((0.7 * lum(hemi.groundColor)) / this.ochreLum), 0.5 * diff);
       }
     }
+    stoneOver.soft.value = 1 - Math.min(1, sun.shadow.intensity);
     const fog = this.scene.fog as THREE.Fog | null;
     const dark = terrain().stormDark ?? 0;
     /** 0..1: la tormenta de nieve en blanco cerrado / en siluetas. */

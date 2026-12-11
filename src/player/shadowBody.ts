@@ -1629,7 +1629,9 @@ export class ShadowBody {
     const L = this.light;
     // Prendida solo con la del sol: si quedara sola sería la sombra índice 0.
     L.castShadow = !!sun && sun.castShadow && sun.visible;
-    if (!L.castShadow || !sun) {
+    // De noche el sol no redibuja su mapa (scene.ts); el del cuerpo, tampoco.
+    L.shadow.autoUpdate = !!sun && sun.shadow.autoUpdate;
+    if (!L.castShadow || !sun || !L.shadow.autoUpdate) {
       this.rockHere = false;
       return;
     }

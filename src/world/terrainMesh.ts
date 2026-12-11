@@ -530,6 +530,14 @@ vec3 snowRead(sampler2D m, int i) { return textureGrad(m, snU[i], snR[i] * snDx,
  * colores de los vértices, mezclada con una segunda lectura más grande para
  * que no se note la repetición; nieve encima donde el atributo lo pide.
  */
+/**
+ * La piedra le tapa el cielo al suelo que tiene debajo: con nubes o de noche,
+ * sin sombra de sol, si no, parecía flotar. Dónde está (xyz), su radio (w; 0:
+ * no hay), y cuánto de la luz directa también tapa (donde el sol no la sombrea).
+ * Lo pone scene.ts.
+ */
+export const stoneOver = { at: { value: new THREE.Vector4() }, soft: { value: 1 } };
+
 function groundMaterial(): THREE.MeshStandardMaterial {
   const loader = new THREE.TextureLoader();
   const tex = (name: string, srgb: boolean) => {
@@ -630,6 +638,8 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.runoff = runoff;
     sh.uniforms.waterTime = time;
     Object.assign(sh.uniforms, cliff, ground);
+    sh.uniforms.stoneAt = stoneOver.at;
+    sh.uniforms.stoneSoft = stoneOver.soft;
     sh.uniforms.strataPal = { value: STRATA_PAL.map((c) => new THREE.Vector3(c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2)) };
     sh.uniforms.strataAvg = { value: new THREE.Vector3(...STRATA_AVG) };
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
@@ -640,7 +650,7 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\n#ifdef GROUND_PLAIN\n#define vStrata 0.0\n#else\nvarying float vStrata;\n#endif\n#ifdef GROUND_PLAIN\n#define vCarve 0.0\n#else\nvarying float vCarve;\n#endif\n#ifdef GROUND_PLAIN\n#define vShelter 0.0\n#else\nvarying float vShelter;\n#endif\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\n#ifdef GROUND_PLAIN\n#define vGlow 0.0\n#else\nvarying float vGlow;\n#endif\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;' + SNOW_GLSL,
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nuniform vec4 stoneAt;\nuniform float stoneSoft;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\n#ifdef GROUND_PLAIN\n#define vStrata 0.0\n#else\nvarying float vStrata;\n#endif\n#ifdef GROUND_PLAIN\n#define vCarve 0.0\n#else\nvarying float vCarve;\n#endif\n#ifdef GROUND_PLAIN\n#define vShelter 0.0\n#else\nvarying float vShelter;\n#endif\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\n#ifdef GROUND_PLAIN\n#define vGlow 0.0\n#else\nvarying float vGlow;\n#endif\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;' + SNOW_GLSL,
       )
       .replace(
         '#include <map_fragment>',
@@ -758,7 +768,21 @@ function groundMaterial(): THREE.MeshStandardMaterial {
       // Bajo techo (los túneles): la luz del cielo no entra; el sol, sólo por los huecos (las sombras).
       .replace(
         '#include <lights_fragment_end>',
-        '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.0 - 0.85 * vShelter;\nreflectedLight.indirectSpecular *= 1.0 - 0.85 * vShelter;',
+        `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse *= 1.0 - 0.85 * vShelter;
+        reflectedLight.indirectSpecular *= 1.0 - 0.85 * vShelter;
+        {
+          // Cuánto cielo tapa una bola, vista desde acá (la piedra, apoyada).
+          vec3 sd = stoneAt.xyz - vCaveW;
+          float s2 = max(dot(sd, sd), 1e-4), s1 = sqrt(s2);
+          float occ = clamp(dot(fN, sd) / s1 * 0.75 + 0.25, 0.0, 1.0) * min(1.0, stoneAt.w * stoneAt.w / s2);
+          occ *= 1.0 - smoothstep(3.0, 5.0, s1 / max(stoneAt.w, 0.01));
+          reflectedLight.indirectDiffuse *= 1.0 - 0.9 * occ;
+          reflectedLight.indirectSpecular *= 1.0 - 0.9 * occ;
+          reflectedLight.directDiffuse *= 1.0 - 0.75 * stoneSoft * occ;
+          // Con el sol tapado no hay sol que reflejar: lo mojado brillaba como a pleno día.
+          reflectedLight.directSpecular *= (1.0 - 0.75 * stoneSoft * occ) * (1.0 - 0.9 * smoothstep(0.5, 0.95, stoneSoft));
+        }`,
       )
       // Relieve de la pared: el mapa de normales de cada proyección, mezclado
       // sobre la normal del terreno (whiteout), y pasado a la vista.

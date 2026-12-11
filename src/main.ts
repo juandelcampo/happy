@@ -1410,7 +1410,9 @@ async function main(): Promise<void> {
         rockGlowLight.intensity = 60 * (k + beat * P.stoneFloor); // el latido, casi sin alumbrar el piso
         k += beat;
         rockGlowLight.position.copy(rp);
-        rockGlowLight.visible = world.rock.visible && (k > 0.002 || away > 0 || leash.lit > 0); // (prenderla y apagarla en cada latido recompila)
+        // (Siempre prendida, a intensidad 0 si no brilla: apagarla recompila todos
+        // los materiales, y el juego se congelaba un segundo al empujarla por primera vez.)
+        if (!world.rock.visible) rockGlowLight.intensity = 0;
       }
       const m = world.rock.material as THREE.MeshStandardMaterial;
       if (m.isMeshStandardMaterial) {

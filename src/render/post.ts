@@ -104,6 +104,53 @@ vec3 drops(vec2 uv, float cells, float seed, float density) {
   return vec3(-d * k * (1.8 / cells) * fade, (k * 0.06 + glint * 0.22 - edge * 0.22) * fade);
 }
 
+// La escena, con los bordes suavizados (FXAA): se dibuja a menos resolución
+// que la ventana y sin antialias, y las crestas contra el cielo salían en
+// escalones. El contraste se mide con la luz comprimida (la escena es HDR).
+vec3 aaGet(vec2 uv) { vec3 c = texture2D(tColor, uv).rgb * expo; return c / (1.0 + max(c.r, max(c.g, c.b))); }
+float aaLum(vec3 c) { return sqrt(dot(c, vec3(0.2126, 0.7152, 0.0722))); }
+vec3 sceneAA(vec2 uv) {
+  vec2 px = 1.0 / vec2(textureSize(tColor, 0));
+  float m = aaLum(aaGet(uv));
+  // Las cuatro vecinas enteras (entre píxeles, un punto suelto las teñía a todas).
+  float n = aaLum(aaGet(uv + vec2(0.0, px.y))), s = aaLum(aaGet(uv - vec2(0.0, px.y)));
+  float e = aaLum(aaGet(uv + vec2(px.x, 0.0))), w = aaLum(aaGet(uv - vec2(px.x, 0.0)));
+  float lo = min(m, min(min(n, s), min(e, w))), hi = max(m, max(max(n, s), max(e, w)));
+  // Solo en los bordes: la trama del suelo queda como está. Y un punto solo
+  // (un copo, una chispa) no es un borde: es más claro que todo lo de al lado.
+  if (hi - lo < max(0.05, hi * 0.16) || (m >= hi && max(max(n, s), max(e, w)) < mix(lo, hi, 0.5))) return texture2D(tColor, uv).rgb;
+  float nw = aaLum(aaGet(uv + px * vec2(-1.0, 1.0))), ne = aaLum(aaGet(uv + px));
+  float sw = aaLum(aaGet(uv - px)), se = aaLum(aaGet(uv + px * vec2(1.0, -1.0)));
+  // ¿Borde acostado o parado? Y de qué lado está el salto.
+  float eh = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e);
+  float ev = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);
+  bool flat_ = eh >= ev;
+  float a = flat_ ? s : w, b = flat_ ? n : e;
+  vec2 across = flat_ ? vec2(0.0, px.y) : vec2(px.x, 0.0), along = flat_ ? vec2(px.x, 0.0) : vec2(0.0, px.y);
+  if (abs(a - m) > abs(b - m)) across = -across;
+  float side = abs(a - m) > abs(b - m) ? a : b;
+  // Hasta dónde sigue el escalón a cada lado: cerca de su punta, el píxel
+  // toma más del vecino de enfrente (FXAA 3.11).
+  float mid = 0.5 * (m + side), grad = 0.25 * abs(side - m);
+  vec2 p = uv + across * 0.5;
+  float d0 = 0.0, d1 = 0.0, v0 = 0.0, v1 = 0.0;
+  bool on0 = true, on1 = true;
+  for (int i = 1; i <= 7; i++) {
+    float k = i < 4 ? float(i) : float(i - 3) * 2.0 + 2.0;
+    if (on0) { v0 = aaLum(aaGet(p - along * k)) - mid; d0 = k; on0 = abs(v0) < grad; }
+    if (on1) { v1 = aaLum(aaGet(p + along * k)) - mid; d1 = k; on1 = abs(v1) < grad; }
+    if (!on0 && !on1) break;
+  }
+  bool left = d0 < d1;
+  float shift = ((left ? v0 : v1) < 0.0) != (m - mid < 0.0) ? 0.5 - min(d0, d1) / (d0 + d1) : 0.0;
+  // Y lo que es más fino que un píxel, apenas.
+  float sub = clamp(abs((2.0 * (n + s + e + w) + nw + ne + sw + se) / 12.0 - m) / (hi - lo), 0.0, 1.0);
+  sub = sub * sub * (3.0 - 2.0 * sub);
+  shift = max(shift, sub * sub * 0.5);
+  vec3 c = mix(aaGet(uv), aaGet(uv + across), shift);
+  return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3) / expo;
+}
+
 // Profundidad en metros; el cielo, bien lejos.
 float linZ(vec2 p) {
   float z = texture2D(tSceneDepth, p).x;
@@ -319,7 +366,7 @@ void main() {
       sin(uv.y * 260.0 + t * 7.0 + 3.0 * sin(uv.x * 31.0 + t * 1.3)),
       0.6 * sin(uv.y * 190.0 - t * 9.0 + 2.0 * sin(uv.x * 23.0 - t)));
   }
-  vec3 c = texture2D(tColor, uv).rgb;
+  vec3 c = sceneAA(uv);
   if (cloudOn > 0.5) {
     vec4 cl = cloudSea(uv, texture2D(tSceneDepth, uv).x);
     c = c * cl.a + cl.rgb;
@@ -419,11 +466,11 @@ void main() {
       float open = 0.25 * (step(peakZ, linZ(uv + px)) + step(peakZ, linZ(uv - px)) + step(peakZ, linZ(uv + vec2(px.x, -px.y))) + step(peakZ, linZ(uv + vec2(-px.x, px.y))));
       g *= open * pow(1.0 - hush, 1.8) * (1.0 - faint);
       gl_FragColor.rgb = 1.0 - (1.0 - clamp(gl_FragColor.rgb, 0.0, 1.0)) * (1.0 - g * vec3(1.0, 0.87, 0.64));
-      // Un grano mínimo: sin él, el degradé se ve en escalones.
-      gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     }
   }
   if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
+  // Un grano mínimo: sin él, el cielo y la bruma se ven en franjas (en lo negro, nada).
+  gl_FragColor.rgb += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 37.3) - 1.0) / 255.0 * smoothstep(0.004, 0.03, dot(gl_FragColor.rgb, vec3(0.34)));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
   gl_FragColor.rgb *= 1.0 - black;
   // El iris (como al final de las películas mudas): negro fuera del círculo.
