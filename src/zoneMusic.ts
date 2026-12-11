@@ -12,6 +12,8 @@ const NIGHT_SONG = `${BASE}after_clouds_when_in_the_night-cullah_through_another
 const LEVEL = 0.5;
 /** Metros sobre el techo de las nubes para dar por salido. */
 const ABOVE = 3;
+/** A qué parte de la altura de las nubes se empieza a bajar el tema. */
+const LOAD_AT = 0.5;
 
 class Track {
   el: HTMLAudioElement;
@@ -22,8 +24,15 @@ class Track {
 
   constructor(url: string, private fadeIn: number) {
     this.el = new Audio(url);
-    this.el.preload = 'auto';
+    // Se baja durante la subida (preload), no al arrancar: son ~5 MB.
+    this.el.preload = 'none';
     element('musicaNoche', () => (this.playing && !this.el.paused ? this.el.volume : 0));
+  }
+
+  preload(): void {
+    if (this.el.preload === 'auto') return;
+    this.el.preload = 'auto';
+    if (!this.playing) this.el.load();
   }
 
   start(paused: boolean): void {
@@ -97,6 +106,7 @@ export class ZoneMusic {
       this.night.fadeOut(3);
     }
     if (!this.ended && cloudTop !== null) {
+      if (h > cloudTop * LOAD_AT) this.night.preload();
       if (h < cloudTop) this.belowTop = true;
       if (this.belowTop && !this.nightDone && h > cloudTop + ABOVE && inCloud < 0.05) {
         this.nightDone = true;

@@ -125,8 +125,9 @@ async function main(): Promise<void> {
   // Las de antes: ?prueba, la del asset nevado (assetMountain.ts; la pública del
   // 2026-12-07 al 2026-12-11); ?legacy, la procedural (mountain.ts); y ?rampa,
   // la rampa de pruebas (course.ts).
-  const useRamp = new URLSearchParams(location.search).has('rampa');
-  const useLegacy = new URLSearchParams(location.search).has('legacy');
+  // (Todas estas, solo en desarrollo: sus archivos no se publican, tools/publish-filter.mjs.)
+  const useRamp = import.meta.env.DEV && new URLSearchParams(location.search).has('rampa');
+  const useLegacy = import.meta.env.DEV && new URLSearchParams(location.search).has('legacy');
   // ?grabado: arranca con el filtro de grabado (prueba).
   if (new URLSearchParams(location.search).has('grabado')) P.engrave = 1;
   const useAsset = !useRamp && !useLegacy;
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
   else if (useAsset) {
     const am = await import('./world/assetMountain.ts');
     pruebaLook = am.PRUEBA_LOOK;
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(import.meta.env.DEV ? location.search : '');
     if (q.has('prueba')) setTerrain(await am.assetTerrain());
     else {
       // ?montana2, ?montana3 y ?montana4: otras, de prueba, con los mismos valores.
@@ -559,6 +560,7 @@ async function main(): Promise<void> {
     startTumble(s, []);
     s.slide = { x: g.downX * 6, z: g.downZ * 6 };
   };
+  const roundBuilt = P.terrainRound; // con qué pulido se armó el suelo
   const debug = new DebugPanel({
     preset: pruebaLook,
     state: () => s,
@@ -594,9 +596,10 @@ async function main(): Promise<void> {
       world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
     },
   });
-  // Los valores guardados de F2 se cargan recién ahora: lo que ya se armó
-  // del terreno, con el pulido que quedó guardado.
-  world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
+  // Los valores guardados de F2 se cargan recién ahora: si el pulido guardado
+  // es otro, se rearma el suelo (es el único valor del que dependen sus
+  // alturas; rearmarlo siempre costaba más de un segundo de carga).
+  if (P.terrainRound !== roundBuilt) world.ground.rebuildNear(s.pos.x, s.pos.z, 5000);
 
   // El mixer (F2, junto al panel): niveles por canal y en qué sector suena cada uno.
   const mixerPanel = new MixerPanel(root);
@@ -842,9 +845,11 @@ async function main(): Promise<void> {
       while (performance.now() - t0 < 60000) {
         const k = assets.total ? assets.loaded / assets.total : 0;
         screens.bootProgress(0.4 + 0.45 * k);
-        if (assets.loaded === assets.total && performance.now() - assets.lastChange > 500) break;
+        if (assets.loaded === assets.total && performance.now() - assets.lastChange > 120) break;
         await nextFrame();
       }
+      // Recién ahora la música del título: antes le sacaba conexión a lo demás.
+      introMusic?.preload();
       // 20 cuadros, o 8 s en una máquina lenta (no quedarse en la barra).
       const f0 = framesDrawn, w0 = performance.now();
       while (framesDrawn - f0 < 20 && performance.now() - w0 < 8000) {

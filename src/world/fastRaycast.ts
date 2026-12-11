@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { PERF_FLAGS } from '../debug/perfFlags.ts';
 
-/** Lado de cada celda, en unidades de la malla. */
+/** Lado de cada celda, en unidades de la malla (si no se pide otro). */
 const CELL = 0.08;
 /** Más celdas que esto por rayo: mejor el raycast de siempre. */
 const MAX_CELLS = 4000;
@@ -43,7 +43,7 @@ function vertex(geo: THREE.BufferGeometry, face: number, k: number, out: THREE.V
   return idx;
 }
 
-function build(geo: THREE.BufferGeometry): Grid {
+function build(geo: THREE.BufferGeometry, CELL: number): Grid {
   if (!geo.boundingBox) geo.computeBoundingBox();
   const bb = geo.boundingBox!;
   const min = bb.min.clone().subScalar(CELL);
@@ -70,8 +70,11 @@ function build(geo: THREE.BufferGeometry): Grid {
   return { geometry: geo, version: (geo.getAttribute('position') as THREE.BufferAttribute).version, min, nx, ny, nz, cells };
 }
 
-/** Hace que los rayos contra `mesh` usen la grilla (se rearma sola si cambia la geometría). */
-export function accelerateRaycast(mesh: THREE.Mesh): void {
+/**
+ * Hace que los rayos contra `mesh` usen la grilla (se rearma sola si cambia la geometría).
+ * `cell`: el lado de las celdas, en unidades de la malla.
+ */
+export function accelerateRaycast(mesh: THREE.Mesh, cell = CELL): void {
   let grid: Grid | null = null;
   const original = THREE.Mesh.prototype.raycast;
   const seen = new Set<number>();
@@ -85,7 +88,7 @@ export function accelerateRaycast(mesh: THREE.Mesh): void {
       return;
     }
     const version = (geo.getAttribute('position') as THREE.BufferAttribute).version;
-    if (!grid || grid.geometry !== geo || grid.version !== version) grid = build(geo);
+    if (!grid || grid.geometry !== geo || grid.version !== version) grid = build(geo, cell);
     // Como three: primero la esfera que la envuelve.
     if (!geo.boundingSphere) geo.computeBoundingSphere();
     _inv.copy(this.matrixWorld).invert();
@@ -106,7 +109,7 @@ export function accelerateRaycast(mesh: THREE.Mesh): void {
     const g = grid;
     _ray.at(t0, _a);
     _ray.at(t1, _end);
-    const lo = (v: number, m: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor((v - m) / CELL)));
+    const lo = (v: number, m: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor((v - m) / cell)));
     const x0 = lo(Math.min(_a.x, _end.x), g.min.x, g.nx), x1 = lo(Math.max(_a.x, _end.x), g.min.x, g.nx);
     const y0 = lo(Math.min(_a.y, _end.y), g.min.y, g.ny), y1 = lo(Math.max(_a.y, _end.y), g.min.y, g.ny);
     const z0 = lo(Math.min(_a.z, _end.z), g.min.z, g.nz), z1 = lo(Math.max(_a.z, _end.z), g.min.z, g.nz);

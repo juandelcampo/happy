@@ -658,6 +658,8 @@ export class ShadowBody {
     // (shadow.radius lleva otra cosa: ver followSun.)
     this.group.add(L, L.target);
     if (!load) return;
+    // Son dos bajadas seguidas: que entre una y otra no parezca que está todo.
+    THREE.DefaultLoadingManager.itemStart('cuerpo');
     new GLTFLoader()
       .loadAsync(`${import.meta.env.BASE_URL}models/character.glb`)
       .then((gltf) => {
@@ -669,7 +671,8 @@ export class ShadowBody {
         return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL}models/body.glb`);
       })
       .then((gltf) => this.useBody(gltf.scene, gltf.animations[0]))
-      .catch((e) => console.warn('No se pudo cargar el cuerpo de la sombra.', e));
+      .catch((e) => console.warn('No se pudo cargar el cuerpo de la sombra.', e))
+      .finally(() => THREE.DefaultLoadingManager.itemEnd('cuerpo'));
   }
 
   /** El cuerpo real: sus huesos, cuál del maniquí copia cada uno y las poses de reposo. */

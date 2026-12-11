@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js';
 import type { Physics } from '../physics.ts';
+import { accelerateRaycast } from './fastRaycast.ts';
 import { boulderCenterY, heightAt, terrain } from './terrain.ts';
 import { slabModel } from './scene.ts';
 import { L, t, type Text } from '../i18n.ts';
@@ -677,12 +678,19 @@ export class Inscriptions {
     side.applyAxisAngle(n, f.roll);
     up.applyAxisAngle(n, f.roll);
     // Hasta dónde sigue la cara: rayos paralelos a la normal, corriéndose.
+    // Son decenas contra la misma malla: con la grilla de fastRaycast.ts, en
+    // celdas a la medida de la malla (las columnas vienen en cualquier escala).
+    const probe = new THREE.Mesh(f.mesh.geometry, f.mesh.material);
+    probe.matrixWorld.copy(f.mesh.matrixWorld);
+    if (!probe.geometry.boundingBox) probe.geometry.computeBoundingBox();
+    const ext = probe.geometry.boundingBox!.getSize(new THREE.Vector3());
+    accelerateRaycast(probe, Math.max(ext.x, ext.y, ext.z) / 48);
     const reach = (dir: THREE.Vector3) => {
       let d = 0;
       for (let k = 1; k <= 30; k++) {
         const t = k * 0.04;
         const o = sp.at.clone().addScaledVector(dir, t).addScaledVector(n, 0.5);
-        const hit = new THREE.Raycaster(o, n.clone().negate(), 0, 0.8).intersectObject(f.mesh, false)[0];
+        const hit = new THREE.Raycaster(o, n.clone().negate(), 0, 0.8).intersectObject(probe, false)[0];
         // La laja es rugosa: se acepta más relieve cuanto más lejos del centro.
         if (!hit || Math.abs(hit.distance - 0.5) > 0.15 + 0.25 * t) break;
         d = t;
