@@ -34,6 +34,20 @@ export class IntroMusic {
     this.music.load();
   }
 
+  /** Resuelve cuando ya puede sonar de corrido (o a los `maxMs`, para no trabar). */
+  whenReady(maxMs = 6000): Promise<void> {
+    if (this.music.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        this.music.removeEventListener('canplaythrough', done);
+        resolve();
+      };
+      const t = setTimeout(done, maxMs);
+      this.music.addEventListener('canplaythrough', done);
+    });
+  }
+
   start(): void {
     this.play();
     window.addEventListener('pointerdown', this.unlock);

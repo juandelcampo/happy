@@ -169,8 +169,9 @@ export class Screens {
     this.bootMeteor.set(k);
   }
 
-  /** Todo cargado: "clic para continuar" (o cualquier tecla). Resuelve con ese gesto. */
-  bootReady(): Promise<void> {
+  /** Todo cargado: "clic para continuar" (o cualquier tecla). Resuelve con ese gesto.
+   *  `onGo` corre dentro del gesto mismo (la música, sin esperar a nadie). */
+  bootReady(onGo?: () => void): Promise<void> {
     this.bootProgress(1);
     this.boot.classList.add('done');
     const go = el(this.boot, 'boot-go', '');
@@ -181,8 +182,12 @@ export class Screens {
         window.removeEventListener('pointerdown', done);
         window.removeEventListener('keydown', done);
         uiUnlock();
+        onGo?.();
         this.boot.classList.add('hidden');
-        setTimeout(() => this.boot.remove(), 1500);
+        setTimeout(() => {
+          this.bootMeteor.dispose();
+          this.boot.remove();
+        }, 1500);
         resolve();
       };
       // Un momento, para que no se saltee con un clic que venía de antes.
@@ -268,6 +273,7 @@ export class Screens {
 
   /** Sin presentación (desarrollo): ni título, ni fundido, ni pista. */
   skip(): void {
+    this.bootMeteor.dispose();
     this.boot.remove();
     this.title.classList.add('hidden');
     this.fade.style.transition = 'none';
@@ -329,7 +335,7 @@ export class Screens {
 
   showTouchWarning(): void {
     bind(this.bootNote, L('necesita teclado y mouse', 'needs a keyboard and mouse'));
-    this.boot.querySelector('.boot-track')?.remove();
+    this.bootMeteor.dispose();
   }
 }
 
