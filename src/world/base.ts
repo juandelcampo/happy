@@ -172,11 +172,16 @@ function frontRaw(x: number): number {
 
 const TX0 = BASE_BOX.x0 - 20, TX1 = BASE_BOX.x1 + 20, TZ0 = BASE_BOX.z0 - 20, TZ1 = BASE_BOX.z1 + 20;
 /** Una tabla de f(u) cada `du`, interpolada. */
+// (Se arman la primera vez que se usan: la montaña del juego importa este
+// archivo por sus colores y no las usa; armarlas al cargar costaba ~1 s.)
 function table1(u0: number, u1: number, du: number, f: (u: number) => number): (u: number) => number {
   const n = Math.ceil((u1 - u0) / du) + 1;
-  const t = new Float32Array(n);
-  for (let i = 0; i < n; i++) t[i] = f(u0 + i * du);
+  let t: Float32Array | null = null;
   return (u: number) => {
+    if (!t) {
+      t = new Float32Array(n);
+      for (let i = 0; i < n; i++) t[i] = f(u0 + i * du);
+    }
     const fu = Math.min(n - 1.001, Math.max(0, (u - u0) / du));
     const i = Math.floor(fu), k = fu - i;
     return t[i] + (t[i + 1] - t[i]) * k;
@@ -185,9 +190,12 @@ function table1(u0: number, u1: number, du: number, f: (u: number) => number): (
 /** Lo mismo en dos dimensiones, sobre la caja de la base. */
 function table2(du: number, f: (x: number, z: number) => number): (x: number, z: number) => number {
   const nx = Math.ceil((TX1 - TX0) / du) + 1, nz = Math.ceil((TZ1 - TZ0) / du) + 1;
-  const t = new Float32Array(nx * nz);
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) t[j * nx + i] = f(TX0 + i * du, TZ0 + j * du);
+  let t: Float32Array | null = null;
   return (x: number, z: number) => {
+    if (!t) {
+      t = new Float32Array(nx * nz);
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) t[j * nx + i] = f(TX0 + i * du, TZ0 + j * du);
+    }
     const fx = Math.min(nx - 1.001, Math.max(0, (x - TX0) / du)), fz = Math.min(nz - 1.001, Math.max(0, (z - TZ0) / du));
     const i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j;
     const k = j * nx + i;
