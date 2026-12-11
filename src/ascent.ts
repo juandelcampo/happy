@@ -23,6 +23,18 @@ const DAWN_RATE = 0.0015;
 /** Empujando, el amanecer va más despacio (la llegada fue de madrugada: el sol tarda). */
 const DAWN_PUSH_RATE = 0.0008;
 
+/**
+ * Con terrain().dawnByStone, un amanecer lento, como uno de verdad, que
+ * arranca con el golpe y no espera a que se empuje (Juan: es lo que dice
+ * adónde ir): el borde del sol asoma a los ~30 s y termina de salir a los
+ * ~5 min. Por segundo, hasta que asoma y después:
+ */
+const DAWN_IMPACT = 0.03;
+const DAWN_IMPACT_RATE = 0.0012;
+const DAWN_STONE_RATE = 0.0003;
+/** Segundos que tarda en cambiar de ritmo. */
+const DAWN_EASE = 6;
+
 /** Segundos del fundido a negro, que termina con el tema. */
 const FADE_SECONDS = 4;
 
@@ -33,6 +45,12 @@ export class Ascent {
   drift = 0; // la hora avanza apenas mientras se descansa
   /** La hora de la llegada: noche hasta agarrar la piedra; al agarrarla clarea, al empujar sale el sol. */
   dawn = 0;
+  /** La piedra ya cayó (main.ts). */
+  fallen = false;
+  /** dawnByStone: la hora ya alcanzó a la de la altura, y manda ella. */
+  private dawnDone = false;
+  private dawnV = 0;
+  private lastMax = 0;
   private touched = false;
   private pushed = false;
   lastLanding = -1;
@@ -77,7 +95,36 @@ export class Ascent {
     // En la cinemática, la segunda toma es al amanecer (como al empezar).
     const ft = this.finale?.timeOfDay;
     if (ft !== undefined && ft !== null) return ft;
+    if (T.dawnByStone && !this.dawnDone) return this.dawn;
     return Math.max(this.dawn, this.tauAt(T.progressAt(this.maxHeight), this.drift));
+  }
+
+  /** La hora, la de la altura, sin amanecer (recorriendo sin la piedra). */
+  skipDawn(): void {
+    this.dawnDone = true;
+  }
+
+  /**
+   * El amanecer que trae la piedra: arranca con el golpe y sigue solo.
+   * Mientras sale, la altura no apura la hora;
+   * después la alcanza de a poco.
+   */
+  private slowDawn(dt: number): void {
+    const tau = this.tauAt(terrain().progressAt(this.maxHeight), this.drift);
+    // Apareció más arriba (retomar, saltar a un rellano): la hora de ahí.
+    if (this.maxHeight - this.lastMax > 5) {
+      this.dawn = Math.max(this.dawn, tau);
+      this.dawnDone = true;
+    }
+    this.lastMax = this.maxHeight;
+    if (this.dawnDone) return;
+    let want = 0;
+    if (!this.fallen) want = 0;
+    else if (this.dawn < DAWN_IMPACT) want = DAWN_IMPACT_RATE;
+    else want = this.dawn < DAWN_PUSH ? DAWN_STONE_RATE : Math.max(DAWN_STONE_RATE, (tau - this.dawn) / 90);
+    this.dawnV += (want - this.dawnV) * Math.min(1, dt / DAWN_EASE);
+    this.dawn += this.dawnV * dt;
+    if (this.dawn >= DAWN_PUSH && this.dawn >= tau - 1e-3) this.dawnDone = true;
   }
 
   /** La hora según el avance (0..1), por las claves del terreno. */
@@ -107,7 +154,8 @@ export class Ascent {
       // detrás de la cima (~100 s más, sky.ts). Después manda la altura.
       if (s.phase === 'contact') this.touched = true;
       if (s.pushing) this.pushed = true;
-      const goal = this.pushed ? DAWN_PUSH : this.touched ? DAWN_TOUCH : 0;
+      if (T.dawnByStone) this.slowDawn(dt);
+      const goal = T.dawnByStone ? 0 : this.pushed ? DAWN_PUSH : this.touched ? DAWN_TOUCH : 0;
       const rate = this.dawn < DAWN_TOUCH ? DAWN_RATE : DAWN_PUSH_RATE;
       if (this.dawn < goal) this.dawn = Math.min(goal, this.dawn + dt * rate);
       // Descansando: el cielo nunca está quieto del todo.

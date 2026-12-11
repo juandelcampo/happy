@@ -66,10 +66,6 @@ resolución, 30/60 cuadros, sombras, campo de visión, brillo, gotas y vista
 nublada, pantalla completa · sensibilidad del mouse, invertir vertical y la
 lista de teclas.
 
-**Ocultos:** F2 abre el panel de depuración (parámetros en vivo, saltar
-a cada tramo, guardar ajustes en el navegador) · Shift + Retroceso
-mantenido 5 s reinicia.
-
 **Para probar (solo con `npm run dev`):** en lugar del título aparece un
 selector: seguir donde estabas, la base, cada rellano agrupado por sector,
 la cima o un momento guardado, y cómo llegar (cansancio, manos, hora, sin
@@ -77,7 +73,8 @@ cansancio, sin correa). Elegir es el clic que pide el navegador para el
 audio y el mouse. Teclas: Enter sigue · 0 la base · 1–9 el rellano · C la
 cima. Lo jugado se guarda en el navegador cada 2 s.
 
-En el juego: **F3** cámara libre (mouse mira, WASD, Espacio/Q sube y baja,
+En el juego: **Shift + Retroceso** mantenido 5 s reinicia · **F2** panel de depuración (parámetros en vivo, saltar a cada
+tramo, guardar ajustes en el navegador) · **F3** cámara libre (mouse mira, WASD, Espacio/Q sube y baja,
 Shift rápido, Alt lento; el mundo sigue andando) · **F4** velocidad del
 tiempo (×1 → ×4 → ×0,25 → congelado) · en F2, "Momentos" guarda la
 situación de ahora con un nombre para volver a ella desde el panel o el

@@ -80,30 +80,29 @@ describe('soltar W en pendiente', () => {
 });
 
 describe('dejarse arrastrar', () => {
-  // Algo la lleva cuesta abajo 2 s (más de lo que las manos frenan) sin
-  // empujar: se le va de a poco. Al soltar W, en cambio, se acomoda para
-  // atrás frenando y no cuenta (arriba: "soltar W en pendiente").
-  test('si la piedra baja sin que la frene, se le va', () => {
+  // Algo la lleva cuesta abajo, derecho hacia él. El cuerpo se planta y la
+  // tiene, con W o sin W: solo se pierde de costado (Juan, 2026-12-10).
+  function shoved(push: boolean) {
     const ph = createPhysics();
-    let gone = 0;
+    const gone: number[] = [];
     for (const x of [-1.5, 0, 1.5]) {
       const sim = simAtRock(x, SEG(1) + 12, { ph });
-      run(sim, 6, (m) => {
+      run(sim, 7, (m) => {
         if (m.s.phase === 'slipping') return null;
-        const shove = m.t > 1 && m.t < 3;
-        if (shove) {
+        if (m.t > 1) {
           const r = m.ph.rock.translation(), g = groundSlope(r.x, r.z, 1.6), k = m.ph.rock.mass() * 6;
           m.ph.rock.resetForces(true);
           m.ph.rock.addForce({ x: g.downX * k, y: 0, z: g.downZ * k }, true);
-        } else m.ph.rock.resetForces(true);
-        return idle();
+        }
+        return idle({ push });
       });
-      // De a poco (dragged) o, si la cara en que arranca apoyada la deja
-      // rodar más rápido, de una (released): de las dos maneras se le va.
-      if (sim.s.lastEscape === 'dragged' || sim.s.lastEscape === 'released') gone++;
+      ph.rock.resetForces(true);
+      if (sim.s.lastEscape) gone.push(sim.t);
     }
-    assert.equal(gone, 3, `se le fue ${gone}/3`);
-  });
+    return gone;
+  }
+  test('con W suelta, la tiene', () => assert.deepEqual(shoved(false), []));
+  test('empujando, también', () => assert.deepEqual(shoved(true), []));
 });
 
 describe('atajar la piedra que baja', () => {
@@ -257,7 +256,7 @@ describe('lejos de la piedra', () => {
 });
 
 describe('el hombro (Espacio)', () => {
-  /** Sostiene 1 s, carga `hold` s, suelta y sigue 2 s sin W: cuánto avanza y lo más rápido que va. */
+  /** Sostiene 1 s, toca Espacio `hold` s y sigue 2 s sin W: cuánto avanza y lo más rápido que va. */
   const heave = (seg: number, hold: number) => {
     const sim = simAtRock(0, SEG(seg) + 4);
     run(sim, 1, () => idle({ body: false }));
@@ -272,25 +271,25 @@ describe('el hombro (Espacio)', () => {
   };
 
   for (const seg of [1, 3, 5, 7]) {
-    test(`tramo ${seg}: cargado, la mueve cuesta arriba sin dispararla ni perderla`, () => {
-      const { ev, sim, top, d } = heave(seg, 1);
-      assert.ok(ev.some((e) => e.type === 'heave'));
+    test(`tramo ${seg}: un toque la mueve cuesta arriba sin dispararla ni perderla`, () => {
+      const { ev, sim, top, d } = heave(seg, 0.07);
+      assert.equal(ev.filter((e) => e.type === 'heave').length, 1);
       assert.ok(!ev.some((e) => e.type === 'escape'), 'se escapó');
       assert.equal(sim.s.phase, 'contact');
-      assert.ok(d > 0.1, `avanzó ${d.toFixed(2)} m`);
+      assert.ok(d > 0.05, `avanzó ${d.toFixed(2)} m`);
       assert.ok(top < 1.8, `llegó a ${top.toFixed(2)} m/s`);
     });
   }
 
-  test('un toque casi no la mueve', () => {
-    assert.ok(heave(5, 0.1).d < heave(5, 1).d * 0.5);
+  test('mantenerlo apretado es lo mismo que un toque: entra una sola vez', () => {
+    assert.equal(heave(5, 4).ev.filter((e) => e.type === 'heave').length, 1);
   });
 
-  test('si los controles se traban cargando, no empuja', () => {
+  test('si los controles se traban mientras se echa atrás, no empuja', () => {
     const sim = simAtRock(0, SEG(5) + 4);
     run(sim, 1, () => idle({ body: false }));
-    run(sim, 1, () => idle({ body: true }));
-    assert.ok(sim.s.heaveLoad > 0.5);
+    run(sim, 0.14, () => idle({ body: true }));
+    assert.ok(sim.s.heaveLoad > 0);
     const ev = run(sim, 1, () => idle());
     assert.ok(!ev.some((e) => e.type === 'heave'));
     assert.equal(sim.s.heaveLoad, 0);

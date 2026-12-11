@@ -75,6 +75,8 @@ uniform vec2 sunUv;     // dónde está en la pantalla
 uniform float sunOn;    // 0..1: cuánto (el día, las nubes, si está en cuadro)
 uniform vec3 sunCol;
 uniform vec2 glare;     // el núcleo y el halo ancho
+uniform vec4 peak;      // la luz de la cima: dónde está en la pantalla, su radio (en altos de pantalla) y cuánto
+uniform float peakZ;    // m: lo que está más cerca que esto la tapa
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -407,6 +409,20 @@ void main() {
     vec3 mono = mix(cold / dot(cold, lw), tint / dot(tint, lw), smoothstep(0.05, 0.5, gl)) * gl;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, clamp(mono, 0.0, 1.0), grade.y * (1.0 - max(alone, min(1.0, 1.4 * hush) * isRock))); // la piedra, con su propio color
   }
+  // La luz de la cima: el fulgor del cartel HAPPY, detrás de la cumbre.
+  // Va después del tono general (que no lo tiña), y cada cresta lo tapa.
+  if (peak.w > 0.001) {
+    float pr = length((uv - peak.xy) * vec2(aspect, 1.0)) / peak.z;
+    float g = peak.w * (0.5 * exp(-pr * pr * 2.5) + 0.5 * exp(-pr * 1.8)) * (1.0 - smoothstep(2.5, 4.5, pr));
+    if (g > 0.001) {
+      vec2 px = 0.5 / vec2(textureSize(tSceneDepth, 0));
+      float open = 0.25 * (step(peakZ, linZ(uv + px)) + step(peakZ, linZ(uv - px)) + step(peakZ, linZ(uv + vec2(px.x, -px.y))) + step(peakZ, linZ(uv + vec2(-px.x, px.y))));
+      g *= open * pow(1.0 - hush, 1.8) * (1.0 - faint);
+      gl_FragColor.rgb = 1.0 - (1.0 - clamp(gl_FragColor.rgb, 0.0, 1.0)) * (1.0 - g * vec3(1.0, 0.87, 0.64));
+      // Un grano mínimo: sin él, el degradé se ve en escalones.
+      gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    }
+  }
   if (engrave > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, engraveFx(gl_FragColor.rgb, vUv), engrave);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), white);
   gl_FragColor.rgb *= 1.0 - black;
@@ -466,6 +482,9 @@ export class Post {
   sunGlare = 0;
   glareCore = 1;
   glareWide = 0.35;
+  /** La luz de la cima: dónde está (mundo) y cuánto se ve (0..1; main.ts). */
+  peakPos = new THREE.Vector3();
+  peakLight = 0;
   private sunNdc = new THREE.Vector3();
   private camFwd = new THREE.Vector3();
 
@@ -493,6 +512,8 @@ export class Post {
         sunOn: { value: 0 },
         sunCol: { value: new THREE.Color(1, 1, 1) },
         glare: { value: new THREE.Vector2(1, 0.35) },
+        peak: { value: new THREE.Vector4(0, 0, 1, 0) },
+        peakZ: { value: 0 },
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
@@ -635,6 +656,19 @@ export class Post {
       (u.sunUv.value as THREE.Vector2).set(sx, sy);
     }
     u.sunOn.value = sunOn;
+    {
+      const p = this.sunNdc.copy(this.peakPos).sub(camera.position);
+      const ahead = p.dot(this.camFwd), dist = Math.max(1, p.length());
+      const on = this.peakLight > 0.001 && ahead > 0.15 * dist;
+      if (on) {
+        p.copy(this.peakPos).project(camera);
+        // De lejos, un punto de claridad; al acercarse crece, pero menos que la montaña.
+        const size = (60 + 0.07 * dist) / (ahead * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+        (u.peak.value as THREE.Vector4).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, size, this.peakLight);
+        // Está detrás de la cumbre: la cumbre también la tapa.
+        u.peakZ.value = Math.min(ahead + 30, camera.far * 0.97);
+      } else (u.peak.value as THREE.Vector4).w = 0;
+    }
     (u.sunCol.value as THREE.Color).copy(this.sunColor);
     (u.glare.value as THREE.Vector2).set(this.glareCore, this.glareWide);
     if (this.engrave > 0.001) {

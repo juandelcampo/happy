@@ -78,6 +78,8 @@ export function buildWorld(): World3D {
   if (T.summit) {
     const dx = T.summit.x - T.start.x, dz = T.summit.z - T.start.z;
     sky.dawnAz = (Math.atan2(dz, dx) * 180) / Math.PI;
+    sky.dawnSlow = !!T.dawnByStone;
+    if (sky.dawnSlow) sky.setupNight(T.arrivalYaw ?? T.start.yaw, T.viewFar ?? 1200);
     sky.dawnElev = (Math.atan2(T.summit.y - heightAt(T.start.x, T.start.z) - 1.7, Math.hypot(dx, dz)) * 180) / Math.PI;
   } else sky.dawnAz = (Math.atan2(-Math.cos(T.start.yaw), -Math.sin(T.start.yaw)) * 180) / Math.PI - DAWN_SIDE;
   sky.group.name = 'cielo';
@@ -206,6 +208,12 @@ export function buildWorld(): World3D {
       if (lodTimer <= 0) {
         lodTimer = 0.25;
         ground.update(cam.position.x, cam.position.z, 2);
+      }
+      if (sign && T.signMist) sign.setClear(1 - smoothstep(T.signMist[1], T.signMist[0], cam.position.distanceTo(sign.group.position)));
+      if (sign && T.summitLight) {
+        // Se prende cuando empieza a salir el sol, y lo encuentra prendido el que llega (Juan).
+        sign.lit = timeOfDay > 0.02;
+        sign.near = 1 - smoothstep(8, 55, cam.position.distanceTo(sign.group.position));
       }
       sign?.update(dt);
     },

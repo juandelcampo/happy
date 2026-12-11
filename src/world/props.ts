@@ -143,7 +143,7 @@ function flattenParapet(model: THREE.Group): void {
  * trae ahí las grietas y los huecos), también como relieve de `relief` m.
  */
 let cliffTex: { map: THREE.Texture; arm: THREE.Texture } | null = null;
-export function carvedMaterial(color: THREE.Color, own: THREE.Texture | null = null, relief = 0): THREE.MeshStandardMaterial {
+export function cliffTextures(): { map: THREE.Texture; arm: THREE.Texture } {
   if (!cliffTex) {
     const loader = new THREE.TextureLoader();
     const tex = (name: string, srgb: boolean) => {
@@ -155,13 +155,16 @@ export function carvedMaterial(color: THREE.Color, own: THREE.Texture | null = n
     };
     cliffTex = { map: tex('marble_cliff_03_diff_1k.jpg', true), arm: tex('marble_cliff_03_arm_1k.jpg', false) };
   }
+  return cliffTex;
+}
+export function carvedMaterial(color: THREE.Color, own: THREE.Texture | null = null, relief = 0): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 });
   if (own) {
     own.anisotropy = 8;
     mat.map = mat.bumpMap = own;
     mat.bumpScale = relief;
   }
-  const { map, arm } = cliffTex;
+  const { map, arm } = cliffTextures();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.cliffMap = { value: map };
     sh.uniforms.cliffArm = { value: arm };

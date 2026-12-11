@@ -12,6 +12,8 @@ import { DesertMesh } from './desert.ts';
 
 const CHUNK = 64;
 const LODS = [
+  // Solo con T.fineMesh: las curvas entre las alturas, sin que se vean tramos rectos.
+  { until: 14, step: 0.5 },
   { until: 110, step: 1 },
   { until: 240, step: 2 },
   { until: 480, step: 4 },
@@ -110,7 +112,7 @@ export class TerrainMesh {
       const dx = Math.max(0, Math.abs(cx - (c.x0 + CHUNK / 2)) - CHUNK / 2);
       const dz = Math.max(0, Math.abs(cz - (c.z0 + CHUNK / 2)) - CHUNK / 2);
       const d = Math.hypot(dx, dz);
-      const step = LODS.find((l) => d < l.until)!.step;
+      const step = LODS.find((l) => d < l.until && (l.step >= 1 || terrain().fineMesh))!.step;
       if (step !== c.step && !this.queue.includes(c)) {
         c.step = step;
         this.queue.push(c);
@@ -313,7 +315,7 @@ export class TerrainMesh {
       }
     // De cerca, lo que se dibuja (pulido) queda a mano para lo que se apoya (meshHeightAt).
     const key = `${c.x0},${c.z0}`;
-    if (step === 1) {
+    if (step <= 1) {
       const ys = new Float32Array(gridCount);
       for (let i = 0; i < gridCount; i++) ys[i] = pos[i * 3 + 1];
       DRAWN.set(key, { x0, z0, cols, rows, dx: (x1 - x0) / nx, dz: (z1 - z0) / nz, ys });
@@ -504,7 +506,6 @@ mat2 snR[3];
 vec2 snDx, snDy;
 vec3 snHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 void snowCells(vec2 uv) {
-  snDx = dFdx(uv); snDy = dFdy(uv);
   vec2 sk = mat2(1.0, 0.0, -0.57735027, 1.15470054) * (uv * 1.6);
   vec2 b = floor(sk);
   vec3 t = vec3(fract(sk), 0.0);
@@ -593,13 +594,19 @@ function groundMaterial(): THREE.MeshStandardMaterial {
   mat.userData.ground = ground;
   const snowMap = tex('snow_material_diff.jpg', true);
   const snowNormal = tex('snow_material_nor.jpg', false);
+  // Lo que este terreno no tiene (capas, cortes, techos, luz rebotada) vale 0
+  // en todos lados: no viaja de los vértices a los píxeles ni se calcula.
+  const T = terrain();
+  if (!T.strataAt && !T.carveAt && !T.shelterAt && !T.glowAt) mat.defines = { ...mat.defines, GROUND_PLAIN: '' };
   mat.onBeforeCompile = (sh) => {
     // El hueco de la cueva: lo de la montaña que cae adentro no se dibuja.
     const cv = terrain().cave;
     sh.uniforms.caveO = { value: new THREE.Vector3(cv?.x ?? 0, cv?.y ?? 0, cv?.z ?? 0) };
     sh.uniforms.caveTN = { value: new THREE.Vector4(cv?.tx ?? 1, cv?.tz ?? 0, cv?.nx ?? 0, cv?.nz ?? 1) };
     sh.uniforms.caveDim = { value: new THREE.Vector3(cv && cv.len ? cv.halfW + 0.35 : 0, (cv?.height ?? 0) + 0.3, (cv?.len ?? 0) + 0.5) };
-    sh.fragmentShader = sh.fragmentShader.replace(
+    // (Solo si hay cueva: con un discard, la GPU no puede descartar antes de
+    // pintarlo el suelo que queda tapado.)
+    if (cv?.len) sh.fragmentShader = sh.fragmentShader.replace(
       '#include <clipping_planes_fragment>',
       `#include <clipping_planes_fragment>
       if (caveDim.x > 0.0) {
@@ -628,12 +635,12 @@ function groundMaterial(): THREE.MeshStandardMaterial {
     sh.uniforms.rockGain = { value: new THREE.Vector3(1 / ROCK_AVG[0], 1 / ROCK_AVG[1], 1 / ROCK_AVG[2]) };
     sh.uniforms.snowGain = { value: new THREE.Vector3(1 / SNOW_AVG[0], 1 / SNOW_AVG[1], 1 / SNOW_AVG[2]) };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float carve;\nvarying float vCarve;\nattribute float shelter;\nvarying float vShelter;\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\nvarying float vGlow;\nvarying float vStrata;\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStrata = strata;\nvCarve = carve;\nvShelter = shelter;\nvGlow = glow;\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float snow;\nattribute float flow;\nattribute float strata;\nattribute float carve;\n#ifdef GROUND_PLAIN\n#define vCarve 0.0\n#else\nvarying float vCarve;\n#endif\nattribute float shelter;\n#ifdef GROUND_PLAIN\n#define vShelter 0.0\n#else\nvarying float vShelter;\n#endif\nattribute float glow;\nattribute float cliffw;\nvarying float vCliffW;\n#ifdef GROUND_PLAIN\n#define vGlow 0.0\n#else\nvarying float vGlow;\n#endif\n#ifdef GROUND_PLAIN\n#define vStrata 0.0\n#else\nvarying float vStrata;\n#endif\nvarying vec3 vCaveW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifndef GROUND_PLAIN\nvStrata = strata;\nvCarve = carve;\nvShelter = shelter;\nvGlow = glow;\n#endif\nvCliffW = cliffw;\nvSnow = snow;\nvUp = normal.y;\nvFlow = flow;\nvDown = normal.xz;\nvCaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\nvarying float vStrata;\nvarying float vCarve;\nvarying float vShelter;\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\nvarying float vGlow;\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;' + SNOW_GLSL,
+        '#include <common>\nvarying vec3 vCaveW;\nuniform vec3 caveO;\nuniform vec4 caveTN;\nuniform vec3 caveDim;\nuniform sampler2D snowMap;\nuniform sampler2D snowNormal;\nuniform vec3 rockGain;\nuniform vec3 snowGain;\nuniform float wet;\nuniform float runoff;\nuniform float waterTime;\nuniform float cliffOn;\nuniform sampler2D cliffMap;\nuniform sampler2D cliffNor;\nuniform sampler2D cliffArm;\nuniform vec3 cliffGain;\nuniform float cliffScale;\nuniform float cliffBump;\nuniform float groundGrain;\nuniform float groundMix;\nfloat gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453), b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453), c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453), d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }\nuniform vec3 strataPal[7];\nuniform vec3 strataAvg;\n#ifdef GROUND_PLAIN\n#define vStrata 0.0\n#else\nvarying float vStrata;\n#endif\n#ifdef GROUND_PLAIN\n#define vCarve 0.0\n#else\nvarying float vCarve;\n#endif\n#ifdef GROUND_PLAIN\n#define vShelter 0.0\n#else\nvarying float vShelter;\n#endif\nfloat steepK = 0.0;\nfloat sideUp = 1.0;\nvec2 sideN = vec2(0.0);\nvec2 cbw = vec2(0.5);\n#ifdef GROUND_PLAIN\n#define vGlow 0.0\n#else\nvarying float vGlow;\n#endif\nvarying float vCliffW;\nvarying float vSnow;\nvarying float vUp;\nvarying float vFlow;\nvarying vec2 vDown;\nfloat wetK = 0.0;\nfloat puddle = 0.0;\nfloat water = 0.0;\nfloat ripple = 0.0;' + SNOW_GLSL,
       )
       .replace(
         '#include <map_fragment>',
@@ -694,8 +701,11 @@ function groundMaterial(): THREE.MeshStandardMaterial {
           tRock = min(tRock, vec3(1.0)) + over / (1.0 + over * 1.4);
         }
         vec3 tSnow = vec3(1.0);
-        snowCells(vMapUv * 0.7);
+        // (Las derivadas, siempre: adentro de un if no valen. Lo demás, solo donde hay nieve.)
+        snDx = dFdx(vMapUv * 0.7);
+        snDy = dFdy(vMapUv * 0.7);
         if (vSnow > 0.001) {
+          snowCells(vMapUv * 0.7);
           tSnow = (snowRead(snowMap, 0) * snW.x + snowRead(snowMap, 1) * snW.y + snowRead(snowMap, 2) * snW.z) * snowGain;
           // Las manchas grises de la textura, más suaves.
           tSnow = mix(tSnow, vec3(1.0), 0.4 * smoothstep(0.95, 0.6, tSnow.g));

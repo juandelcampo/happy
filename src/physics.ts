@@ -6,6 +6,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { P } from './config.ts';
 import { ROCK_AXES, ROCK_COM, buildRockHullPoints } from './world/rockShape.ts';
+import { rockBodies } from './world/rocks.ts';
 import { boulderCenterY, heightAt, terrain } from './world/terrain.ts';
 
 export const PHYSICS_DT = 1 / 60;
@@ -25,6 +26,8 @@ export interface Physics {
   /** Vértices del casco en coordenadas locales de la piedra. */
   hull: Float32Array;
   patch: { cx: number; cz: number; bare: boolean };
+  /** Las rocas (rocks.ts), con su lugar: prendidas solo cerca de la piedra. */
+  rocks: { x: number; z: number; r: number; c: RAPIER.Collider }[];
   pebbles: RAPIER.Collider[];
   /** Handles de las piedritas, para reconocerlas en los contactos. */
   pebbleHandles: Set<number>;
@@ -71,6 +74,14 @@ function rebuildPebbles(ph: Physics, x: number, z: number): void {
   }
 }
 
+/** Prende las rocas que entran en el pedazo de terreno y apaga las demás. */
+function nearRocks(ph: Physics): void {
+  for (const k of ph.rocks) {
+    const on = Math.max(Math.abs(k.x - ph.patch.cx), Math.abs(k.z - ph.patch.cz)) < PATCH_SIZE / 2 + k.r;
+    if (k.c.isEnabled() !== on) k.c.setEnabled(on);
+  }
+}
+
 /** Rearma el pedazo de terreno y las piedritas si la piedra se alejó. */
 export function updatePatch(ph: Physics, force = false): void {
   const t = ph.rock.translation();
@@ -83,6 +94,7 @@ export function updatePatch(ph: Physics, force = false): void {
     ph.world.removeCollider(old, false);
     ph.patch.cx = cx;
     ph.patch.cz = cz;
+    nearRocks(ph);
     rebuildPebbles(ph, t.x, t.z);
     return;
   }
@@ -126,6 +138,15 @@ export function createPhysics(): Physics {
     world.createCollider(desc.setFriction(0.8));
   }
 
+  // Las rocas (rocks.ts): cada una, en tajadas convexas con su forma.
+  // Solo las de cerca de la piedra están prendidas (nearRocks).
+  const rocks: Physics['rocks'] = [];
+  for (const b of rockBodies())
+    for (const h of b.hulls) {
+      const d = R.ColliderDesc.convexHull(h);
+      if (d) rocks.push({ x: b.x, z: b.z, r: b.r, c: world.createCollider(d.setFriction(0.8).setEnabled(false)) });
+    }
+
   // La piedra
   const hull = buildRockHullPoints();
   const start = T.start;
@@ -162,11 +183,13 @@ export function createPhysics(): Physics {
     rockCollider,
     hull,
     patch: { cx, cz, bare: false },
+    rocks,
     pebbles: [],
     pebbleHandles: new Set(),
     pebbleCenter: { x: 1e9, z: 1e9 },
     events: new R.EventQueue(true),
   };
+  nearRocks(ph);
   updatePatch(ph);
   return ph;
 }

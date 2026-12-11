@@ -15,6 +15,9 @@ export interface DebugHooks {
   ascent: () => Ascent;
   landings: () => string[];
   teleport: (landing: number) => void;
+  /** Al pie de un escalón (vaivén), si el terreno tiene. */
+  toStep?: (i: number) => void;
+  steps?: number;
   toStart: () => void;
   toSummit: (() => void) | null;
   terrainName: string;
@@ -23,6 +26,7 @@ export interface DebugHooks {
   elbows: () => number[];
   lookNow?: () => void;
   rockfallNow?: () => void;
+  tumbleNow?: () => void;
   moments: {
     list: () => string[];
     /** false si ahora no se puede (en el final o volviendo a la piedra). */
@@ -57,15 +61,27 @@ const MIGRATIONS: { id: string; set: Partial<typeof P> }[] = [
   },
   // Que no se suelte sola (Juan, 2026-12-07): 0,3 s arrastrándola ya la
   // soltaba; las manos y los pies resbalaban diez veces más que en el juego.
-  { id: '2026-12-07-soltar', set: { loseTime: 0.8, handSlip: 0.04, footSlip: 0.06 } },
+  { id: '2026-12-07-soltar', set: { handSlip: 0.04, footSlip: 0.06 } },
+  // Perderla solo de costado, y con tiempo de verlo (Juan, 2026-12-10).
+  { id: '2026-12-10-insistir', set: { veerTime: 1.6 } },
+  // Las manos, más lentas (Juan, 2026-12-10).
+  { id: '2026-12-10-manos', set: { handMaxSpeed: 0.9 } },
+  // El hombro, de un toque (Juan, 2026-12-10).
+  { id: '2026-12-10-toque', set: { heaveCharge: 0.25, heaveRest: 0.7 } },
+  // La fuerza en dificultad normal (Juan, 2026-12-10).
+  { id: '2026-12-10-fuerza', set: { handForce: 15200, handForceHard: 10300 } },
+  // El sol encandila más y no oscurece el resto (Juan, 2026-12-10).
+  { id: '2026-12-10-sol', set: { sunGlare: 3, glareDim: 0 } },
+  // El aire, elegido en la salida de ?montana4limpia (Juan, 2026-12-11).
+  { id: '2026-12-11-aire', set: { weatherForce: -1, hazeK: 1.5, hazeLow: 0.06, hazeLowH: 80, hazeSun: 1.5, hazeMass: 0.4, hazeMassDark: 0.05 } },
 ];
 
 const ESCAPE_NAMES: Record<string, string> = {
   jolt: 'te ganó: rodó para atrás mientras empujabas',
   tooFar: 'se separó de vos',
   released: 'soltaste en pendiente',
-  dragged: 'se te fue de a poco: te arrastraba cuesta abajo',
   side: 'se te fue de costado',
+  downhill: 'se embaló en la bajada',
 };
 
 export class DebugPanel {
@@ -83,6 +99,7 @@ export class DebugPanel {
     const nav = g.addFolder('Ir a');
     nav.add({ go: () => hooks.toStart() }, 'go').name('La base (de cero)');
     hooks.landings().forEach((name, i) => nav.add({ go: () => hooks.teleport(i) }, 'go').name(name));
+    for (let i = 0; i < (hooks.steps ?? 0); i++) nav.add({ go: () => hooks.toStep!(i) }, 'go').name(`Escalón ${i + 1} (vaivén)`);
     if (hooks.toSummit) nav.add({ go: () => hooks.toSummit!() }, 'go').name('La cima (dispara el final)');
     const other = hooks.terrainName === 'rampa' ? 'montaña' : 'rampa';
     nav.add({ go: () => { location.search = other === 'rampa' ? '?rampa' : ''; } }, 'go').name(`Cambiar a la ${other}`);
@@ -136,6 +153,7 @@ export class DebugPanel {
 
     const push = g.addFolder('Empuje');
     push.add(P, 'handForce', 1000, 20000, 100).name('fuerza por mano (N)');
+    push.add(P, 'handForceHard', 1000, 20000, 100).name('fuerza por mano en difícil (N)');
     push.add(P, 'handMaxSpeed', 0.2, 3, 0.05).name('vel. máx. de mano (m/s)');
     push.add(P, 'handEccentric', 1, 2.5, 0.05).name('aguantar ×');
     push.add(P, 'handHeight', 0.5, 1.6, 0.01).name('altura manos (m)');
@@ -149,6 +167,7 @@ export class DebugPanel {
 
     const ve = g.addFolder('Piedra que se va de lado');
     ve.add(P, 'veer', 0, 2, 0.05).name('cuánto se va (0 = no)');
+    ve.add(P, 'sideHill', 0, 1, 0.05).name('la ladera tira, al rellano 1 (0 = no)');
     ve.add(P, 'veerStep', 0.1, 1.5, 0.05).name('paso al costado, A/D (m/s)');
     ve.add(P, 'veerSettle', 0, 4, 0.1).name('parado, se acomoda');
     ve.add(P, 'veerLose', 0.3, 0.75, 0.01).name('se pierde desde (m)');
@@ -157,10 +176,19 @@ export class DebugPanel {
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');
     sh.add(P, 'heaveSeconds', 0.1, 1.5, 0.05).name('dura (s)');
-    sh.add(P, 'heaveCharge', 0.2, 2, 0.05).name('carga en (s)');
+    sh.add(P, 'heaveCold', 0, 1, 0.05).name('sin envión, ×');
+    sh.add(P, 'heaveCharge', 0.05, 1, 0.05).name('se echa atrás (s)');
     sh.add(P, 'heaveRest', 0, 2, 0.05).name('espera entre uno y otro (s)');
     sh.add(P, 'heaveUp', -0.3, 0.8, 0.05).name('empuja sobre el centro (m)');
     sh.add(P, 'heaveCost', 0, 0.2, 0.005).name('cansa');
+
+    const sw = g.addFolder('Vaivén (escalones)');
+    sw.add(P, 'swayBeats', 1, 6, 1).name('empujones para todo el envión');
+    sw.add(P, 'swayForce', 0, 25000, 500).name('fuerza del envión (N)');
+    sw.add(P, 'swaySpring', 4, 40, 1).name('qué rápido la devuelve');
+    sw.add(P, 'swayGive', 0, 1, 0.05).name('cuánto se la deja venir');
+    sw.add(P, 'heaveSwing', 0.5, 3, 0.05).name('hombro con envión, ×');
+    sw.add(P, 'heaveStuck', 0, 1, 0.05).name('hombro trabada y sin envión, ×');
 
     const rel = g.addFolder('Soltar');
     rel.add(P, 'landingDeg', 0, 10, 0.5).name('rellano bajo (°)');
@@ -171,8 +199,8 @@ export class DebugPanel {
     rel.add(P, 'creepRoll', 0, 4, 0.05).name('tendencia a volcar');
     rel.add(P, 'looseFriction', 0.05, 1, 0.01).name('agarre suelta');
     rel.add(P, 'escapeSpeed', 0.3, 3, 0.05).name('vel. de escape');
-    rel.add(P, 'loseSpeed', 0.05, 1, 0.01).name('se va desde (m/s)');
-    rel.add(P, 'loseTime', 0.1, 3, 0.05).name('arrastrado hasta soltar (s)');
+    rel.add(P, 'downhillLose', 1, 5, 0.1).name('en bajada, se va a (m/s)');
+    rel.add(P, 'braceForce', 0, 25000, 500).name('plantado, la frena con (N)');
 
     const fat = g.addFolder('Cansancio');
     const perMin = (k: keyof typeof P) => ({
@@ -191,7 +219,7 @@ export class DebugPanel {
     fat.add(P, 'fatigueTremor', 0, 3, 0.05).name('temblor ×');
     fat.add(P, 'spentSeconds', 10, 600, 5).name('al límite: se pasa en (s)');
     fat.add(P, 'spentRecover', 0, 0.9, 0.01).name('al límite: recupera más lento');
-    fat.add(P, 'tiredGrip', 0, 0.8, 0.01).name('al límite: agarre −');
+    fat.add(P, 'tiredGrip', 0, 0.8, 0.01).name('al límite: atajarla −');
     fat.add(P, 'tiredWound', 0, 6, 0.1).name('al límite: heridas +×');
     fat.add(P, 'tiredBlur', 0, 1, 0.05).name('al límite: mirada desenfocada');
     fat.add(P, 'heartRest', 30, 120, 1).name('latidos descansado');
@@ -216,6 +244,7 @@ export class DebugPanel {
     wx.add(P, 'airDawn', 0, 1, 0.01).name('aire: limpio al amanecer (abajo)');
     wx.add(P, 'sunSize', 0.3, 8, 0.1).name('sol: tamaño en el polvo (°)');
     wx.add(P, 'sunGlare', 0, 3, 0.05).name('sol: encandilamiento');
+    wx.add(P, 'summitLight', 0, 1, 0.05).name('fulgor del cartel, de lejos (0 = no hay)');
     wx.add(P, 'glareDim', 0, 0.9, 0.01).name('sol: contraluz (baja exposición)');
     wx.add({ mojar: () => (weather().wet = 1) }, 'mojar').name('Empapar el suelo');
     wx.add({ secar: () => (weather().wet = 0) }, 'secar').name('Secar el suelo');
@@ -280,6 +309,8 @@ export class DebugPanel {
     cam.add(P, 'walkSpeed', 0.5, 4, 0.05).name('caminar (m/s)');
     cam.add(P, 'runSpeed', 1, 7, 0.05).name('correr (m/s)');
     cam.add(P, 'lookYawLimitDeg', 10, 90, 1).name('mirada lateral (°)');
+    cam.add(P, 'fallViolence', 0, 2, 0.05).name('caídas: golpes (×)');
+    if (hooks.tumbleNow) cam.add({ go: () => hooks.tumbleNow!() }, 'go').name('Caer rodando ahora');
 
     const lf = g.addFolder('Lejos de la piedra');
     lf.add(P, 'leashFree', 5, 150, 1).name('no pasa nada hasta (m)');

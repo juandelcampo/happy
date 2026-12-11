@@ -47,3 +47,28 @@ describe('la piedra que se va de lado', () => {
     assert.ok(Math.abs(r.sim.s.side) < 0.1, `corrido ${r.sim.s.side.toFixed(2)}`);
   });
 });
+
+describe('para atrás no se pierde', () => {
+  /** Cansado y con la piedra que ya se viene para atrás a `speed` m/s y de costado. */
+  function rollback(hold: boolean, speed: number) {
+    const sim = simAtRock(0, segmentStarts()[5].z + 3);
+    const { s, ph } = sim;
+    for (let f = 0; f < 30; f++) frame(sim, idle({ push: true }));
+    const y = s.pushYaw;
+    ph.rock.setLinvel({ x: Math.sin(y) * speed - Math.cos(y) * 0.3, y: 0, z: Math.cos(y) * speed + Math.sin(y) * 0.3 }, true);
+    let escaped = false, t = 0;
+    for (let f = 0; f < 240 && !escaped; f++) {
+      s.fatigue = 0.95; // al límite: con flojeras
+      escaped = frame(sim, idle({ push: hold })).some((e) => e.type === 'escape');
+      t = f / 30;
+    }
+    return { escaped, t, s };
+  }
+  for (const hold of [false, true]) for (const speed of [0.4, 0.8]) {
+    test(`${hold ? 'empujando' : 'con W suelta'}, la frena aunque esté al límite (${speed} m/s)`, () => {
+      const r = rollback(hold, speed);
+      assert.equal(r.escaped, false, `se fue a los ${r.t.toFixed(1)} s (${r.s.lastEscape})`);
+      if (!hold) assert.ok(Math.abs(r.s.rockSpeedAlong) < 0.1, `sigue a ${r.s.rockSpeedAlong.toFixed(2)} m/s`);
+    });
+  }
+});

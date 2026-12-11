@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { P } from '../config.ts';
 import type { Physics } from '../physics.ts';
+import { outOfRocks } from '../world/rocks.ts';
 import { groundSlope, heightAt, surfaceAt, terrain } from '../world/terrain.ts';
 import { weather } from '../world/weather.ts';
 import { BLOCKERS } from '../world/inscriptions.ts';
@@ -194,7 +195,7 @@ const EDGE_DROP = 1.5;
 function overEdge(s: PlayerState, y0: number, vx: number, vz: number, events: SimEvent[]): boolean {
   const drop = y0 - s.pos.y;
   if (drop < EDGE_DROP) return false;
-  startTumble(s, events);
+  startTumble(s, events, true);
   s.hop = drop;
   s.hopV = 0.3;
   s.slide.x = vx;
@@ -207,11 +208,17 @@ const _q2 = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3();
 
-/** Pierde pie: arranca a rodar desde donde estaba mirando (la vista no salta). */
-export function startTumble(s: PlayerState, events: SimEvent[]): void {
+/** Un golpe de la caída, con hacia dónde iba el cuerpo. */
+function hit(s: PlayerState, events: SimEvent[], strength: number, rock = false): void {
+  const v = Math.hypot(s.slide.x, s.slide.z);
+  events.push({ type: 'hit', strength, x: v > 0.1 ? s.slide.x / v : 0, z: v > 0.1 ? s.slide.z / v : 0, rock });
+}
+
+/** Pierde pie: arranca a rodar desde donde estaba mirando (la vista no salta). `air`: al vacío, sin golpe todavía. */
+export function startTumble(s: PlayerState, events: SimEvent[], air = false): void {
   s.tumble = 1;
   s.lying = 1;
-  s.shake = Math.max(s.shake, 0.7);
+  s.shake = Math.max(s.shake, air ? 0.3 : 0.7);
   releaseClimb(s);
   s.climbT = 0; // la vista ya es la del cuerpo que rueda
   _q.setFromEuler(_e.set(s.pitch, s.lookYaw, 0, 'YXZ'));
@@ -219,7 +226,8 @@ export function startTumble(s: PlayerState, events: SimEvent[]): void {
   s.tw = { x: 0, y: 0, z: 0 };
   s.hop = 0;
   s.hopV = 1.2; // el primer golpe lo despega del suelo
-  events.push({ type: 'hit', strength: 0.6 });
+  if (air) events.push({ type: 'fall' });
+  else hit(s, events, 0.6);
 }
 
 /**
@@ -247,16 +255,17 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
 
   // Golpes contra el terreno: más seguidos cuanto más rápido.
   if (!air && Math.random() < dt * sv * 0.6) {
-    const strength = clamp(sv / 8, 0.2, 1);
+    // Ninguno igual a otro: unos rozan y otros dan de lleno.
+    const strength = clamp((sv / 7.5) * (0.5 + Math.random()), 0.15, 1);
     s.shake = Math.max(s.shake, 0.35 + 0.45 * strength);
     s.fatigue = Math.min(1, s.fatigue + 0.01 * strength * (P.fatigueEnabled ? 1 : 0));
-    events.push({ type: 'hit', strength });
+    hit(s, events, strength);
     // Cada golpe le saca velocidad, lo desvía, lo tuerce y lo hace saltar.
     const turn = (Math.random() - 0.5) * 0.7;
     const c = Math.cos(turn), sn = Math.sin(turn);
     const vx = s.slide.x * c - s.slide.z * sn, vz = s.slide.x * sn + s.slide.z * c;
-    s.slide.x = vx * 0.82;
-    s.slide.z = vz * 0.82;
+    s.slide.x = vx * (0.93 - 0.15 * strength);
+    s.slide.z = vz * (0.93 - 0.15 * strength);
     const kick = 2.5 * strength;
     s.tw.x += (Math.random() - 0.5) * kick;
     s.tw.y += (Math.random() - 0.5) * kick * 1.4;
@@ -293,9 +302,10 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   s.hop += s.hopV * dt;
   if (s.hop <= 0) {
     if (s.hopV < -2.2) {
-      const strength = clamp(-s.hopV / 6, 0.2, 1);
+      // A fondo desde unos 5 m.
+      const strength = clamp(-s.hopV / 10, 0.2, 1);
       s.shake = Math.max(s.shake, 0.4 + 0.5 * strength);
-      events.push({ type: 'hit', strength });
+      hit(s, events, strength);
     }
     s.hop = 0;
     // De muy alto no rebota como una pelota: el golpe se lo come.
@@ -307,11 +317,11 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   const [cx, cz] = collide(s, ph, nx, nz);
   if (Math.hypot(cx - nx, cz - nz) > 1e-3) {
     // Se dio contra una roca o un árbol: rebota, frena y se tuerce.
+    hit(s, events, clamp(0.35 + sv / 7, 0, 1), true);
     s.slide.x *= -0.3;
     s.slide.z *= -0.3;
     s.tw.y += (Math.random() - 0.5) * 4;
     s.shake = 1;
-    events.push({ type: 'hit', strength: 1 });
   }
   // Rodando por el borde de un barranco: el suelo se va y el cuerpo sigue en el aire.
   const y1 = heightAt(cx, cz);
@@ -374,6 +384,7 @@ export function collide(s: PlayerState, ph: Physics, nx: number, nz: number): [n
     if (Math.abs(b.x - nx) > b.r + 1 || Math.abs(b.z - nz) > b.r + 1) continue;
     [nx, nz] = pushOut(nx, nz, b.x, b.z, b.r + 0.35);
   }
+  [nx, nz] = outOfRocks(nx, nz, 0.35);
   for (const o of terrain().obstacles) {
     if (Math.abs(o.x - nx) > 6 || Math.abs(o.z - nz) > 6) continue;
     if (o.kind === 'boulder' || o.kind === 'relic') [nx, nz] = pushOut(nx, nz, o.x, o.z, o.size + 0.35);

@@ -8,6 +8,7 @@
 // llega con las manos destrozadas, se haya parado mucho o poco.
 
 import { P } from '../config.ts';
+import { handForceBase } from '../settings.ts';
 import { type PlayerState, type SimEvent, clamp, smoothstep, tiredness } from './state.ts';
 
 /** La marca que dejan las vueltas hechas: por debajo de esto ya no cierra. */
@@ -35,7 +36,7 @@ export function settleWear(s: PlayerState): void {
 /** `spin`: rad/s que gira la piedra ahora. */
 export function updateWear(s: PlayerState, events: SimEvent[], dt: number, spin = 0): void {
   const contact = s.phase === 'contact' || s.phase === 'engaging';
-  const fMax = Math.max(1, P.handForce);
+  const fMax = Math.max(1, handForceBase());
   // Vueltas bajo las manos: para arriba o dejándola bajar, la piedra raspa igual.
   const held = contact && (s.grips[0].planted || s.grips[1].planted);
   const dTurns = held ? (Math.abs(spin) * dt) / (2 * Math.PI) : 0;
