@@ -69,14 +69,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const mu = P.slideFriction * (1 - 0.4 * wet);
   const th = g.deg * DEG;
   const ease = startEase(s.pos.x, s.pos.z);
-  // Caminando hacia arriba o de costado no resbala (Juan, 2026-12-11: sin
-  // tope para caminar; se llega a pie a donde se llega con la piedra).
-  // Quieto o bajando, sí.
-  const fx0 = -Math.sin(s.lookYaw) * intent.fwd + Math.cos(s.lookYaw) * intent.strafe;
-  const fz0 = -Math.cos(s.lookYaw) * intent.fwd - Math.sin(s.lookYaw) * intent.strafe;
-  const l0 = Math.hypot(fx0, fz0);
-  const footing = l0 > 1e-3 && sv0 < 0.6 && (fx0 * g.downX + fz0 * g.downZ) / l0 < 0.3;
-  if (!hanging && !footing && g.deg > P.slideDeg + ease) {
+  if (!hanging && g.deg > P.slideDeg + ease) {
     const a = G * (Math.sin(th) - mu * Math.cos(th));
     s.slide.x += g.downX * Math.max(0.6, a) * dt;
     s.slide.z += g.downZ * Math.max(0.6, a) * dt;
@@ -141,16 +134,40 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   for (const d of [0.5, 1, 1.5]) grade += (heightAt(s.pos.x + wx * d, s.pos.z + wz * d) - h0) / d;
   grade /= 3;
   const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
-  // Sin tope (Juan, 2026-12-11): lo empinado no lo desvía ni lo frena en
-  // seco, solo cuesta. Hasta el viejo límite, como antes (−55 %); más allá,
-  // cada vez más lento, hasta un paso de a poco en lo casi vertical.
-  if (grade > 0) {
-    const deg = Math.atan(grade) / DEG;
-    speed *= (1 - clamp(grade / maxGrade, 0, 1) * 0.55) * (1 - 0.65 * smoothstep(P.walkMaxDeg + ease, 65, deg));
+  // Cerca del límite el paso se va solo hacia la línea más fácil, de a poco
+  // (no hay pared invisible): se le saca lo que sube, más cuanto más empinado.
+  const k = smoothstep(maxGrade * 0.8, maxGrade * 1.1, grade);
+  let balk = 0;
+  if (k > 0) {
+    const up = -(wx * g.downX + wz * g.downZ); // cuánto apunta cuesta arriba
+    if (up > 0) {
+      wx += g.downX * up * k;
+      wz += g.downZ * up * k;
+      // De frente a la subida: elige un costado y lo sostiene (zigzag), en
+      // vez de quedarse clavado.
+      const sideX = -g.downZ, sideZ = g.downX;
+      const along = wx * sideX + wz * sideZ;
+      if (Math.abs(along) > 0.15) s.walkSide = Math.sign(along);
+      const l = Math.hypot(wx, wz);
+      if (l < 0.5) {
+        wx += sideX * s.walkSide * (0.5 - l);
+        wz += sideZ * s.walkSide * (0.5 - l);
+      }
+      balk = k * smoothstep(0.5, 0.9, up);
+    }
+    const l2 = Math.hypot(wx, wz);
+    wx /= l2;
+    wz /= l2;
+    speed *= 1 - 0.45 * k;
   }
-  // El cuerpo se inclina y hace fuerza en lo muy empinado (sin llegar a
-  // trabarse: con balk ≥ 0.6 las manos treparían solas, climb.ts).
-  const balk = 0.5 * smoothstep(maxGrade * 0.8, maxGrade * 1.3, grade);
+  if (grade > 0) speed *= 1 - clamp(grade / maxGrade, 0, 1) * 0.55;
+  // Contra lo que no se sube caminando: el cuerpo se inclina, hace fuerza y
+  // se le va un pie (se entiende que es la ladera, no un tope).
+  if (balk > 0.6 && s.balk < 0.3) {
+    events.push({ type: 'footSlip', surface: s.surface });
+    s.pos.x += g.downX * 0.06;
+    s.pos.z += g.downZ * 0.06;
+  }
   s.balk += (balk - s.balk) * (1 - Math.exp(-dt * (balk > s.balk ? 6 : 3)));
 
   let nx = s.pos.x + wx * speed * dt;

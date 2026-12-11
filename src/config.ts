@@ -230,8 +230,10 @@ export const P = {
   stoneGrey: 0.85, // cuánto color pierde (0..1)
 
   // Sin la piedra, en lo empinado (player/walk.ts).
-  walkMaxDeg: 32, // hasta acá se camina (subiendo, cada vez más lento)
-  slideDeg: 35, // desde acá, sin agarre, se resbala ladera abajo
+  // Hasta donde sube la piedra empujándola, no más (Juan, 2026-12-11: con 32 a la
+  // piedra se la subía por donde a pie no se llegaba; sin tope se caminaban paredes).
+  walkMaxDeg: 40, // hasta acá se camina (subiendo, cada vez más lento)
+  slideDeg: 43, // desde acá, sin agarre, se resbala ladera abajo
   slideFriction: 0.55, // roce al resbalar (mojado, menos)
   tumbleSpeed: 5.5, // m/s resbalando a partir de los que se cae rodando
   tumbleDeg: 48, // o cayendo por algo así de empinado
