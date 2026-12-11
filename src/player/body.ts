@@ -322,10 +322,18 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     cam.quaternion.slerp(_tq, tw);
     // El centro del cuerpo, a ras del suelo, más lo que salta; los ojos,
     // un poco corridos del centro, giran con él.
+    // De canto el cuerpo está más alto que tirado plano: al volcarse, la
+    // vista sube y se aplasta contra el suelo. La cabeza va en una punta
+    // del cuerpo, no en el centro: al girar, la vista hace arcos.
+    const lift = s.tumble > 0 ? 0.22 + 0.24 * (1 - s.tumbleFlat) : 0.34;
+    // Rodando sigue al cuerpo enseguida; tirado, se acomoda despacio.
+    const ease = 1 - Math.exp(-dt * (s.tumble > 0 ? 12 : 2));
+    tumbleLift += (lift - tumbleLift) * ease;
+    tumbleHead += ((s.tumble > 0 ? 0.26 : 0.14) - tumbleHead) * ease;
     const ground = heightAt(s.pos.x, s.pos.z);
-    _eye.set(0, 0.14, 0).applyQuaternion(_tq);
+    _eye.set(0, tumbleHead, 0).applyQuaternion(_tq);
     _eye.x += s.pos.x;
-    _eye.y += ground + 0.34 + s.hop;
+    _eye.y += ground + tumbleLift + s.hop;
     _eye.z += s.pos.z;
     _eye.y = Math.max(_eye.y, heightAt(_eye.x, _eye.z) + 0.2);
     if (s.tumble > 0) cam.position.copy(_eye);
@@ -333,6 +341,8 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   }
 }
 
+let tumbleLift = 0.34;
+let tumbleHead = 0.14;
 const _eye = new THREE.Vector3();
 const _tq = new THREE.Quaternion();
 const _sq = new THREE.Quaternion();
