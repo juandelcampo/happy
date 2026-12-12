@@ -1,7 +1,7 @@
 // Caminar sin la piedra: para bajar a buscarla o rodearla. Y lo empinado:
 //
-// - Hasta P.walkMaxDeg se camina (subiendo, más lento): es donde la arena se
-//   vuelve piedra; por la arena se sube, por la piedra no. Más empinado hacia
+// - Hasta P.walkMaxDeg se camina (subiendo, más lento): hasta donde sube la
+//   piedra empujándola, para tantear el camino a pie. Más empinado hacia
 //   donde va, no se queda trabado: sigue la ladera de costado.
 // - Desde P.slideDeg, sin agarre, se resbala ladera abajo (mojado, más).
 // - Resbalando muy rápido, o por algo muy empinado, cae rodando: el cuerpo
@@ -144,7 +144,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
   // Cerca del límite el paso se va solo hacia la línea más fácil, de a poco
   // (no hay pared invisible): se le saca lo que sube, más cuanto más empinado.
-  // Empieza a desviarse recién donde la arena se vuelve piedra (~45°).
+  // Empieza a desviarse cerca de lo que ya no sube la piedra (~41°).
   const k = smoothstep(maxGrade * 0.9, maxGrade * 1.1, grade);
   let balk = 0;
   if (k > 0) {
