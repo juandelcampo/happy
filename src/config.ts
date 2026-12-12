@@ -239,9 +239,11 @@ export const P = {
   stoneGrey: 0.85, // cuánto color pierde (0..1)
 
   // Sin la piedra, en lo empinado (player/walk.ts).
-  // Hasta donde sube la piedra empujándola, no más (Juan, 2026-12-11: con 32 a la
-  // piedra se la subía por donde a pie no se llegaba; sin tope se caminaban paredes).
-  walkMaxDeg: 40, // hasta acá se camina (subiendo, cada vez más lento)
+  // Por la arena se sube, por la piedra no (Juan, 2026-12-12). La montaña pinta
+  // la piedra según lo empinado (terrainMesh.ts: la textura de pared entra a los
+  // 37° y cubre la mitad a los ~49°): el tope está donde el suelo ya se ve piedra.
+  // Antes, 40 (hasta donde sube la piedra empujándola); sin tope se caminaban paredes.
+  walkMaxDeg: 48, // hasta acá se camina (subiendo, cada vez más lento)
   slideDeg: 43, // desde acá, sin agarre, se resbala ladera abajo
   slideFriction: 0.55, // roce al resbalar (mojado, menos)
   tumbleSpeed: 5.5, // m/s resbalando a partir de los que se cae rodando

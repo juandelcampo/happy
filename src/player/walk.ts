@@ -1,6 +1,7 @@
 // Caminar sin la piedra: para bajar a buscarla o rodearla. Y lo empinado:
 //
-// - Hasta P.walkMaxDeg se camina (subiendo, más lento). Más empinado hacia
+// - Hasta P.walkMaxDeg se camina (subiendo, más lento): es donde la arena se
+//   vuelve piedra; por la arena se sube, por la piedra no. Más empinado hacia
 //   donde va, no se queda trabado: sigue la ladera de costado.
 // - Desde P.slideDeg, sin agarre, se resbala ladera abajo (mojado, más).
 // - Resbalando muy rápido, o por algo muy empinado, cae rodando: el cuerpo
@@ -70,7 +71,13 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const mu = P.slideFriction * (1 - 0.4 * wet);
   const th = g.deg * DEG;
   const ease = startEase(s.pos.x, s.pos.z);
-  if (!hanging && g.deg > P.slideDeg + ease) {
+  // En la arena (más llano que el tope), caminando hacia arriba o de costado
+  // no resbala: se sube a pie hasta donde empieza la piedra. Quieto o bajando, sí.
+  const fx0 = -Math.sin(s.lookYaw) * intent.fwd + Math.cos(s.lookYaw) * intent.strafe;
+  const fz0 = -Math.cos(s.lookYaw) * intent.fwd - Math.sin(s.lookYaw) * intent.strafe;
+  const l0 = Math.hypot(fx0, fz0);
+  const footing = g.deg < P.walkMaxDeg + ease && l0 > 1e-3 && sv0 < 0.6 && (fx0 * g.downX + fz0 * g.downZ) / l0 < 0.3;
+  if (!hanging && !footing && g.deg > P.slideDeg + ease) {
     const a = G * (Math.sin(th) - mu * Math.cos(th));
     s.slide.x += g.downX * Math.max(0.6, a) * dt;
     s.slide.z += g.downZ * Math.max(0.6, a) * dt;
@@ -137,7 +144,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
   // Cerca del límite el paso se va solo hacia la línea más fácil, de a poco
   // (no hay pared invisible): se le saca lo que sube, más cuanto más empinado.
-  const k = smoothstep(maxGrade * 0.8, maxGrade * 1.1, grade);
+  // Empieza a desviarse recién donde la arena se vuelve piedra (~45°).
+  const k = smoothstep(maxGrade * 0.9, maxGrade * 1.1, grade);
   let balk = 0;
   if (k > 0) {
     const up = -(wx * g.downX + wz * g.downZ); // cuánto apunta cuesta arriba
