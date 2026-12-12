@@ -95,8 +95,8 @@ export class Sign {
   onClick: () => void = () => {};
   onSpark: () => void = () => {};
 
-  /** `groundAt`: altura del terreno (mundo), para que los caños lleguen al suelo. */
-  constructor(x: number, y: number, z: number, facingYaw: number, groundAt: (x: number, z: number) => number) {
+  /** `groundAt`: altura del terreno (mundo), para que los caños lleguen al suelo. `size`: × el de siempre (letras de 5 × 7 m). */
+  constructor(x: number, y: number, z: number, facingYaw: number, groundAt: (x: number, z: number) => number, size = 1, level = false) {
     this.group.position.set(x, y, z);
     this.group.rotation.y = facingYaw;
     const c = Math.cos(facingYaw), sn = Math.sin(facingYaw);
@@ -105,13 +105,14 @@ export class Sign {
 
     const rust = new THREE.MeshStandardMaterial({ color: 0x5e4636, roughness: 0.85, metalness: 0.35 });
     const word = 'HAPPY';
-    const w = 10 * SCALE;
-    const total = word.length * w + (word.length - 1) * GAP;
+    const S = SCALE * size, k = size;
+    const w = 10 * S;
+    const total = word.length * w + (word.length - 1) * GAP * k;
     const poles: THREE.Mesh[] = [];
     const pole = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number) => {
       const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
       const len = a.distanceTo(b);
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), rust);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r * k, r * k, len, 6), rust);
       m.position.copy(a).add(b).multiplyScalar(0.5);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
       m.castShadow = true;
@@ -121,26 +122,27 @@ export class Sign {
     // Las letras, en fila: sobre una recta por el suelo de cada una (en una
     // cima redondeada, cada una sola quedaba a otra altura, escalonadas),
     // subida lo justo para que ninguna quede enterrada.
-    const cxs = [...word].map((_, li) => -total / 2 + li * (w + GAP) + w / 2);
+    const cxs = [...word].map((_, li) => -total / 2 + li * (w + GAP * k) + w / 2);
     const gs = cxs.map((cx) => Math.max(groundLocal(cx - w / 2, 0), groundLocal(cx + w / 2, 0), groundLocal(cx, 0)));
     const mx = cxs.reduce((a, b) => a + b, 0) / cxs.length, mg = gs.reduce((a, b) => a + b, 0) / gs.length;
-    const slope = cxs.reduce((a, cx, i) => a + (cx - mx) * (gs[i] - mg), 0) / Math.max(1e-6, cxs.reduce((a, cx) => a + (cx - mx) ** 2, 0));
+    const slope = level ? 0 : cxs.reduce((a, cx, i) => a + (cx - mx) * (gs[i] - mg), 0) / Math.max(1e-6, cxs.reduce((a, cx) => a + (cx - mx) ** 2, 0));
     const line = (cx: number) => mg + slope * (cx - mx);
     const lift = Math.max(...gs.map((g, i) => g - line(cxs[i])));
     for (let li = 0; li < word.length; li++) {
       const geo = new THREE.ExtrudeGeometry(letterShape(word[li]), { depth: 0.5, bevelEnabled: false });
-      geo.scale(SCALE, SCALE, 1);
-      geo.translate(-w / 2, 0, -0.25);
+      geo.scale(S, S, k);
+      geo.translate(-w / 2, 0, -0.25 * k);
       const mat = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.75, emissive: 0xffc27a, emissiveIntensity: 0 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // Cada letra se asentó distinto: un poco torcida, inclinada hacia atrás.
       const cx = cxs[li];
-      const base = line(cx) + lift + 1.2;
-      const jitter = Math.sin(li * 12.9898) * 0.5;
-      mesh.position.set(cx, base + jitter * 0.4, 0);
-      mesh.rotation.set(-0.07 + jitter * 0.03, jitter * 0.05, jitter * 0.035);
+      const base = line(cx) + lift + 1.2 * k;
+      // Derecho (level): en fila y a plomo, sin el asentado de cada una.
+      const jitter = level ? 0 : Math.sin(li * 12.9898) * 0.5;
+      mesh.position.set(cx, base + jitter * 0.4 * k, 0);
+      mesh.rotation.set(level ? 0 : -0.07 + jitter * 0.03, jitter * 0.05, jitter * 0.035);
       this.group.add(mesh);
       this.letters.push({ mat, level: 0, target: 0, presence: 1, presenceTarget: 1 });
       // Caños detrás de la letra, hasta el suelo, con riostras. En la A
@@ -150,10 +152,10 @@ export class Sign {
         const px = cx + fx * w;
         const topX = cx + (narrow ? Math.sign(fx) * 0.12 : fx) * w;
         const midX = cx + (narrow ? Math.sign(fx) * 0.24 : fx) * w;
-        const top = base + 7 * 0.92;
-        const gb = groundLocal(px, -1.2);
-        pole(px, gb - 0.3, -1.2, topX, top, -0.6, 0.07);
-        pole(px, gb - 0.3, -2.6, midX, base + 3.5, -0.9, 0.05); // riostra
+        const top = base + 14 * S * 0.92;
+        const gb = groundLocal(px, -1.2 * k);
+        pole(px, gb - 0.3, -1.2 * k, topX, top, -0.6 * k, 0.07);
+        pole(px, gb - 0.3, -2.6 * k, midX, base + 7 * S, -0.9 * k, 0.05); // riostra
       }
     }
     for (const p of poles) this.group.add(p);
@@ -162,8 +164,8 @@ export class Sign {
     // El tablero que lo alimenta es un modelo (propPlaces.ts: electricBox), detrás.
 
     // Luz cálida desde abajo, al frente.
-    this.light = new THREE.PointLight(0xffb468, 0, 45, 1.5);
-    this.light.position.set(0, 2.5, 7);
+    this.light = new THREE.PointLight(0xffb468, 0, 45 * size, 1.5);
+    this.light.position.set(0, 2.5 * size, 7 * size);
     this.group.add(this.light);
   }
 

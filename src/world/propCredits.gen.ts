@@ -12,6 +12,7 @@ export const PROP_CREDITS = {
   trashCan: { title: "Trash Can", author: "Episkeptis", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/trash-can-e71b640cd3024cefa54b7d03b448a6e9" },
   container: { title: "Rusted waste container low poly", author: "Robal", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/rusted-waste-container-low-poly-6e6e05f6c6814cec96f24524ddd3ceac" },
   electricBox: { title: "Electric Box", author: "tinderboxh", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/electric-box-9d2ea89cb70347aeb7d05216afeb36c4" },
+  solarPanel: { title: "Big Solar Pannel", author: "jarne.meersman", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/big-solar-pannel-8d0e20a1374a42d4b3e1b282112c225a" },
   billboard: { title: "Lowpoly Abandoned Soviet Billboard", author: "AspectStudios", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/lowpoly-abandoned-soviet-billboard-c8c3a42b415f4444b326372563042046" },
   couch: { title: "Abandoned Couch", author: "max_forsberg", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/abandoned-couch-ed39cf874756471882d475b7313f1283" },
   radio: { title: "Radio cassette corder", author: "tomasl", license: "CC BY 4.0", source: "https://sketchfab.com/3d-models/radio-cassette-corder-286225d931b5492ca864a6851b85d160" },

@@ -185,6 +185,9 @@ async function main(): Promise<void> {
   let rockGlowLevel = 1;
   let rockGlowSpent = false;
   let peakK = 0; // la luz de la cima, suavizada
+  // Las chispas de la caja del pico: cuándo la próxima, cuántas quedan en la
+  // ráfaga y el fogonazo de la última. Y cuánto sol le da al panel.
+  let sparkNext = 6, sparkLeft = 0, sparkFlash = 0, panelSun = 0, panelSunT = 0;
   let stoneGlow = 0; // su brillo cuando llama de lejos (audio/stoneBreath.ts), suavizado
   if (rockGlow > 0)
     onRockModel(({ material }) => {
@@ -452,8 +455,13 @@ async function main(): Promise<void> {
     ? () => {
         const l = T.landings[T.landings.length - 1];
         const sm = T.summit!;
-        const k = (sm.r - 7) / Math.hypot(l.x - sm.x, l.z - sm.z);
-        placeAt(sm.x + (l.x - sm.x) * k, sm.z + (l.z - sm.z) * k);
+        const g = T.signAt;
+        // Con el cartel en el recinto: delante de él, pasando las piedras.
+        if (g) placeAt(g.x + Math.sin(g.yaw) * 11, g.z + Math.cos(g.yaw) * 11);
+        else {
+          const k = (sm.r - 7) / Math.hypot(l.x - sm.x, l.z - sm.z);
+          placeAt(sm.x + (l.x - sm.x) * k, sm.z + (l.z - sm.z) * k);
+        }
         ascent.maxHeight = sm.y - heightAt(T.start.x, T.start.z);
         s.turns = P.turnsToRuin;
         settleWear(s);
@@ -1367,22 +1375,65 @@ async function main(): Promise<void> {
     }
     if (T.summitLight && world.sign) {
       // La luz de la cima (Juan, 2026-12-11): adónde ir, sin marcar por dónde.
-      // Es el fulgor del cartel HAPPY, visto de lejos: eléctrico, cada tanto flaquea.
-      // Se prende un poco antes de que asome el sol (Juan), detrás de la misma
-      // cumbre, y queda cuando él se despega. La tapan las
-      // nubes y las ráfagas; en las calmas vuelve. Cerca baja a un halo,
-      // mientras aparecen las letras, prendidas; y se muere con ellas (sign.ts).
+      // Con panel (Juan, 2026-12-12): no era nada mágico. Es el sol en el
+      // vidrio de un panel solar viejo, y la caja que carga tirando chispas;
+      // ya no tiene que ver con el cartel. El pico agarra el sol antes que el
+      // que sube, así que se prende antes de que a uno le asome. Las chispas,
+      // desde el amanecer, con sol o sin él: azuladas, de a ráfagas cortas.
+      // Al reflejo lo tapan las nubes y las ráfagas; en las calmas vuelve.
+      // Cerca baja a un halo: ahí se ven el panel y la caja de verdad.
       const w = weather();
-      const at = T.summitLightAt;
-      if (at) post.peakPos.set(at.x, at.y + 1.5, at.z); // a la altura de alguien con un espejo
-      else post.peakPos.copy(world.sign.group.position).setY(world.sign.group.position.y + 12);
+      const at = T.summitLightAt, spk = T.summitSparkAt;
+      const fdt = paused ? 0 : sdt;
+      const lit = smoothstep(0.006, 0.02, world.sky.state.t);
+      if (at && spk) {
+        // ¿Le da el sol al panel? El borde del terreno hacia el sol, visto desde ahí.
+        panelSunT -= fdt;
+        if (panelSunT <= 0) {
+          panelSunT = 0.5;
+          const sd = world.sky.state.sunDir, flat = Math.max(0.01, Math.hypot(sd.x, sd.z)), ux = sd.x / flat, uz = sd.z / flat;
+          let edge = -1;
+          for (let d = 4; d < 1200; d += Math.max(2, Math.min(16, d * 0.12)))
+            edge = Math.max(edge, (heightAt(at.x + ux * d, at.z + uz * d) - at.y) / d);
+          const up = ((Math.atan2(sd.y, flat) - Math.atan(edge)) * 180) / Math.PI;
+          panelSun = smoothstep(-0.4, 0.5, up) * (1 - smoothstep(0.2, 0.5, world.sky.state.night));
+        }
+        sparkNext -= fdt;
+        if (sparkNext <= 0 && lit > 0.5 && !finale) {
+          if (sparkLeft === 0) sparkLeft = 2 + Math.floor(Math.random() * 4);
+          sparkLeft--;
+          sparkFlash = 0.55 + 0.45 * Math.random();
+          sparkNext = sparkLeft > 0 ? 0.05 + Math.random() * 0.2 : 5 + Math.random() * 11;
+          if (camera.position.distanceTo(post.peakPos) < 45) audio?.spark();
+        }
+        sparkFlash *= Math.exp(-fdt * 26);
+      } else panelSun = lit; // sin panel (las otras montañas): el fulgor del cartel
+      const peakAt = at ?? world.sign.group.position;
+      const dist = camera.position.distanceTo(peakAt);
+      const far = (0.3 + 0.7 * smoothstep(35, 130, dist)) * (1 - world.inCloud);
       const calm = 1 - smoothstep(0.45, 0.8, w.gustShape);
       const cover = Math.min(1, Math.max(w.sandstorm, w.storm, w.rain, 0.7 * w.cloud, 0.8 * w.snow));
-      const want = finale ? 0
-        : smoothstep(0.006, 0.02, world.sky.state.t) * (1 - cover * (1 - 0.6 * calm)) * (1 - world.inCloud) *
-          (0.3 + 0.7 * smoothstep(35, 130, camera.position.distanceTo(post.peakPos)));
-      peakK += (want - peakK) * (1 - Math.exp(-(paused ? 0 : sdt) / 1.5));
-      post.peakLight = P.summitLight * peakK * world.sign.glow;
+      // El vidrio titila apenas con el aire caliente.
+      const now = performance.now() / 1000;
+      const shimmer = 0.88 + 0.12 * Math.sin(now * 2.3) * Math.sin(now * 0.71 + 1.3);
+      // De cerca el brillo es el del panel (Juan): solo del lado del vidrio,
+      // y las chispas se quedan en la caja (de lejos son un punto con el reflejo).
+      const near = 1 - smoothstep(40, 120, dist);
+      let glassSide = 1;
+      if (at?.yaw !== undefined) {
+        const tx = camera.position.x - at.x, tz = camera.position.z - at.z, tl = Math.hypot(tx, tz) || 1;
+        glassSide = smoothstep(-0.1, 0.35, (-Math.sin(at.yaw) * tx - Math.cos(at.yaw) * tz) / tl);
+      }
+      const want = finale ? 0 : panelSun * (1 - cover * (1 - 0.6 * calm)) * far * (at ? shimmer : 1) * (1 - near * (1 - glassSide));
+      peakK += (want - peakK) * (1 - Math.exp(-fdt / 1.5));
+      // Las chispas no las suaviza nada; las tapa menos el clima (están más cerca del ojo que el sol).
+      const spark = finale ? 0 : sparkFlash * lit * far * (1 - 0.6 * cover) * (1 - near);
+      const glint = peakK * (at ? 1 : world.sign.glow);
+      const k = spark / Math.max(1e-4, spark + glint);
+      if (at && spk) post.peakPos.set(at.x + (spk.x - at.x) * k, at.y + (spk.y - at.y) * k, at.z + (spk.z - at.z) * k);
+      else post.peakPos.copy(world.sign.group.position).setY(world.sign.group.position.y + 12);
+      post.peakTint.setRGB(1 - 0.3 * k, 0.87 - 0.02 * k, 0.64 + 0.36 * k);
+      post.peakLight = P.summitLight * (glint + 1.4 * spark);
     }
     post.desat = finale ? 0 : P.stoneGrey * leash.intensity;
     // Cansado, cada latido oscurece un poco los bordes.

@@ -26,6 +26,7 @@ const REVEAL_SECONDS = 5;
 const HIDE: Partial<Record<PropKey, RegExp>> = {
   houseViking: /plane|ground|floor/i,
   bird: /flower|stem|flor/i,
+  solarPanel: /floor/i,
 };
 
 let loader: GLTFLoader | null = null;
@@ -76,6 +77,7 @@ function prepare(key: PropKey, scene: THREE.Group): THREE.Group {
       return mat;
     });
     m.material = Array.isArray(m.material) ? fixed : fixed[0];
+    if (key === 'solarPanel' && !Array.isArray(m.material)) solarSkin(m.material as THREE.MeshStandardMaterial);
   });
   scene.updateMatrixWorld(true);
   // Sin lo escondido, para medir.
@@ -103,6 +105,67 @@ function prepare(key: PropKey, scene: THREE.Group): THREE.Group {
   scene.traverse((o) => (skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true));
   holder.userData.skinned = skinned;
   return holder;
+}
+
+/**
+ * El panel solar del pico (la luz de lejos: main.ts). En la textura, la cara
+ * es una mancha de 200 px, borrosa y azul de catálogo: se pinta acá, nítida a
+ * cualquier distancia. Vidrio oscuro y liso (el sol le saca un brillo de
+ * verdad), 4 × 3 módulos de 6 × 8 celdas, polvo y arena juntada abajo, una
+ * celda lechosa. El resto (marco, caños, patas) queda aluminio gastado y sucio.
+ */
+function solarSkin(mat: THREE.MeshStandardMaterial): void {
+  mat.metalness = 0;
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        float spH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float spN(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(spH(i), spH(i + vec2(1, 0)), f.x), mix(spH(i + vec2(0, 1)), spH(i + vec2(1, 1)), f.x), f.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        // La cara, en la textura: u 46..237 px, v 279..462 px (de 512).
+        vec2 fq = (vMapUv - vec2(0.0898, 0.5449)) / vec2(0.3731, 0.3574);
+        float face = step(0.0, fq.x) * step(fq.x, 1.0) * step(0.0, fq.y) * step(fq.y, 1.0);
+        float dust = spN(vMapUv * 90.0) * 0.6 + spN(vMapUv * 23.0) * 0.4;
+        float glassRough = 0.55;
+        if (face > 0.5) {
+          vec2 mq = fq * vec2(4.0, 3.0), mf = fract(mq), mi = floor(mq);
+          vec2 cq = mf * vec2(6.0, 8.0), cf = fract(cq), ci = floor(cq);
+          // Celdas casi negras con un azul hondo, cada una apenas distinta.
+          vec3 col = vec3(0.022, 0.03, 0.055) * (0.85 + 0.3 * spH(mi * 7.0 + ci));
+          // La que se puso lechosa.
+          if (mi == vec2(2.0, 1.0) && ci == vec2(3.0, 5.0)) col = vec3(0.16, 0.17, 0.19);
+          // Los hilos de plata sobre cada celda, y el blanco de atrás entre celdas.
+          float bus = step(abs(cf.x - 0.33), 0.018) + step(abs(cf.x - 0.67), 0.018);
+          col = mix(col, vec3(0.32, 0.33, 0.35), 0.5 * min(bus, 1.0));
+          float gap = 1.0 - step(0.04, cf.x) * step(cf.x, 0.96) * step(0.03, cf.y) * step(cf.y, 0.97);
+          col = mix(col, vec3(0.42, 0.42, 0.4), gap * 0.8);
+          // El marco de cada módulo.
+          float rim = 1.0 - step(0.02, mf.x) * step(mf.x, 0.98) * step(0.015, mf.y) * step(mf.y, 0.985);
+          col = mix(col, vec3(0.34, 0.33, 0.31), rim);
+          // Polvo parejo, más en manchas, y la arena que se junta contra el borde de abajo.
+          float sand = smoothstep(0.8, 1.0, fq.y) * (0.6 + 0.4 * spN(vMapUv * 160.0));
+          float d = clamp(0.18 + 0.35 * smoothstep(0.45, 0.85, dust) + sand, 0.0, 1.0);
+          col = mix(col, vec3(0.36, 0.3, 0.23), d * 0.75);
+          diffuseColor.rgb = col;
+          glassRough = mix(0.1, 0.7, d) + rim * 0.3;
+        } else {
+          // Aluminio gastado: sin el blanco de catálogo, opaco y con mugre.
+          float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+          diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, 0.3) * vec3(0.5, 0.48, 0.44) * (0.75 + 0.35 * dust);
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = glassRough;');
+  };
+  mat.customProgramCacheKey = () => 'solarPanel';
 }
 
 /**
