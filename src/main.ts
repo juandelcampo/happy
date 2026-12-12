@@ -1098,6 +1098,8 @@ async function main(): Promise<void> {
         // Cayendo: golpes contra el suelo y las rocas.
         audio.fallHit(e.strength, e.rock ? 'rock' : surfaceAt(s.pos.x, s.pos.z), snowHere(), weather().wet);
       } else if (e.type === 'fall') audio.fallOff();
+      else if (e.type === 'trip') audio.trip();
+      else if (e.type === 'getUp') audio.getUp(e.surface);
       else if (e.type === 'climbGrip') audio.handPlant(e.side, s.dirt[e.side], s.wound[e.side], 0);
       else if (e.type === 'footSlip') audio.footSlip(e.surface);
       else if (e.type === 'handSlip') audio.handSlip(e.side);

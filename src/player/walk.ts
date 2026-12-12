@@ -58,7 +58,10 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   // Tirado en el suelo (después de caer): se acomoda de espaldas y se levanta despacio.
   if (s.lying > 0) {
     settle(s, dt);
+    const was = s.lying;
     s.lying = Math.max(0, s.lying - dt / P.getUpSeconds);
+    // Ahí empieza a verse que se levanta (body.ts): el ripio bajo las manos y las rodillas.
+    if (was > 0.5 && s.lying <= 0.5) events.push({ type: 'getUp', surface: surfaceAt(s.pos.x, s.pos.z) });
     s.running = 0;
     if (s.lying > 0.3) return;
   }
@@ -237,9 +240,9 @@ export function startTumble(s: PlayerState, events: SimEvent[], air = false): vo
   s.tw = { x: 0, y: 0, z: 0 };
   s.tumbleFlat = 0; // arranca parado: de canto
   s.hop = 0;
-  s.hopV = 1.2; // el primer golpe lo despega del suelo
-  if (air) events.push({ type: 'fall' });
-  else hit(s, events, 0.6);
+  s.hopV = 1.2; // pierde pie: se despega y el golpe es al llegar al suelo
+  s.hitDue = air ? 0 : 0.6;
+  events.push({ type: air ? 'fall' : 'trip' });
 }
 
 /**
@@ -267,13 +270,14 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   }
   const sv = Math.hypot(s.slide.x, s.slide.z);
 
-  // Golpes contra el terreno: más seguidos cuanto más rápido.
-  if (!air && Math.random() < dt * sv * 0.6) {
+  // Golpes contra el terreno: más seguidos cuanto más rápido. Despacio ya no
+  // pega tumbos: se arrastra (suena el roce, fallRun).
+  if (!air && sv > 2.5 && Math.random() < dt * sv * 0.6) {
     // Ninguno igual a otro: unos rozan y otros dan de lleno.
     const strength = clamp((sv / 7.5) * (0.5 + Math.random()), 0.15, 1);
-    s.shake = Math.max(s.shake, 0.35 + 0.45 * strength);
     s.fatigue = Math.min(1, s.fatigue + 0.01 * strength * (P.fatigueEnabled ? 1 : 0));
-    hit(s, events, strength);
+    // Un tumbo: lo despega, y el golpe (que se oye y sacude) es al caer de vuelta.
+    s.hitDue = Math.max(s.hitDue, strength);
     // Cada golpe le saca velocidad, lo desvía, lo tuerce y lo hace saltar.
     const turn = (Math.random() - 0.5) * 0.7;
     const c = Math.cos(turn), sn = Math.sin(turn);
@@ -350,11 +354,12 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   s.hopV -= G * dt;
   s.hop += s.hopV * dt;
   if (s.hop <= 0) {
-    if (s.hopV < -2.2) {
+    if (s.hopV < -2.2 || s.hitDue > 0) {
       // A fondo desde unos 5 m.
-      const strength = clamp(-s.hopV / 10, 0.2, 1);
+      const strength = Math.max(s.hitDue, s.hopV < -2.2 ? clamp(-s.hopV / 10, 0.2, 1) : 0);
       s.shake = Math.max(s.shake, 0.4 + 0.5 * strength);
       hit(s, events, strength);
+      s.hitDue = 0;
     }
     s.hop = 0;
     // De muy alto no rebota como una pelota: el golpe se lo come.
@@ -409,6 +414,7 @@ function arrest(s: PlayerState): void {
   s.tumble = 0;
   s.lying = 0;
   s.hop = 0;
+  s.hitDue = 0;
   s.tw = { x: 0, y: 0, z: 0 };
   s.tumbleStill = 0;
 }
