@@ -62,6 +62,34 @@ const KEYS: Key[] = [
   { t: 1.0, sunElev: 34, sunAz: 260, sun: 0xa8bcb4, sunI: 0.7, zenith: 0x06090c, horizon: 0x1e2c28, fog: 0x18221e, fogNear: 40, fogFar: 520, hemiSky: 0x50645c, hemiGround: 0x242420, hemiI: 0.7, stars: 1, exposure: 1.55, cloudDark: 0x040605, cloudLit: 0x24322c, clouds: 0.35 },
 ];
 
+// El arco del sol, de día (de la primera clave a la que lo esconde, t 0.8):
+// una curva suave que pasa por las claves, sin quiebres en cada una. Cúbica
+// monótona (Fritsch–Carlson): no se pasa de las claves, así que no sube de
+// 45° al mediodía ni baja del horizonte antes de tiempo.
+const DAY = KEYS.findIndex((k) => k.t >= 0.8) + 1;
+function slopes(get: (k: Key) => number): number[] {
+  const n = DAY, d: number[] = [], m: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((get(KEYS[i + 1]) - get(KEYS[i])) / (KEYS[i + 1].t - KEYS[i].t));
+  m.push(d[0]);
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m.push(0);
+    else {
+      const h0 = KEYS[i].t - KEYS[i - 1].t, h1 = KEYS[i + 1].t - KEYS[i].t;
+      const w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
+      m.push((w0 + w1) / (w0 / d[i - 1] + w1 / d[i]));
+    }
+  }
+  m.push(d[n - 2]);
+  return m;
+}
+const ELEV_M = slopes((k) => k.sunElev), AZ_M = slopes((k) => k.sunAz);
+/** El valor de la curva en el tramo `i` (de KEYS[i] a KEYS[i + 1]), a `k` (0..1) de él. */
+function arc(i: number, k: number, get: (k: Key) => number, m: number[]): number {
+  const a = KEYS[i], b = KEYS[i + 1], h = b.t - a.t;
+  const k2 = k * k, k3 = k2 * k;
+  return (2 * k3 - 3 * k2 + 1) * get(a) + (k3 - 2 * k2 + k) * h * m[i] + (-2 * k3 + 3 * k2) * get(b) + (k3 - k2) * h * m[i + 1];
+}
+
 const ca = new THREE.Color(), cb = new THREE.Color();
 function lerpHex(a: number, b: number, t: number, out: THREE.Color): THREE.Color {
   ca.setHex(a);
@@ -583,8 +611,9 @@ void main() {
 
     // Del sol a la luna: si cambia de lado, no interpolar la dirección.
     const swap = a.sunElev < 0 !== b.sunElev < 0 && b.t >= 0.9;
-    const elev = swap ? b.sunElev : L(a.sunElev, b.sunElev);
-    let az = swap ? b.sunAz : L(a.sunAz, b.sunAz);
+    const day = i + 1 < DAY;
+    const elev = swap ? b.sunElev : day ? arc(i, k, (q) => q.sunElev, ELEV_M) : L(a.sunElev, b.sunElev);
+    let az = swap ? b.sunAz : day ? arc(i, k, (q) => q.sunAz, AZ_M) : L(a.sunAz, b.sunAz);
     if (this.dawnAz !== null && t < 0.42) {
       // Del amanecer de frente al recorrido normal, por el camino corto.
       // Quieto mientras sale (hasta 0.11: detrás de la cima); después se va soltando.
