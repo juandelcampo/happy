@@ -151,6 +151,12 @@ const OWN_TORSO = /^(spine|clavicle|neck|hand|thumb|index|middle|ring|pinky)/, O
 /** Inclinación de la espalda corriendo en llano (rad), sin lo que suman la carrera y la pendiente: volcado, a la desesperada. */
 const OWN_RUN_LEAN = 0.52;
 /**
+ * Trotando (antes de la carrera sacada, ver RUN_FULL_FROM): la espalda más
+ * derecha (rad) y los codos más cerrados (rad de doblez; en la sacada,
+ * RUN_ARM.elbow): brazos cortos, de quien trota.
+ */
+const OWN_TROT_LEAN = 0.26, TROT_ELBOW = 1.45;
+/**
  * Corriendo, los brazos (en vez de los del maniquí, puños quietos a la altura
  * del pecho): hacia adelante y hacia atrás (rad desde colgar), abiertos del
  * cuerpo, y el codo (rad de doblez) más cerrado adelante que atrás.
@@ -1028,7 +1034,8 @@ export class ShadowBody {
       turnWorld(B.thigh_l, left, RUN_TUCK * (wt - w));
       turnWorld(B.thigh_r, left, RUN_TUCK * (wt - w));
       B.neck_01.getWorldPosition(_m1).sub(B.pelvis.getWorldPosition(_m2));
-      turnWorld(B.spine_01, left, (OWN_RUN_LEAN + this.look.lean - Math.atan2(_m1.dot(fwd), _m1.y)) * (wt - w));
+      const runLean = OWN_TROT_LEAN + (OWN_RUN_LEAN - OWN_TROT_LEAN) * this.runFull;
+      turnWorld(B.spine_01, left, (runLean + this.look.lean - Math.atan2(_m1.dot(fwd), _m1.y)) * (wt - w));
       const run = wt - w;
       [B.upperarm_l, B.upperarm_r].forEach((a, i) => {
         a.parent!.getWorldQuaternion(_qp).invert();
@@ -1058,7 +1065,7 @@ export class ShadowBody {
         _m1.copy(low.getWorldPosition(_m2)).sub(up_.getWorldPosition(_m4));
         aimToward(up_, _m1, _m3, run);
         // El antebrazo: doblado hacia adelante y arriba, más cuanto más adelante va.
-        const bend = A.elbow + (A.elbowSwing * sw + 0.35 * R * wob(11 + me)) * big;
+        const bend = TROT_ELBOW + (A.elbow - TROT_ELBOW) * this.runFull + (A.elbowSwing * sw + 0.35 * R * wob(11 + me)) * big;
         _m3.copy(up).multiplyScalar(-Math.cos(ang + bend)).addScaledVector(fwd, Math.sin(ang + bend)).addScaledVector(sideOut, 0.5 * Math.sin(out) - Math.sin(A.cross * Math.max(0, sw))).normalize();
         _m1.copy(hand.getWorldPosition(_m2)).sub(low.getWorldPosition(_m4));
         aimToward(low, _m1, _m3, run);
