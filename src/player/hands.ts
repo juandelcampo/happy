@@ -126,10 +126,12 @@ interface Hand {
 const REACH_S = 0.45;
 const REACH_FAST_S = 0.2;
 /** Lo más rápido que va una mano en la vista (m/s): por más que la piedra pegue un salto, la mano no. */
-const HAND_SPEED = 4;
+const HAND_SPEED = 1.6;
 /** Resbaló esto sobre la piedra (m): que se suelte y dé un paso; y si el lugar nuevo está a menos de esto, no vale la pena. */
 const DRAG_MAX = 0.05;
 const STEP_MIN = 0.1;
+/** Apoyada donde empuja la física, cuánto más allá del alcance del brazo se la deja (m): el cuerpo se echa hacia ella. */
+const PLANT_STRETCH = 0.08;
 /** Con cuánto margen apoya: lejos del límite del brazo y del medio del cuerpo (m). */
 const STEP_SPARE = 0.09;
 /** Cambiando de apoyo, cuánto se despega de la piedra en el medio del camino (m). */
@@ -374,7 +376,7 @@ export class Hands {
    * recién apoya, lejos del límite, para que la piedra la lleve un rato.
    */
   private placeMoved = false;
-  private place(i: number, rock: THREE.Object3D, anchor: THREE.Vector3, dir: THREE.Vector3, spare = 0): boolean {
+  private place(i: number, rock: THREE.Object3D, anchor: THREE.Vector3, dir: THREE.Vector3, spare = 0, stretch = 0): boolean {
     const h = this.hands[i];
     const from = this.pFrom.copy(anchor).sub(rock.position).normalize();
     const sh = this.pSh.set(h.side * 0.18, SHOULDERS.y, SHOULDERS.z);
@@ -387,7 +389,7 @@ export class Hands {
       const p = this.surface(rock, this.pD.copy(from).applyQuaternion(this.pQ2.identity().slerp(q, u)), this.pP);
       const far = p.distanceTo(sh);
       side = p.sub(this.group.position).dot(this.bodyRight) * h.side; // del cuerpo: mirar no cuenta
-      return side >= OWN_SIDE + spare * 0.4 && far <= max - spare;
+      return side >= OWN_SIDE + spare * 0.4 && far <= max - spare + stretch;
     };
     let need = 0;
     if (!ok(0)) {
@@ -1001,7 +1003,22 @@ export class Hands {
           h.shift.set(0, 0);
           h.shiftWas.set(0, 0);
         } else {
-          if (!h.flying) {
+          if (!h.flying && g.planted) {
+            // Apoyada de verdad: la mano está donde empuja la física (Juan,
+            // 2026-12-11: quedaban en lugares donde no hacían la fuerza).
+            // El punto de la física está en coordenadas de la piedra.
+            this.tmpD.set(g.local.x, g.local.y, g.local.z).normalize().applyQuaternion(rock.quaternion);
+            this.surface(rock, this.tmpD, this.tmpW);
+            // Corriéndose a otro lugar (un gesto, quieto): lo que lleve corrido.
+            if (h.shift.x || h.shift.y) this.tmpW.add(this.tmpD.set(h.shift.x, h.shift.y, 0).applyQuaternion(this.group.quaternion));
+            h.shiftWas.copy(h.shift);
+            // Si el brazo no llega, el cuerpo se echa hacia ella (más abajo,
+            // leanFor): la mano no se corre de donde empuja.
+            astray = !this.place(i, rock, this.tmpW, dir, 0, PLANT_STRETCH);
+            h.stick.copy(dir).applyQuaternion(toRock);
+            h.drag = 0;
+            // Cuando la física la suelte, da el paso (abajo, con stepDue).
+          } else if (!h.flying) {
             this.surface(rock, this.tmpD.copy(h.stick).applyQuaternion(rock.quaternion), this.tmpW);
             // Corriéndose a otro lugar (un gesto, quieto).
             const mx = h.shift.x - h.shiftWas.x, my = h.shift.y - h.shiftWas.y;
@@ -1015,7 +1032,7 @@ export class Hands {
             if ((h.stepDue || h.drag > DRAG_MAX) && !o.flying && o.touching) {
               this.surface(rock, dir, this.tmpW);
               const to = this.tmpN;
-              this.place(i, rock, this.homeOf(i, g, this.tmpD), to, STEP_SPARE);
+              this.place(i, rock, this.homeOf(i, g, this.tmpD), to, 0, PLANT_STRETCH);
               if (this.surface(rock, to, this.tmpP2).distanceTo(this.tmpW) > STEP_MIN) {
                 h.flying = true;
                 h.flyT = 0;
@@ -1027,8 +1044,9 @@ export class Hands {
           }
           if (h.flying) {
             // Si la piedra se viene, vuelve de golpe (como en push.ts).
-            h.flyT = Math.min(1, h.flyT + (dt * (s.rockSpeedAlong < -0.1 ? 2 : 1)) / P.regripTime);
-            astray = !this.place(i, rock, this.homeOf(i, g, this.tmpD), dir, STEP_SPARE);
+            // Va a donde la va a apoyar la física, y llega cuando ella (push.ts).
+            h.flyT = Math.min(1, h.flyT + (dt * (s.rockSpeedAlong < -0.1 ? 3 : 1)) / P.regripTime);
+            astray = !this.place(i, rock, this.homeOf(i, g, this.tmpD), dir, 0, PLANT_STRETCH);
             const e = smoothstep(0, 1, h.flyT);
             const a = this.group.localToWorld(this.tmpP2.copy(h.liftFrom)).sub(rock.position);
             const r = a.length();
