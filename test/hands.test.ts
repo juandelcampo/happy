@@ -180,3 +180,58 @@ describe('las manos, siempre por afuera de la piedra', () => {
     assert.ok(head > 0.12, `los ojos, a ${(head * 100).toFixed(0)} cm de la piedra`);
   });
 });
+
+describe('mirándose las palmas, la sombra también las sube', () => {
+  it('caminando y en la piedra, las manos de la sombra van con las que se ven', async () => {
+    const fs = await import('node:fs');
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const { ShadowBody } = await import('../src/player/shadowBody.ts');
+    const { simWalking } = await import('./harness.ts');
+    const { heightAt } = await import('../src/world/terrain.ts');
+    await useTerrain('ramp');
+    const rock = await loadRock();
+    const rig = ArmRig.fromModel(await loadGlb('public/models/arms.glb'));
+    const cb = fs.readFileSync('public/models/character.glb');
+    const character = await new GLTFLoader().parseAsync(cb.buffer.slice(cb.byteOffset, cb.byteOffset + cb.byteLength), '');
+    for (const atRock of [false, true]) {
+      const hands = new Hands(rig), cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 500);
+      const scene = new THREE.Scene();
+      const sun = new THREE.DirectionalLight();
+      sun.castShadow = true;
+      sun.position.set(-20, 30, 10);
+      scene.add(cam, hands.group, rock, sun, sun.target);
+      const sb = new ShadowBody(false);
+      sb.useModel(character);
+      scene.add(sb.group);
+      const sim = atRock ? simAtRock(0, 30) : simWalking(0, 6, 0, 80, 0);
+      const { s, ph } = sim;
+      if (atRock) {
+        for (let k = 0; k < 20; k++) ph.world.step();
+        placeAtRock(s, ph, s.lookYaw);
+      }
+      const B = (sb as unknown as { rig: { bones: Record<string, THREE.Bone> } }).rig.bones;
+      const before = [0, 0], top = [0, 0];
+      for (let f = 0; f < 30 * 27; f++) {
+        frame(sim, idle());
+        const t = ph.rock.translation(), q = ph.rock.rotation();
+        rock.position.set(t.x, t.y, t.z);
+        rock.quaternion.set(q.x, q.y, q.z, q.w);
+        rock.updateMatrixWorld();
+        placeCamera(cam, s, f * DT, DT, hands.lean, hands.dip, hands.climbLean, hands.rise);
+        cam.updateMatrixWorld();
+        hands.idle += DT; // sin tocar nada (main.ts)
+        hands.update(cam, s, rock, DT, f * DT);
+        hands.group.updateMatrixWorld(true);
+        sb.update(s, cam, rock, DT, hands.leading ? hands.group : null, hands.ownShadow, hands.ownShadow || hands.looking >= 0.01);
+        sb.group.updateMatrixWorld(true);
+        const g = heightAt(s.pos.x, s.pos.z);
+        const y = [B.hand_l, B.hand_r].map((h) => h.getWorldPosition(new THREE.Vector3()).y - g);
+        if (hands.looking < 0.01 && top[0] === 0) y.forEach((v, i) => (before[i] = v));
+        if (hands.looking > 0.9) y.forEach((v, i) => (top[i] = Math.max(top[i], v)));
+      }
+      const where = atRock ? 'en la piedra' : 'caminando';
+      assert.ok(top[0] > 0, `${where}: no se miró las palmas`);
+      for (const i of [0, 1]) assert.ok(top[i] > before[i] + 0.25, `${where}: la mano ${i ? 'derecha' : 'izquierda'} de la sombra no sube (${before[i].toFixed(2)} → ${top[i].toFixed(2)} m)`);
+    }
+  });
+});

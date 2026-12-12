@@ -1217,8 +1217,10 @@ export class ShadowBody {
    * están agarradas. `arms`: los brazos de primera persona, yendo a
    * apoyarse, apoyados o soltando: los del cuerpo los siguen del hombro a
    * la muñeca. `armsCast`: la mano y los dedos de la sombra son los de ellos.
+   * `armsLead`: sin la piedra, los brazos van a ellos (las que hacen sombra,
+   * o mirándose las palmas, que suben a la cara aunque no la hagan).
    */
-  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, arms: THREE.Object3D | null = null, armsCast = true): void {
+  update(s: PlayerState, cam: THREE.Camera, rock: THREE.Object3D, dt: number, arms: THREE.Object3D | null = null, armsCast = true, armsLead = armsCast): void {
     this.useRock(rock);
     const rig = this.rig;
     if (!rig) {
@@ -1396,7 +1398,7 @@ export class ShadowBody {
     B.hand_l.scale.setScalar(1);
     B.hand_r.scale.setScalar(1);
     const fp = arms ? this.firstPersonArms(arms) : null;
-    this.grip += ((contact || (fp && armsCast) ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 8));
+    this.grip += ((contact || (fp && armsLead) ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 8));
     if (fp && this.grip > 0.001) {
       fp.upperarm_l.getWorldPosition(_m1).add(fp.upperarm_r.getWorldPosition(_m2)).multiplyScalar(0.5);
       B.upperarm_l.getWorldPosition(_m2).add(B.upperarm_r.getWorldPosition(_m3)).multiplyScalar(0.5);
