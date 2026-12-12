@@ -137,6 +137,21 @@ test('mirando abajo, los pies quedan fuera de cuadro (la sombra entra desde el b
     assert.ok(ndc.y < -1, `pitch ${pitch}: los pies se ven (y en pantalla ${ndc.y.toFixed(2)})`);
     assert.ok(feet.distanceTo(new THREE.Vector3()) < 1.6, `pitch ${pitch}: el cuerpo se fue demasiado lejos`);
   }
+  // Bajando una duna empinada (35°) y mirando atrás y abajo, a la cara que
+  // sube: detrás de la cámara el suelo está más bajo. Con el suelo supuesto
+  // plano los pies llegaban al borde de abajo (y en pantalla −0,94).
+  const tan = Math.tan(THREE.MathUtils.degToRad(35));
+  setTerrain({ heightAt: (_x: number, z: number) => -z * tan } as never); // sube hacia -Z, adonde se mira
+  try {
+    const w = setup();
+    w.sun.position.set(0, 15, -25);
+    run(w, standing(0.5, -1.45));
+    const root = w.sb.group.children.find((c) => !(c as THREE.Light).isLight && c.type !== 'Object3D')!;
+    const ndc = root.getWorldPosition(new THREE.Vector3()).project(w.cam);
+    assert.ok(ndc.y < -1.05, `duna: los pies llegan al borde (y en pantalla ${ndc.y.toFixed(2)})`);
+  } finally {
+    setTerrain({ heightAt: () => 0 } as never);
+  }
   // Mirando al frente el cuerpo no se corre.
   const w = setup();
   run(w, standing(0.5, -0.2));

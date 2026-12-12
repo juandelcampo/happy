@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { heightAt } from '../world/terrain.ts';
+import { heightAt, terrainOrNull } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
 // No escribe color ni profundidad: invisible en la imagen, pero el pase de
@@ -1625,7 +1625,11 @@ export class ShadowBody {
     const eye = cam.position.y - root.y;
     if (eye <= 0.2) return;
     // Dónde toca el suelo ese borde, adelante (+) o detrás (−) de la cámara.
-    const edge = (eye * Math.cos(a)) / Math.sin(a);
+    // El suelo de verdad, no uno plano a la altura de los pies: bajando una
+    // duna y mirando hacia atrás y abajo (a la sombra, en la cara que sube),
+    // el suelo detrás de la cámara está más bajo, el borde toca más lejos y
+    // la sombra cortada en los tobillos quedaba a la vista.
+    const edge = groundEdge(cam.position, fx, fz, a) ?? (eye * Math.cos(a)) / Math.sin(a);
     // Sin pies, pero cerca del tobillo la pierna es fina y su sombra, blanda,
     // se esfuma antes de llegar: con solo el grosor del tobillo (12 cm) la
     // pierna de adelante terminaba a la vista antes del borde.
@@ -1720,4 +1724,28 @@ export class ShadowBody {
     const e = Math.asin(THREE.MathUtils.clamp(_v.y, 0.05, 0.995));
     L.shadow.radius = Math.min(10, Math.tan(e));
   }
+}
+
+/**
+ * Hasta dónde, adelante (+) o detrás (−) de la cámara y medido en la mirada
+ * horizontal (fx, fz), toca el suelo el rayo que baja `a` rad bajo el
+ * horizonte. null si no lo toca en 40 m (lejos: no hace falta correr nada).
+ */
+function groundEdge(eye: THREE.Vector3, fx: number, fz: number, a: number): number | null {
+  if (!terrainOrNull()) return null;
+  const h = Math.cos(a), dy = -Math.sin(a);
+  const above = (t: number) => eye.y + dy * t - heightAt(eye.x + fx * h * t, eye.z + fz * h * t);
+  if (above(0) <= 0) return null;
+  const STEP = 0.25;
+  for (let t = STEP, prev = 0; t <= 40; prev = t, t += STEP) {
+    if (above(t) > 0) continue;
+    let lo = prev, hi = t;
+    for (let i = 0; i < 6; i++) {
+      const m = (lo + hi) / 2;
+      if (above(m) > 0) lo = m;
+      else hi = m;
+    }
+    return ((lo + hi) / 2) * h;
+  }
+  return null;
 }
