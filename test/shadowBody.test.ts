@@ -581,3 +581,30 @@ test('al írsele la piedra con envión, la sombra da los pasos (quieta, patinaba
   }
   assert.ok(apart > 0.3, `los pies se abren: ${apart.toFixed(2)} m`);
 });
+
+test('la carrera entra de a poco, y trabado (con la tecla de correr) no corre en el lugar', () => {
+  const w = setup();
+  const s = standing(0, 0);
+  const W = () => (w.sb as unknown as { weights: Record<string, number> }).weights;
+  const dt = 1 / 60;
+  const at: Record<string, number>[] = [];
+  for (let i = 0; i < 60 * 7; i++) {
+    const t = i * dt;
+    if (t >= 1) s.running += (1 - s.running) * (1 - Math.exp(-dt * 3)); // como walk.ts
+    const v = t >= 5 ? 0.15 : 1.4 + 2.1 * s.running;
+    s.pos.z -= v * dt;
+    s.stepPhase += ((v * dt) / (0.7 + 0.5 * s.running)) * Math.PI;
+    w.cam.position.set(s.pos.x, EYE, s.pos.z);
+    w.cam.updateMatrixWorld();
+    w.sb.update(s, w.cam, w.rock, dt);
+    at[i] = { ...W() };
+  }
+  const run = (i: number) => at[i].jog + at[i].sprint;
+  // Medio segundo después de apretar, todavía camina (ya va a 3 m/s).
+  assert.ok(run(90) < 0.1, `a 0,5 s ya corre: ${run(90).toFixed(2)}`);
+  // Al segundo, trote y no sprint; a los tres, lanzado.
+  assert.ok(run(120) > 0.1 && at[120].sprint < 0.05, `al segundo: trote ${at[120].jog.toFixed(2)}, sprint ${at[120].sprint.toFixed(2)}`);
+  assert.ok(at[240].sprint > 0.3, `a los 3 s, sprint ${at[240].sprint.toFixed(2)}`);
+  // Trabado, en menos de un segundo ya no corre.
+  assert.ok(run(345) < 0.05, `trabado sigue corriendo: ${run(330).toFixed(2)}`);
+});

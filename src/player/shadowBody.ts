@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { P } from '../config.ts';
 import { heightAt, terrainOrNull } from '../world/terrain.ts';
 import type { PlayerState } from './state.ts';
 
@@ -118,6 +119,10 @@ const TURN_MAX = 1.22, BACK_FROM = 1.75;
  * pecho); con algo de caminata, al mismo paso, se calman.
  */
 const RUN_CALM = 0.35;
+/** Al arrancar a correr, cuánto de caminata (un trote suave): baja a RUN_CALM con la velocidad. */
+const RUN_CALM_START = 0.75;
+/** Cuánto tarda en ir entrando la carrera (1/s), y en irse si algo frena. */
+const RUN_IN = 1.5, RUN_OUT = 6;
 /**
  * Suavizado de la pose (1/s): cada hueso sigue a la animación con ~1/30 s
  * de atraso. Las animaciones vienen a 30 cuadros por segundo, en línea
@@ -632,6 +637,8 @@ export class ShadowBody {
   private rig: Rig | null = null;
   private weights: Record<Clip, number> = { idle: 1, walk: 0, jog: 0, sprint: 0, push: 0, kneel: 0 };
   private speed = 0; // m/s del cuerpo, suavizada
+  /** 0..1: cuánto corre el cuerpo (ver update: la velocidad real, no la tecla). */
+  private runK = 0;
   /** Dónde apoya cada pie (izquierdo, derecho) en caminar, trotar y correr. */
   private falls = {} as Record<Gait, [number, number]>;
   /** Lo mismo para caminar de espaldas: donde se despega cada pie. */
@@ -1225,6 +1232,19 @@ export class ShadowBody {
     }
     this.lastPos = { x: s.pos.x, z: s.pos.z };
 
+    // Cuánto corre: lo que de verdad avanza, entre el paso de caminar y el de
+    // correr (con el cansancio, como en walk.ts), y solo si se quiere correr.
+    // Antes lo decía la tecla, y en medio segundo pasaba de caminar tranquilo
+    // a la carrera sacada; y trabado contra algo seguía corriendo en el lugar.
+    // Entra de a poco (caminata larga, trote suave, trote, carrera) y se va
+    // enseguida si algo frena.
+    {
+      const ss = THREE.MathUtils.smoothstep;
+      const f = 1 - 0.3 * s.fatigue, wv = P.walkSpeed * f, rv = P.runSpeed * f;
+      const to = ss(s.running, 0.05, 0.9) * ss(this.speed, wv + 0.1 * (rv - wv), wv + 0.8 * (rv - wv));
+      this.runK += (to - this.runK) * (1 - Math.exp(-dt * (to > this.runK ? RUN_IN : RUN_OUT)));
+    }
+
     // Hacia dónde mira el cuerpo. Caminando, hacia donde va (de costado se
     // gira, de espaldas camina al revés) y la cabeza mira con la cámara.
     let turnTo = 0;
@@ -1249,16 +1269,18 @@ export class ShadowBody {
     }
     else if (s.phase === 'walking' || s.phase === 'slipping') {
       // (Al írsele la piedra, unos pasos más con el envión: quieto, patinaba.)
-      // Caminar o correr lo dice el juego (s.running, que también alarga el
-      // paso), sin umbrales que salten; corriendo, sprint o trote según la
-      // velocidad. Todas van al mismo paso: se mezclan sin tijeras.
+      // Caminar o correr: runK (arriba), sin umbrales que salten. Al arrancar
+      // la carrera lleva mucho de caminata (trote suave) y se suelta con la
+      // velocidad; el sprint, solo ya lanzado. Todas van al mismo paso: se
+      // mezclan sin tijeras.
       const ss = THREE.MathUtils.smoothstep;
       const move = ss(this.speed, 0.1, 0.35);
-      const run = ss(s.running, 0.2, 0.8);
-      const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO);
-      want.walk = move * (1 - run + run * RUN_CALM);
-      want.jog = move * run * (1 - RUN_CALM) * (1 - sprint);
-      want.sprint = move * run * (1 - RUN_CALM) * sprint;
+      const run = this.runK;
+      const calm = RUN_CALM + (RUN_CALM_START - RUN_CALM) * (1 - run);
+      const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO) * ss(run, 0.6, 1);
+      want.walk = move * (1 - run + run * calm);
+      want.jog = move * run * (1 - calm) * (1 - sprint);
+      want.sprint = move * run * (1 - calm) * sprint;
       want.idle = 1 - move;
     } else want.idle = 1;
     const k = 1 - Math.exp(-dt * 8);
@@ -1403,7 +1425,7 @@ export class ShadowBody {
       _c.set(0, 0, 1).transformDirection(rig.root.matrixWorld); // adelante
       const px = rig.root.position.x, pz = rig.root.position.z;
       const slope = Math.atan((heightAt(px + _c.x * 0.7, pz + _c.z * 0.7) - heightAt(px - _c.x * 0.7, pz - _c.z * 0.7)) / 1.4);
-      const want = UPRIGHT + RUN_LEAN * THREE.MathUtils.clamp(s.running, 0, 1) * (1 - this.weights.idle)
+      const want = UPRIGHT + RUN_LEAN * this.runK * (1 - this.weights.idle)
         + (slope > 0 ? Math.min(slope * UPHILL_LEAN, UPHILL_MAX) : Math.max(slope * DOWNHILL_LEAN, -DOWNHILL_MAX));
       this.lean += (want - this.lean) * (1 - Math.exp(-dt * 4));
       if (free > 0.001) {
@@ -1548,8 +1570,8 @@ export class ShadowBody {
     // o escalando, el maniquí.
     if (this.own) {
       const W = this.weights;
-      const own = W.walk * (1 - THREE.MathUtils.smoothstep(s.running, 0.2, 0.8)) + W.idle;
-      const all = own + W.jog + W.sprint + W.push + W.kneel + W.walk * THREE.MathUtils.smoothstep(s.running, 0.2, 0.8);
+      const own = W.walk * (1 - this.runK) + W.idle;
+      const all = own + W.jog + W.sprint + W.push + W.kneel + W.walk * this.runK;
       const free = (1 - this.grip) * (1 - THREE.MathUtils.clamp(s.climbT, 0, 1));
       this.ownW = (own / Math.max(1e-3, all)) * free;
       this.ownTorso = Math.max(this.ownW, OWN_TORSO_RUN * free);
