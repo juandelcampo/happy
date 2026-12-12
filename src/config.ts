@@ -48,9 +48,9 @@ export const P = {
   reachRise: 0.22, // m: lo más que se endereza y sube el cuerpo (puntas de pie) para llegar a manos altas
   handAboveCenter: -0.2, // m: las manos buscan apoyo al menos a esta altura respecto del centro de la piedra (negativo: debajo)
   pushAimAbove: 0.2, // m: apoyada debajo del centro, la mano empuja apuntando a esto por encima de él
-  regripDrift: 0.35, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
+  regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
   wristFace: 0, // la cara donde apoya una mano tiene que mirar al hombro al menos esto (coseno: 0 = 90°; la muñeca visible tiene su propio tope)
-  regripTime: 0.45, // s que tarda una mano en soltarse y apoyarse más abajo
+  regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo (más largo, cada cambio de apoyo hamaca la piedra: con W sola pasa escalones y se escapa en los resaltes)
   twistShare: 1, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
   twistPull: 1, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
   twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
