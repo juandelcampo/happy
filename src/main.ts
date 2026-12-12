@@ -1277,7 +1277,7 @@ async function main(): Promise<void> {
     hands.update(camera, s, world.rock, paused ? 0 : sdt, time);
     profiler.cpu('s:hands', false);
     profiler.cpu('s:shadowBody', true);
-    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.leading ? hands.group : null, hands.ownShadow);
+    shadowBody.update(s, camera, world.rock, paused ? 0 : sdt, hands.leading ? hands.group : null, hands.ownShadow, hands.ownShadow || hands.looking >= 0.01);
     profiler.cpu('s:shadowBody', false);
     profiler.cpu('s:inscriptions', true);
     inscriptions.update(camera, leash.intensity > 0.9);

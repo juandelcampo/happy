@@ -257,10 +257,12 @@ export class Hands {
   ownShadow = false;
   /** El cuerpo de la sombra lleva sus brazos a donde van estos (también llegando a la piedra y al soltarla). */
   leading = false;
+  /** 0..1: cuánto se está mirando las palmas (la sombra sube los brazos con ellas). */
+  looking = 0;
   /** Llegada de las manos a la piedra: 0 abajo, 1 apoyadas. */
   private reach = 0;
   private reachS = REACH_S;
-  /** Con la piedra agarrada, dejó de mirarla (o se mira las manos): la sombra la sigue sosteniendo hasta que vuelvan. */
+  /** Con la piedra agarrada, dejó de mirarla: la sombra la sigue sosteniendo hasta que vuelvan. Mirándose las palmas, en cambio, la sombra también las sube. */
   private away = false;
   private skin: THREE.MeshStandardMaterial;
   private tmpQ = new THREE.Quaternion();
@@ -782,6 +784,7 @@ export class Hands {
   update(cam: THREE.Camera, s: PlayerState, rock: THREE.Object3D, dt: number, time: number): void {
     const contact = s.phase === 'contact' || s.phase === 'engaging';
     const looking = this.updateLook(s, dt);
+    this.looking = looking;
     this.dip = smoothstep(0, 1, looking) * 0.19;
     // Recién perdida, los brazos la siguen (lossTarget) y después caen.
     const lost = s.phase === 'slipping';
@@ -1340,7 +1343,9 @@ export class Hands {
     // llegó a ella (hasta ahí, la del cuerpo): si no, se veían separadas.
     const there = contact ? this.reach > 0.6 && !this.away : climbing && this.lowered < 0.5;
     this.ownShadow = this.group.visible && there && looking < 0.01;
-    this.leading = !this.away && looking < 0.01 && (contact || this.group.visible);
+    // Mirándose las palmas, la sombra también: sube los brazos a la cara con
+    // ellas (antes seguía con los brazos colgando, o sosteniendo la piedra).
+    this.leading = (looking >= 0.01 || !this.away) && (contact || this.group.visible);
     this.rig?.setCastShadow(this.ownShadow);
     for (const h of this.hands) for (const c of h.palm.children) c.castShadow = this.ownShadow;
   }
