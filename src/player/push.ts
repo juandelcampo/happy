@@ -120,7 +120,8 @@ export function contactGap(slopeDeg: number): number {
 
 /** Puede agarrar la piedra desde donde está caminando. */
 export function canEngage(s: PlayerState, ph: Physics): boolean {
-  if (s.rockSpeed > 0.3 || s.tumble > 0 || s.lying > 0.3) return false;
+  // Mientras cede (recién soltada en lo empinado) siempre se la puede agarrar.
+  if ((s.rockSpeed > 0.3 && s.yieldT <= 0) || s.tumble > 0 || s.lying > 0.3) return false;
   const t = ph.rock.translation();
   const dx = t.x - s.pos.x, dz = t.z - s.pos.z;
   const dist = Math.hypot(dx, dz);
@@ -137,6 +138,10 @@ export function startEngage(s: PlayerState, ph: Physics, events: SimEvent[]): vo
   s.engageT = 0;
   s.yieldT = 0;
   s.holdT = 0;
+  // ¿Se le viene encima? Lo que traía caminando hacia ella, en subida.
+  const dx = t.x - s.pos.x, dz = t.z - s.pos.z;
+  const toward = (s.walkVX * dx + s.walkVZ * dz) / Math.max(1e-3, Math.hypot(dx, dz));
+  s.charge = toward > P.chargeFrom && !s.exhausted && groundSlope(t.x, t.z).deg >= P.landingDeg ? toward : 0;
   s.freeLook = false;
   events.push({ type: 'engage' });
 }
@@ -163,6 +168,7 @@ export function canCatch(s: PlayerState, ph: Physics): boolean {
 export function catchRock(s: PlayerState, ph: Physics, events: SimEvent[]): void {
   const speed = s.rockSpeed;
   startEngage(s, ph, events);
+  s.charge = 0; // atajarla es frenarla, no embestirla
   s.fatigue = Math.min(1, s.fatigue + 0.04 + 0.1 * (speed / P.catchSpeed));
   s.shake = Math.max(s.shake, 0.25 + 0.3 * (speed / P.catchSpeed));
   events.push({ type: 'catch', strength: speed / P.catchSpeed });
@@ -216,6 +222,19 @@ export function placeAtRock(s: PlayerState, ph: Physics, face?: number): void {
   s.running = 0;
   const target = contactTarget(s, ph);
   s.pos = { x: target.x, y: heightAt(target.x, target.z), z: target.z };
+}
+
+/** Llega embistiéndola: el cuerpo entero se mete, como el hombro, según lo rápido que venía. */
+function ram(s: PlayerState, events: SimEvent[]): void {
+  const f = smoothstep(P.chargeFrom, P.chargeFull, s.charge);
+  s.charge = 0;
+  s.heaveLoad = 0;
+  s.heaveK = lerp(P.chargeWeak, P.chargeStrong, f);
+  s.heaveT = s.heaveFor = P.heaveSeconds;
+  s.heaveSide = Math.floor(s.stepPhase / Math.PI) % 2 ? 1 : -1;
+  s.heaveRest = s.heaveT + P.heaveRest;
+  if (P.fatigueEnabled) s.fatigue = Math.min(1, s.fatigue + P.heaveCost * Math.max(0.5, Math.min(1, s.heaveK)));
+  events.push({ type: 'heave', strength: Math.min(1, s.heaveK) * (1 - s.weak) });
 }
 
 /**
@@ -358,6 +377,24 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
   if (s.phase === 'engaging') {
     s.engageT += dt;
     const target = contactTarget(s, ph);
+    if (s.charge > 0) {
+      // Embestida: no frena al llegar, entra con lo que traía.
+      const dx = target.x - s.pos.x, dz = target.z - s.pos.z, d = Math.hypot(dx, dz);
+      const step = s.charge * dt;
+      if (d <= step + 0.02 || s.engageT > 1.5) {
+        s.pos.x = target.x;
+        s.pos.z = target.z;
+        s.phase = 'contact';
+        ram(s, events);
+      } else {
+        s.pos.x += (dx / d) * step;
+        s.pos.z += (dz / d) * step;
+      }
+      s.pos.y = heightAt(s.pos.x, s.pos.z);
+      clampLook(s, dt, false);
+      s.pushing = s.pushL = s.pushR = false;
+      return;
+    }
     const k = 1 - Math.exp(-dt * 6);
     s.pos.x += (target.x - s.pos.x) * k;
     s.pos.z += (target.z - s.pos.z) * k;
@@ -374,8 +411,9 @@ export function updateContact(s: PlayerState, ph: Physics, intent: Intent, dt: n
     s.pushing = s.pushL = s.pushR = false;
     letGo(s);
     if (!s.onLanding) s.holdT = 5;
-    // En lo tendido queda asentada; en lo empinado, quieta un momento, y cede.
-    if (!s.seated && s.rockSpeed < 0.3) {
+    // En lo tendido queda asentada; en lo empinado cede enseguida, a la vista.
+    // También soltada en pleno empuje (para tomar envión).
+    if (!s.seated && s.rockSpeed < 0.6) {
       if (canSeat(ph)) {
         s.seated = true;
         events.push({ type: 'seat' });
@@ -1000,12 +1038,13 @@ export function applyRockForces(s: PlayerState, ph: Physics): void {
       rock.applyTorqueImpulse({ x: ax * tau, y: 0, z: az * tau }, true);
     }
   }
-  // Recién soltada en lo empinado: primero aguanta, y va cediendo cada vez
-  // más rápido. Hasta que se va de verdad se la puede volver a agarrar.
+  // Recién soltada en lo empinado: cede desde el primer momento (que no
+  // parezca que se queda), cada vez más rápido. Hasta que se va de verdad se
+  // la puede volver a agarrar, o embestir.
   if (unheld && s.yieldT > 0) {
     s.yieldT -= dt;
     const u = 1 - s.yieldT / P.yieldSeconds;
-    const most = P.yieldSpeed * smoothstep(0.15, 1, u);
+    const most = P.yieldSpeed * lerp(P.yieldStart, 1, smoothstep(0, 1, u));
     const a = rock.linvel(), b = rock.angvel(), speed = Math.hypot(a.x, a.y, a.z);
     const k = Math.min(1, most / Math.max(1e-4, speed));
     rock.setLinvel({ x: a.x * k, y: a.y * k, z: a.z * k }, true);

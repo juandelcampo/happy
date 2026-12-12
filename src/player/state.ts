@@ -179,6 +179,9 @@ export interface PlayerState {
   seated: boolean; // asentada: se queda sola donde está hasta que la vuelva a empujar
   seatT: number; // s que lleva quieta, sostenida sin empujar
   yieldT: number; // s que le quedan cediendo despacio, recién soltada en lo empinado
+  walkVX: number; // m/s caminando (0 quieto): con esto llega a la piedra
+  walkVZ: number;
+  charge: number; // m/s con los que se le viene encima (embestida); 0 si la agarra de parado
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
   slipT: number;
@@ -286,6 +289,9 @@ export function createPlayerState(): PlayerState {
     seated: false,
     seatT: 0,
     yieldT: 0,
+    walkVX: 0,
+    walkVZ: 0,
+    charge: 0,
     anchored: false,
     lastEscape: null,
     engageT: 0,

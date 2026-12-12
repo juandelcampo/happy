@@ -99,8 +99,17 @@ export const P = {
   // empinado cede despacio un rato, con tiempo de volver a agarrarla.
   seatMaxDeg: 18, // hasta esta pendiente se queda donde la dejan (0 = nunca)
   seatSeconds: 0.8, // s sosteniéndola quieta hasta que se asienta
-  yieldSeconds: 7, // s que tarda en irse del todo, soltada en lo más empinado
+  // Soltada en lo empinado no engaña (Juan, 2026-12-12): cede enseguida, a la
+  // vista, el rato justo para dar un paso atrás y embestirla.
+  yieldSeconds: 3.5, // s cediendo antes de irse del todo
   yieldSpeed: 0.22, // m/s a los que llega cediendo (a menos de 0,3 se la puede agarrar)
+  yieldStart: 0.4, // ... y desde el primer momento, esta parte de eso
+  // La embestida: llegar caminando o corriendo y agarrarla en subida es un
+  // empujón del cuerpo entero (como el hombro), más fuerte cuanto más rápido.
+  chargeFrom: 0.5, // m/s hacia ella: más despacio, la agarra sin embestir
+  chargeFull: 3, // m/s: corriendo, con todo
+  chargeWeak: 0.5, // fuerza del hombro (heaveK) al paso más lento que embiste
+  chargeStrong: 2, // ... y corriendo
   landingDeg: 4, // por debajo de esto, rellano
   holdDamping: 3, // sosteniendo: cuánto frenan las manos el retroceso (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene

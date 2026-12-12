@@ -180,8 +180,12 @@ export class DebugPanel {
     const de = g.addFolder('Dejar la piedra');
     de.add(P, 'seatMaxDeg', 0, 35, 1).name('se queda sola hasta (°)');
     de.add(P, 'seatSeconds', 0, 3, 0.1).name('se asienta tras (s)');
-    de.add(P, 'yieldSeconds', 0.1, 20, 0.5).name('empinado: aguanta (s)');
-    de.add(P, 'yieldSpeed', 0.05, 0.29, 0.01).name('... cediendo a (m/s)');
+    de.add(P, 'yieldSeconds', 0.1, 10, 0.1).name('empinado: cede durante (s)');
+    de.add(P, 'yieldSpeed', 0.05, 0.29, 0.01).name('... hasta (m/s)');
+    de.add(P, 'yieldStart', 0, 1, 0.05).name('... y al soltarla, esa parte');
+    de.add(P, 'chargeFrom', 0.2, 2, 0.05).name('embiste desde (m/s)');
+    de.add(P, 'chargeWeak', 0, 2, 0.05).name('embestida caminando');
+    de.add(P, 'chargeStrong', 0, 3, 0.05).name('embestida corriendo');
 
     const sh = g.addFolder('Hombro (Espacio)');
     sh.add(P, 'heaveForce', 0, 40000, 500).name('fuerza (N; 0 = no hay)');

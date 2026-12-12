@@ -36,6 +36,7 @@ function startEase(x: number, z: number): number {
 
 export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
   s.pitch = clamp(s.pitch, -1.3, 1.3);
+  s.walkVX = s.walkVZ = 0;
   const g = groundSlope(s.pos.x, s.pos.z, 0.6);
   const clickL = !!intent.handL && !s.prevHandL;
   const clickR = !!intent.handR && !s.prevHandR;
@@ -179,6 +180,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.pos.x = nx;
   s.pos.z = nz;
   s.pos.y = heightAt(nx, nz);
+  s.walkVX = vx;
+  s.walkVZ = vz;
   if (overEdge(s, y0, vx, vz, events)) return;
   s.surface = surfaceAt(nx, nz);
   advanceSteps(s, moved, events);
