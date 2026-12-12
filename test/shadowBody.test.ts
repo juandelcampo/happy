@@ -582,29 +582,32 @@ test('al írsele la piedra con envión, la sombra da los pasos (quieta, patinaba
   assert.ok(apart > 0.3, `los pies se abren: ${apart.toFixed(2)} m`);
 });
 
-test('la carrera entra de a poco, y trabado (con la tecla de correr) no corre en el lugar', () => {
+test('la carrera entra de a poco (la sacada, con todo el braceo, después de 5 s), y trabado no corre en el lugar', () => {
   const w = setup();
   const s = standing(0, 0);
-  const W = () => (w.sb as unknown as { weights: Record<string, number> }).weights;
+  const sb = w.sb as unknown as { weights: Record<string, number>; runFull: number };
   const dt = 1 / 60;
-  const at: Record<string, number>[] = [];
-  for (let i = 0; i < 60 * 7; i++) {
+  const at: (Record<string, number> & { full: number })[] = [];
+  for (let i = 0; i < 60 * 10; i++) {
     const t = i * dt;
     if (t >= 1) s.running += (1 - s.running) * (1 - Math.exp(-dt * 3)); // como walk.ts
-    const v = t >= 5 ? 0.15 : 1.4 + 2.1 * s.running;
+    const v = t >= 9 ? 0.15 : 1.4 + 2.1 * s.running;
     s.pos.z -= v * dt;
     s.stepPhase += ((v * dt) / (0.7 + 0.5 * s.running)) * Math.PI;
     w.cam.position.set(s.pos.x, EYE, s.pos.z);
     w.cam.updateMatrixWorld();
     w.sb.update(s, w.cam, w.rock, dt);
-    at[i] = { ...W() };
+    at[i] = { ...sb.weights, full: sb.runFull };
   }
   const run = (i: number) => at[i].jog + at[i].sprint;
+  const sec = (t: number) => Math.round((1 + t) * 60); // t s después de apretar
   // Medio segundo después de apretar, todavía camina (ya va a 3 m/s).
-  assert.ok(run(90) < 0.1, `a 0,5 s ya corre: ${run(90).toFixed(2)}`);
-  // Al segundo, trote y no sprint; a los tres, lanzado.
-  assert.ok(run(120) > 0.1 && at[120].sprint < 0.05, `al segundo: trote ${at[120].jog.toFixed(2)}, sprint ${at[120].sprint.toFixed(2)}`);
-  assert.ok(at[240].sprint > 0.3, `a los 3 s, sprint ${at[240].sprint.toFixed(2)}`);
+  assert.ok(run(sec(0.5)) < 0.1, `a 0,5 s ya corre: ${run(sec(0.5)).toFixed(2)}`);
+  // Al segundo, trote; a los tres, trote con los brazos tranquilos, sin sprint.
+  assert.ok(run(sec(1)) > 0.1 && at[sec(1)].sprint < 0.05, `al segundo: trote ${at[sec(1)].jog.toFixed(2)}, sprint ${at[sec(1)].sprint.toFixed(2)}`);
+  assert.ok(at[sec(3)].sprint < 0.05 && at[sec(3)].full < 0.05, `a los 3 s: sprint ${at[sec(3)].sprint.toFixed(2)}, braceo ${at[sec(3)].full.toFixed(2)}`);
+  // Pasados los 5 s sin parar, la carrera sacada.
+  assert.ok(at[sec(7)].sprint > 0.3 && at[sec(7)].full > 0.95, `a los 7 s: sprint ${at[sec(7)].sprint.toFixed(2)}, braceo ${at[sec(7)].full.toFixed(2)}`);
   // Trabado, en menos de un segundo ya no corre.
-  assert.ok(run(345) < 0.05, `trabado sigue corriendo: ${run(330).toFixed(2)}`);
+  assert.ok(run(sec(8.75)) < 0.05, `trabado sigue corriendo: ${run(sec(8.75)).toFixed(2)}`);
 });

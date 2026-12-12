@@ -124,6 +124,12 @@ const RUN_CALM_START = 0.75;
 /** Cuánto tarda en ir entrando la carrera (1/s), y en irse si algo frena. */
 const RUN_IN = 1.5, RUN_OUT = 6;
 /**
+ * La carrera sacada (el braceo entero y el sprint) llega recién después de
+ * correr un rato sin parar (s): antes, los brazos van a RUN_ARM_CALM del
+ * vaivén. Parando, se vacía enseguida.
+ */
+const RUN_FULL_FROM = 3.5, RUN_FULL_AT = 5, RUN_ARM_CALM = 0.35;
+/**
  * Suavizado de la pose (1/s): cada hueso sigue a la animación con ~1/30 s
  * de atraso. Las animaciones vienen a 30 cuadros por segundo, en línea
  * recta de uno a otro, y la carrera cambia de golpe la velocidad del pie:
@@ -639,6 +645,9 @@ export class ShadowBody {
   private speed = 0; // m/s del cuerpo, suavizada
   /** 0..1: cuánto corre el cuerpo (ver update: la velocidad real, no la tecla). */
   private runK = 0;
+  /** s corriendo sin parar (ver RUN_FULL_FROM), y de 0 a 1 cuánto de la carrera sacada. */
+  private runT = 0;
+  private runFull = 0;
   /** Dónde apoya cada pie (izquierdo, derecho) en caminar, trotar y correr. */
   private falls = {} as Record<Gait, [number, number]>;
   /** Lo mismo para caminar de espaldas: donde se despega cada pie. */
@@ -1030,16 +1039,18 @@ export class ShadowBody {
       // abiertos y sin la misma trayectoria en cada vuelta. Cada uno va con la
       // pierna de enfrente (apoya el izquierdo: el derecho adelante).
       const A = RUN_ARM, T = this.clock, R = RUN_RAGGED;
+      // Cuánto del braceo: poco al principio, entero después de un rato.
+      const big = RUN_ARM_CALM + (1 - RUN_ARM_CALM) * this.runFull;
       // Algo que no se repite: sumas de senos de períodos sin múltiplo común.
       const wob = (a: number) => 0.6 * Math.sin(T * 0.73 + a) + 0.4 * Math.sin(T * 1.91 + 2.3 * a);
       // El torso se ladea con cada paso, un poco distinto cada vez.
-      turnWorld(B.spine_02, fwd, -0.07 * Math.sin(cyc) * (1 + R * wob(5)) * run);
-      turnWorld(B.spine_03, up, 0.08 * Math.cos(cyc - 0.35) * (1 + R * wob(7)) * run);
+      turnWorld(B.spine_02, fwd, -0.07 * Math.sin(cyc) * (1 + R * wob(5)) * run * big);
+      turnWorld(B.spine_03, up, 0.08 * Math.cos(cyc - 0.35) * (1 + R * wob(7)) * run * big);
       ([['l', -1], ['r', 1]] as const).forEach(([k, me]) => {
         const sw = me * Math.cos(cyc - 0.35); // 1: adelante, −1: atrás
         const amp = 1 + R * wob(me);
-        const ang = (sw > 0 ? sw * A.fwd : sw * A.back) * amp;
-        const out = A.out + A.flail * (0.5 + 0.5 * Math.sin(cyc * 2 + (me > 0 ? 0.7 : 2.1)) + 0.5 * wob(3 + me));
+        const ang = (sw > 0 ? sw * A.fwd : sw * A.back) * amp * big;
+        const out = A.out + A.flail * big * (0.5 + 0.5 * Math.sin(cyc * 2 + (me > 0 ? 0.7 : 2.1)) + 0.5 * wob(3 + me));
         const sideOut = left.clone().multiplyScalar(k === 'l' ? 1 : -1);
         const up_ = B[`upperarm_${k}`], low = B[`lowerarm_${k}`], hand = B[`hand_${k}`];
         // El brazo: colgando, girado adelante/atrás y separado del cuerpo.
@@ -1047,7 +1058,7 @@ export class ShadowBody {
         _m1.copy(low.getWorldPosition(_m2)).sub(up_.getWorldPosition(_m4));
         aimToward(up_, _m1, _m3, run);
         // El antebrazo: doblado hacia adelante y arriba, más cuanto más adelante va.
-        const bend = A.elbow + A.elbowSwing * sw + 0.35 * R * wob(11 + me);
+        const bend = A.elbow + (A.elbowSwing * sw + 0.35 * R * wob(11 + me)) * big;
         _m3.copy(up).multiplyScalar(-Math.cos(ang + bend)).addScaledVector(fwd, Math.sin(ang + bend)).addScaledVector(sideOut, 0.5 * Math.sin(out) - Math.sin(A.cross * Math.max(0, sw))).normalize();
         _m1.copy(hand.getWorldPosition(_m2)).sub(low.getWorldPosition(_m4));
         aimToward(low, _m1, _m3, run);
@@ -1243,6 +1254,8 @@ export class ShadowBody {
       const f = 1 - 0.3 * s.fatigue, wv = P.walkSpeed * f, rv = P.runSpeed * f;
       const to = ss(s.running, 0.05, 0.9) * ss(this.speed, wv + 0.1 * (rv - wv), wv + 0.8 * (rv - wv));
       this.runK += (to - this.runK) * (1 - Math.exp(-dt * (to > this.runK ? RUN_IN : RUN_OUT)));
+      this.runT = this.runK > 0.5 ? this.runT + dt : Math.max(0, this.runT - dt * 4);
+      this.runFull = ss(this.runT, RUN_FULL_FROM, RUN_FULL_AT);
     }
 
     // Hacia dónde mira el cuerpo. Caminando, hacia donde va (de costado se
@@ -1277,7 +1290,7 @@ export class ShadowBody {
       const move = ss(this.speed, 0.1, 0.35);
       const run = this.runK;
       const calm = RUN_CALM + (RUN_CALM_START - RUN_CALM) * (1 - run);
-      const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO) * ss(run, 0.6, 1);
+      const sprint = ss(this.speed, SPRINT_FROM, SPRINT_TO) * this.runFull;
       want.walk = move * (1 - run + run * calm);
       want.jog = move * run * (1 - calm) * (1 - sprint);
       want.sprint = move * run * (1 - calm) * sprint;
