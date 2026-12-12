@@ -89,7 +89,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
     if (overEdge(s, y0, s.slide.x, s.slide.z, events)) return;
     s.running = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
-    const grabbing = s.climb.some((h) => h.shown && !h.touch && h.move < 1);
+    const grabbing = s.climb.some((h) => h.shown && h.move < 1);
     if (!grabbing && (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2))) {
       startTumble(s, events);
       return;

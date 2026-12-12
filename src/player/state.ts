@@ -81,12 +81,11 @@ export interface ClimbHand {
   dur: number; // s que tarda en llegar
   shown: boolean; // escalando: la mano está en la ladera (agarrada o yendo)
   queued: boolean; // clic que espera a que la otra mano se agarre
-  touch: boolean; // caminando por lo muy empinado: solo apoya (se ve; no sostiene ni frena)
 }
 
 export function createClimbHand(): ClimbHand {
   const z = () => ({ x: 0, y: 0, z: 0 });
-  return { planted: false, at: z(), from: z(), move: 1, dur: 0.35, shown: false, queued: false, touch: false };
+  return { planted: false, at: z(), from: z(), move: 1, dur: 0.35, shown: false, queued: false };
 }
 
 export interface PlayerState {

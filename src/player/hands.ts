@@ -979,7 +979,7 @@ export class Hands {
         this.tmpW.y = Math.max(this.tmpW.y, drawnGround(this.tmpW.x, this.tmpW.z));
         groundNormal(this.tmpW.x, this.tmpW.z, this.tmpN);
         this.tmpW.addScaledVector(this.tmpN, SKIN + 0.02 + Math.sin(Math.PI * e) * 0.16);
-        h.touching = ch.planted || (ch.touch && ch.move >= 1);
+        h.touching = ch.planted;
         placed = true;
       } else if (contact && this.reach > 0) {
         // Siempre por afuera de la piedra. Apoyada, queda pegada a ella y
