@@ -20,7 +20,7 @@ export function aerobicNow(heat = weather().heat): number {
 }
 
 export function updateFatigue(s: PlayerState, dt: number): void {
-  if (s.phase !== 'walking') s.running = 0;
+  if (s.phase !== 'walking') s.running = s.coastX = s.coastZ = 0;
   // En bajada se la retiene con el peso atrás: sin W, del todo; con W, cada vez
   // más a medida que se embala y tira de los brazos.
   const pull = s.pushing ? 0.3 + 0.7 * smoothstep(0.9, P.downhillLose, s.rockSpeedAlong) : 1;

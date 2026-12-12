@@ -41,6 +41,7 @@ export type SimEvent =
   | { type: 'hit'; strength: number; x?: number; z?: number; rock?: boolean }
   | { type: 'fall' } // se quedó sin suelo: cae al vacío
   | { type: 'getUp'; surface: string } // tirado, se empieza a levantar
+  | { type: 'handScrape'; side: number } // resbalando rápido, la mano raspa el suelo y no agarra
   | { type: 'trip' } // pierde pie en el suelo: empieza a rodar (el golpe viene al caer)
   | { type: 'climbGrip'; side: number } // escalando, se agarró una mano (0 izq, 1 der)
   | { type: 'footSlip'; surface: string } // empujando, resbaló un pie (mojado)
@@ -184,6 +185,9 @@ export interface PlayerState {
   yieldT: number; // s que le quedan cediendo despacio, recién soltada en lo empinado
   walkVX: number; // m/s caminando (0 quieto): con esto llega a la piedra
   walkVZ: number;
+  /** m/s: el envión al soltar después de correr (sigue unos pasos, frenando). */
+  coastX: number;
+  coastZ: number;
   charge: number; // m/s con los que se le viene encima (embestida); 0 si la agarra de parado
   anchored: boolean; // suelta en pendiente pero trabada: las manos descansan
   engageT: number;
@@ -295,6 +299,8 @@ export function createPlayerState(): PlayerState {
     yieldT: 0,
     walkVX: 0,
     walkVZ: 0,
+    coastX: 0,
+    coastZ: 0,
     charge: 0,
     anchored: false,
     lastEscape: null,

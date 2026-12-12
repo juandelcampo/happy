@@ -27,6 +27,13 @@ import { type Intent, type PlayerState, type SimEvent, clamp, smoothstep } from 
 
 const DEG = Math.PI / 180;
 const G = 9.81;
+/**
+ * Al soltar corriendo, el cuerpo no se clava: sigue con lo que traía y frena
+ * parejo (m/s²): de 3,5 m/s, ~1,7 m y un segundo, dos o tres pasos. Caminando
+ * (hasta ~1,2 veces el paso de caminar) se para como siempre.
+ */
+const RUN_STOP = 3.6;
+const COAST_FROM = 1.2;
 
 /** Grados de más que se caminan (y sin resbalar) cerca del comienzo. */
 function startEase(x: number, z: number): number {
@@ -62,7 +69,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
     s.lying = Math.max(0, s.lying - dt / P.getUpSeconds);
     // Ahí empieza a verse que se levanta (body.ts): el ripio bajo las manos y las rodillas.
     if (was > 0.5 && s.lying <= 0.5) events.push({ type: 'getUp', surface: surfaceAt(s.pos.x, s.pos.z) });
-    s.running = 0;
+    s.running = s.coastX = s.coastZ = 0;
     if (s.lying > 0.3) return;
   }
 
@@ -98,7 +105,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
     s.pos.z = nz;
     s.pos.y = heightAt(nx, nz);
     if (overEdge(s, y0, s.slide.x, s.slide.z, events)) return;
-    s.running = 0;
+    s.running = s.coastX = s.coastZ = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
     const grabbing = s.climb.some((h) => h.shown && h.move < 1);
     if (!grabbing && (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2))) {
@@ -130,6 +137,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
   if (len < 1e-3 || climbHolding(s)) {
     s.balk *= Math.exp(-dt * 3);
+    if (len < 1e-3 && !climbHolding(s)) coast(s, ph, dt, events);
+    else s.coastX = s.coastZ = 0;
     return;
   }
   wx /= len;
@@ -193,6 +202,40 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.pos.y = heightAt(nx, nz);
   s.walkVX = vx;
   s.walkVZ = vz;
+  // Lo que trae, para el envión al soltar (solo si venía corriendo).
+  const v = Math.hypot(vx, vz);
+  if (v > P.walkSpeed * COAST_FROM) {
+    s.coastX = vx;
+    s.coastZ = vz;
+  } else s.coastX = s.coastZ = 0;
+  if (overEdge(s, y0, vx, vz, events)) return;
+  s.surface = surfaceAt(nx, nz);
+  advanceSteps(s, moved, events);
+}
+
+/** Soltó corriendo: unos pasos más, frenando parejo (ver RUN_STOP). */
+function coast(s: PlayerState, ph: Physics, dt: number, events: SimEvent[]): void {
+  const v = Math.hypot(s.coastX, s.coastZ);
+  const nv = v - RUN_STOP * dt;
+  if (nv < 0.3) {
+    s.coastX = s.coastZ = 0;
+    return;
+  }
+  s.coastX *= nv / v;
+  s.coastZ *= nv / v;
+  const [nx, nz] = collide(s, ph, s.pos.x + s.coastX * dt, s.pos.z + s.coastZ * dt);
+  const moved = Math.hypot(nx - s.pos.x, nz - s.pos.z);
+  const vx = (nx - s.pos.x) / dt, vz = (nz - s.pos.z) / dt, y0 = s.pos.y;
+  // Si algo lo frenó, se queda con lo que de verdad avanzó.
+  if (moved < nv * dt * 0.98) {
+    s.coastX = vx;
+    s.coastZ = vz;
+  }
+  s.pos.x = nx;
+  s.pos.z = nz;
+  s.pos.y = heightAt(nx, nz);
+  s.walkVX = vx;
+  s.walkVZ = vz;
   if (overEdge(s, y0, vx, vz, events)) return;
   s.surface = surfaceAt(nx, nz);
   advanceSteps(s, moved, events);
@@ -232,6 +275,7 @@ function hit(s: PlayerState, events: SimEvent[], strength: number, rock = false)
 export function startTumble(s: PlayerState, events: SimEvent[], air = false): void {
   s.tumble = 1;
   s.lying = 1;
+  s.coastX = s.coastZ = 0;
   s.shake = Math.max(s.shake, air ? 0.3 : 0.7);
   releaseClimb(s);
   s.climbT = 0; // la vista ya es la del cuerpo que rueda
