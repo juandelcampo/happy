@@ -771,7 +771,7 @@ export class ProtoAudio {
 
   /** Se le va un pie para atrás en el barro: el pie que patina y el cuerpo
    *  que se ataja. */
-  footSlip(surface: string): void {
+  footSlip(surface: string, walking = false): void {
     // En lo negro no hay suelo: ni patina ni da un paso de más (sería un latido fuera de ritmo).
     if (this.away > 0.6) return;
     const now = this.ctx.currentTime;
@@ -783,7 +783,8 @@ export class ProtoAudio {
       });
     } else this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
     this.thump(0.12, 70, 0.12, 0.3, now + 0.18, this.out.cuerpo);
-    this.grunt(0.6, 0.8, 1.02, { urgent: true, effort: 0.7 });
+    // Caminando contra la ladera es más un resoplido que una queja.
+    this.grunt(walking ? 0.3 : 0.6, 0.8, 1.02, { urgent: true, effort: walking ? 0.5 : 0.7 });
   }
 
   /**
@@ -1775,6 +1776,18 @@ export class ProtoAudio {
   trip(): void {
     if (!this.samples || this.away > 0.6) return;
     this.play(this.samples.trip, 1, 0.95 + Math.random() * 0.1, { dest: this.out.pasos });
+  }
+
+  /** Resbalando rápido, la mano busca agarre y raspa: el ripio bajo la palma, sin golpe ni queja. */
+  handScrape(side: number, surface: string): void {
+    if (this.away > 0.6) return;
+    const now = this.ctx.currentTime, out = this.handOut(side);
+    for (let i = 0; i < 6; i++) this.grit(now + Math.random() * 0.12, 0.08, out);
+    if (!this.samples) return;
+    const sl = this.slidePick(0.05 + Math.random() * 0.2);
+    this.play(sl.buf, 0.3 * (0.85 + Math.random() * 0.3), (surface === 'rock' ? 1.2 : 1.05) * (0.94 + Math.random() * 0.12), {
+      offset: sl.offset, dur: 0.35, lowpass: surface === 'rock' ? 8000 : 5500, dest: out,
+    });
   }
 
   /** Se levanta del suelo: el ripio que se corre bajo las manos y las rodillas. */

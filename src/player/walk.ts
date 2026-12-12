@@ -185,7 +185,9 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   // Contra lo que no se sube caminando: el cuerpo se inclina, hace fuerza y
   // se le va un pie (se entiende que es la ladera, no un tope).
   if (balk > 0.6 && s.balk < 0.3) {
-    events.push({ type: 'footSlip', surface: s.surface });
+    events.push({ type: 'footSlip', surface: s.surface, walking: true });
+    s.stumble = 1;
+    s.stumbleSide = Math.random() < 0.5 ? -1 : 1;
     s.pos.x += g.downX * 0.06;
     s.pos.z += g.downZ * 0.06;
   }

@@ -1100,8 +1100,9 @@ async function main(): Promise<void> {
       } else if (e.type === 'fall') audio.fallOff();
       else if (e.type === 'trip') audio.trip();
       else if (e.type === 'getUp') audio.getUp(e.surface);
+      else if (e.type === 'handScrape') audio.handScrape(e.side, surfaceAt(s.pos.x, s.pos.z));
       else if (e.type === 'climbGrip') audio.handPlant(e.side, s.dirt[e.side], s.wound[e.side], 0);
-      else if (e.type === 'footSlip') audio.footSlip(e.surface);
+      else if (e.type === 'footSlip') audio.footSlip(e.surface, e.walking);
       else if (e.type === 'handSlip') audio.handSlip(e.side);
       else if (e.type === 'collapse') {
         audio.knocked();

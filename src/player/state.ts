@@ -44,7 +44,7 @@ export type SimEvent =
   | { type: 'handScrape'; side: number } // resbalando rápido, la mano raspa el suelo y no agarra
   | { type: 'trip' } // pierde pie en el suelo: empieza a rodar (el golpe viene al caer)
   | { type: 'climbGrip'; side: number } // escalando, se agarró una mano (0 izq, 1 der)
-  | { type: 'footSlip'; surface: string } // empujando, resbaló un pie (mojado)
+  | { type: 'footSlip'; surface: string; walking?: boolean } // resbaló un pie: empujando (mojado) o caminando contra lo que no se sube
   | { type: 'handSlip'; side: number } // empujando, resbaló una mano sobre la piedra mojada
   | { type: 'step'; surface: string; pushing: boolean; running: number };
 
@@ -170,6 +170,8 @@ export interface PlayerState {
   exhausted: boolean;
   spent: number; // 0..1: llegó al límite hace poco (se recupera más lento, agarra peor)
   footSlip: number; // 0..1: un pie resbaló (pierde fuerza un instante)
+  stumble: number; // 1→0 en ~0,8 s: caminando, se le fue un pie: el cuerpo se va adelante y abajo y se ataja
+  stumbleSide: number; // ±1: hacia dónde se tuerce al atajarse
   holdT: number; // segundos desde que se dejó de empujar en pendiente
   weak: number; // 0..1: flojera de este momento (cansado, la fuerza cae a ratos)
   collapsed: boolean; // cayó de rodillas (agotado, insistiendo)
@@ -285,6 +287,8 @@ export function createPlayerState(): PlayerState {
     exhausted: false,
     spent: 0,
     footSlip: 0,
+    stumble: 0,
+    stumbleSide: 1,
     holdT: 0,
     weak: 0,
     collapsed: false,
