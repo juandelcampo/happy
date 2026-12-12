@@ -312,3 +312,18 @@ describe('el hombro (Espacio)', () => {
     assert.ok(back(3) > -0.01);
   });
 });
+
+test('al soltar corriendo sigue unos pasos, frenando; caminando se para', () => {
+  for (const running of [true, false]) {
+    const sim = simWalking(0, 6, 0, 80, 0);
+    for (let t = 0; t < 3; t += DT) frame(sim, idle({ fwd: 1, run: running }));
+    const z0 = sim.s.pos.z;
+    let steps = 0;
+    for (let t = 0; t < 2; t += DT) steps += frame(sim, idle()).filter((e) => e.type === 'step').length;
+    const d = z0 - sim.s.pos.z;
+    if (running) {
+      assert.ok(d > 1 && d < 2.5, `corriendo, al soltar sigue ${d.toFixed(2)} m`);
+      assert.ok(steps >= 1 && steps <= 4, `${steps} pasos frenando`);
+    } else assert.ok(d < 0.05, `caminando, al soltar sigue ${d.toFixed(2)} m`);
+  }
+});

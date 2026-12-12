@@ -50,7 +50,7 @@ export const P = {
   pushAimAbove: 0.2, // m: apoyada debajo del centro, la mano empuja apuntando a esto por encima de él
   regripDrift: 0.25, // m que la piedra se lleva el apoyo (adelante o arriba) antes de que la mano se reacomode
   wristFace: 0, // la cara donde apoya una mano tiene que mirar al hombro al menos esto (coseno: 0 = 90°; la muñeca visible tiene su propio tope)
-  regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo
+  regripTime: 0.25, // s que tarda una mano en soltarse y apoyarse más abajo (más largo, cada cambio de apoyo hamaca la piedra: con W sola pasa escalones y se escapa en los resaltes)
   twistShare: 1, // girarla (clics): fracción de la fuerza de cada mano en el par (una empuja, la otra tira)
   twistPull: 1, // tirando hacia sí, una mano da esto × su fuerza máxima (agarra con los dedos)
   twistRise: 0.3, // s que tardan los brazos en cargar el giro (y en aflojarlo)
@@ -99,8 +99,17 @@ export const P = {
   // empinado cede despacio un rato, con tiempo de volver a agarrarla.
   seatMaxDeg: 18, // hasta esta pendiente se queda donde la dejan (0 = nunca)
   seatSeconds: 0.8, // s sosteniéndola quieta hasta que se asienta
-  yieldSeconds: 7, // s que tarda en irse del todo, soltada en lo más empinado
+  // Soltada en lo empinado no engaña (Juan, 2026-12-12): cede enseguida, a la
+  // vista, el rato justo para dar un paso atrás y embestirla.
+  yieldSeconds: 3.5, // s cediendo antes de irse del todo
   yieldSpeed: 0.22, // m/s a los que llega cediendo (a menos de 0,3 se la puede agarrar)
+  yieldStart: 0.4, // ... y desde el primer momento, esta parte de eso
+  // La embestida: llegar caminando o corriendo y agarrarla en subida es un
+  // empujón del cuerpo entero (como el hombro), más fuerte cuanto más rápido.
+  chargeFrom: 0.5, // m/s hacia ella: más despacio, la agarra sin embestir
+  chargeFull: 3, // m/s: corriendo, con todo
+  chargeWeak: 0.5, // fuerza del hombro (heaveK) al paso más lento que embiste
+  chargeStrong: 2, // ... y corriendo
   landingDeg: 4, // por debajo de esto, rellano
   holdDamping: 3, // sosteniendo: cuánto frenan las manos el retroceso (1/s)
   anchorMaxDeg: 22, // por encima de esto ninguna piedrita la sostiene
@@ -230,8 +239,13 @@ export const P = {
   stoneGrey: 0.85, // cuánto color pierde (0..1)
 
   // Sin la piedra, en lo empinado (player/walk.ts).
-  walkMaxDeg: 32, // hasta acá se camina (subiendo, cada vez más lento)
-  slideDeg: 35, // desde acá, sin agarre, se resbala ladera abajo
+  // A pie se llega a donde se llega con la piedra, ni más ni menos (Juan,
+  // 2026-12-12): así se tantea el camino antes de arrastrarla. La piedra sube
+  // empujada hasta ~44° (medido en la montaña del juego); más empinado ya es
+  // piedra (terrainMesh.ts: la textura de pared entra a los 37°). Con 48 se
+  // llegaba a pie adonde la piedra no; sin tope se caminaban paredes.
+  walkMaxDeg: 44, // hasta acá se camina (subiendo, cada vez más lento)
+  slideDeg: 43, // desde acá, sin agarre, se resbala ladera abajo
   slideFriction: 0.55, // roce al resbalar (mojado, menos)
   tumbleSpeed: 5.5, // m/s resbalando a partir de los que se cae rodando
   tumbleDeg: 48, // o cayendo por algo así de empinado

@@ -1,6 +1,7 @@
 // Caminar sin la piedra: para bajar a buscarla o rodearla. Y lo empinado:
 //
-// - Hasta P.walkMaxDeg se camina (subiendo, más lento). Más empinado hacia
+// - Hasta P.walkMaxDeg se camina (subiendo, más lento): hasta donde sube la
+//   piedra empujándola, para tantear el camino a pie. Más empinado hacia
 //   donde va, no se queda trabado: sigue la ladera de costado.
 // - Desde P.slideDeg, sin agarre, se resbala ladera abajo (mojado, más).
 // - Resbalando muy rápido, o por algo muy empinado, cae rodando: el cuerpo
@@ -26,6 +27,13 @@ import { type Intent, type PlayerState, type SimEvent, clamp, smoothstep } from 
 
 const DEG = Math.PI / 180;
 const G = 9.81;
+/**
+ * Al soltar corriendo, el cuerpo no se clava: sigue con lo que traía y frena
+ * parejo (m/s²): de 3,5 m/s, ~1,7 m y un segundo, dos o tres pasos. Caminando
+ * (hasta ~1,2 veces el paso de caminar) se para como siempre.
+ */
+const RUN_STOP = 3.6;
+const COAST_FROM = 1.2;
 
 /** Grados de más que se caminan (y sin resbalar) cerca del comienzo. */
 function startEase(x: number, z: number): number {
@@ -36,6 +44,7 @@ function startEase(x: number, z: number): number {
 
 export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: number, events: SimEvent[]): void {
   s.pitch = clamp(s.pitch, -1.3, 1.3);
+  s.walkVX = s.walkVZ = 0;
   const g = groundSlope(s.pos.x, s.pos.z, 0.6);
   const clickL = !!intent.handL && !s.prevHandL;
   const clickR = !!intent.handR && !s.prevHandR;
@@ -56,8 +65,11 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   // Tirado en el suelo (después de caer): se acomoda de espaldas y se levanta despacio.
   if (s.lying > 0) {
     settle(s, dt);
+    const was = s.lying;
     s.lying = Math.max(0, s.lying - dt / P.getUpSeconds);
-    s.running = 0;
+    // Ahí empieza a verse que se levanta (body.ts): el ripio bajo las manos y las rodillas.
+    if (was > 0.5 && s.lying <= 0.5) events.push({ type: 'getUp', surface: surfaceAt(s.pos.x, s.pos.z) });
+    s.running = s.coastX = s.coastZ = 0;
     if (s.lying > 0.3) return;
   }
 
@@ -69,7 +81,13 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const mu = P.slideFriction * (1 - 0.4 * wet);
   const th = g.deg * DEG;
   const ease = startEase(s.pos.x, s.pos.z);
-  if (!hanging && g.deg > P.slideDeg + ease) {
+  // En la arena (más llano que el tope), caminando hacia arriba o de costado
+  // no resbala: se sube a pie hasta donde empieza la piedra. Quieto o bajando, sí.
+  const fx0 = -Math.sin(s.lookYaw) * intent.fwd + Math.cos(s.lookYaw) * intent.strafe;
+  const fz0 = -Math.cos(s.lookYaw) * intent.fwd - Math.sin(s.lookYaw) * intent.strafe;
+  const l0 = Math.hypot(fx0, fz0);
+  const footing = g.deg < P.walkMaxDeg + ease && l0 > 1e-3 && sv0 < 0.6 && (fx0 * g.downX + fz0 * g.downZ) / l0 < 0.3;
+  if (!hanging && !footing && g.deg > P.slideDeg + ease) {
     const a = G * (Math.sin(th) - mu * Math.cos(th));
     s.slide.x += g.downX * Math.max(0.6, a) * dt;
     s.slide.z += g.downZ * Math.max(0.6, a) * dt;
@@ -87,7 +105,7 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
     s.pos.z = nz;
     s.pos.y = heightAt(nx, nz);
     if (overEdge(s, y0, s.slide.x, s.slide.z, events)) return;
-    s.running = 0;
+    s.running = s.coastX = s.coastZ = 0;
     // Muy rápido, o cayendo por algo muy empinado: rueda.
     const grabbing = s.climb.some((h) => h.shown && h.move < 1);
     if (!grabbing && (sv > P.tumbleSpeed || (g.deg > P.tumbleDeg && sv > 2))) {
@@ -119,6 +137,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.running += ((wantsRun ? 1 : 0) - s.running) * (1 - Math.exp(-dt * (wantsRun ? 3 : 5)));
   if (len < 1e-3 || climbHolding(s)) {
     s.balk *= Math.exp(-dt * 3);
+    if (len < 1e-3 && !climbHolding(s)) coast(s, ph, dt, events);
+    else s.coastX = s.coastZ = 0;
     return;
   }
   wx /= len;
@@ -136,7 +156,8 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   const maxGrade = Math.tan((P.walkMaxDeg + ease) * DEG);
   // Cerca del límite el paso se va solo hacia la línea más fácil, de a poco
   // (no hay pared invisible): se le saca lo que sube, más cuanto más empinado.
-  const k = smoothstep(maxGrade * 0.8, maxGrade * 1.1, grade);
+  // Empieza a desviarse cerca de lo que ya no sube la piedra (~41°).
+  const k = smoothstep(maxGrade * 0.9, maxGrade * 1.1, grade);
   let balk = 0;
   if (k > 0) {
     const up = -(wx * g.downX + wz * g.downZ); // cuánto apunta cuesta arriba
@@ -164,7 +185,9 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   // Contra lo que no se sube caminando: el cuerpo se inclina, hace fuerza y
   // se le va un pie (se entiende que es la ladera, no un tope).
   if (balk > 0.6 && s.balk < 0.3) {
-    events.push({ type: 'footSlip', surface: s.surface });
+    events.push({ type: 'footSlip', surface: s.surface, walking: true });
+    s.stumble = 1;
+    s.stumbleSide = Math.random() < 0.5 ? -1 : 1;
     s.pos.x += g.downX * 0.06;
     s.pos.z += g.downZ * 0.06;
   }
@@ -179,6 +202,42 @@ export function updateWalk(s: PlayerState, ph: Physics, intent: Intent, dt: numb
   s.pos.x = nx;
   s.pos.z = nz;
   s.pos.y = heightAt(nx, nz);
+  s.walkVX = vx;
+  s.walkVZ = vz;
+  // Lo que trae, para el envión al soltar (solo si venía corriendo).
+  const v = Math.hypot(vx, vz);
+  if (v > P.walkSpeed * COAST_FROM) {
+    s.coastX = vx;
+    s.coastZ = vz;
+  } else s.coastX = s.coastZ = 0;
+  if (overEdge(s, y0, vx, vz, events)) return;
+  s.surface = surfaceAt(nx, nz);
+  advanceSteps(s, moved, events);
+}
+
+/** Soltó corriendo: unos pasos más, frenando parejo (ver RUN_STOP). */
+function coast(s: PlayerState, ph: Physics, dt: number, events: SimEvent[]): void {
+  const v = Math.hypot(s.coastX, s.coastZ);
+  const nv = v - RUN_STOP * dt;
+  if (nv < 0.3) {
+    s.coastX = s.coastZ = 0;
+    return;
+  }
+  s.coastX *= nv / v;
+  s.coastZ *= nv / v;
+  const [nx, nz] = collide(s, ph, s.pos.x + s.coastX * dt, s.pos.z + s.coastZ * dt);
+  const moved = Math.hypot(nx - s.pos.x, nz - s.pos.z);
+  const vx = (nx - s.pos.x) / dt, vz = (nz - s.pos.z) / dt, y0 = s.pos.y;
+  // Si algo lo frenó, se queda con lo que de verdad avanzó.
+  if (moved < nv * dt * 0.98) {
+    s.coastX = vx;
+    s.coastZ = vz;
+  }
+  s.pos.x = nx;
+  s.pos.z = nz;
+  s.pos.y = heightAt(nx, nz);
+  s.walkVX = vx;
+  s.walkVZ = vz;
   if (overEdge(s, y0, vx, vz, events)) return;
   s.surface = surfaceAt(nx, nz);
   advanceSteps(s, moved, events);
@@ -218,6 +277,7 @@ function hit(s: PlayerState, events: SimEvent[], strength: number, rock = false)
 export function startTumble(s: PlayerState, events: SimEvent[], air = false): void {
   s.tumble = 1;
   s.lying = 1;
+  s.coastX = s.coastZ = 0;
   s.shake = Math.max(s.shake, air ? 0.3 : 0.7);
   releaseClimb(s);
   s.climbT = 0; // la vista ya es la del cuerpo que rueda
@@ -226,9 +286,9 @@ export function startTumble(s: PlayerState, events: SimEvent[], air = false): vo
   s.tw = { x: 0, y: 0, z: 0 };
   s.tumbleFlat = 0; // arranca parado: de canto
   s.hop = 0;
-  s.hopV = 1.2; // el primer golpe lo despega del suelo
-  if (air) events.push({ type: 'fall' });
-  else hit(s, events, 0.6);
+  s.hopV = 1.2; // pierde pie: se despega y el golpe es al llegar al suelo
+  s.hitDue = air ? 0 : 0.6;
+  events.push({ type: air ? 'fall' : 'trip' });
 }
 
 /**
@@ -256,13 +316,14 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   }
   const sv = Math.hypot(s.slide.x, s.slide.z);
 
-  // Golpes contra el terreno: más seguidos cuanto más rápido.
-  if (!air && Math.random() < dt * sv * 0.6) {
+  // Golpes contra el terreno: más seguidos cuanto más rápido. Despacio ya no
+  // pega tumbos: se arrastra (suena el roce, fallRun).
+  if (!air && sv > 2.5 && Math.random() < dt * sv * 0.6) {
     // Ninguno igual a otro: unos rozan y otros dan de lleno.
     const strength = clamp((sv / 7.5) * (0.5 + Math.random()), 0.15, 1);
-    s.shake = Math.max(s.shake, 0.35 + 0.45 * strength);
     s.fatigue = Math.min(1, s.fatigue + 0.01 * strength * (P.fatigueEnabled ? 1 : 0));
-    hit(s, events, strength);
+    // Un tumbo: lo despega, y el golpe (que se oye y sacude) es al caer de vuelta.
+    s.hitDue = Math.max(s.hitDue, strength);
     // Cada golpe le saca velocidad, lo desvía, lo tuerce y lo hace saltar.
     const turn = (Math.random() - 0.5) * 0.7;
     const c = Math.cos(turn), sn = Math.sin(turn);
@@ -339,11 +400,12 @@ function tumble(s: PlayerState, ph: Physics, g: { deg: number; downX: number; do
   s.hopV -= G * dt;
   s.hop += s.hopV * dt;
   if (s.hop <= 0) {
-    if (s.hopV < -2.2) {
+    if (s.hopV < -2.2 || s.hitDue > 0) {
       // A fondo desde unos 5 m.
-      const strength = clamp(-s.hopV / 10, 0.2, 1);
+      const strength = Math.max(s.hitDue, s.hopV < -2.2 ? clamp(-s.hopV / 10, 0.2, 1) : 0);
       s.shake = Math.max(s.shake, 0.4 + 0.5 * strength);
       hit(s, events, strength);
+      s.hitDue = 0;
     }
     s.hop = 0;
     // De muy alto no rebota como una pelota: el golpe se lo come.
@@ -398,6 +460,7 @@ function arrest(s: PlayerState): void {
   s.tumble = 0;
   s.lying = 0;
   s.hop = 0;
+  s.hitDue = 0;
   s.tw = { x: 0, y: 0, z: 0 };
   s.tumbleStill = 0;
 }

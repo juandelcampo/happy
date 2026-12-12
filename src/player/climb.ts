@@ -284,7 +284,7 @@ export function updateClimb(
         // Viene demasiado rápido: la mano raspa y no agarra.
         h.shown = false;
         s.wound[i] = Math.min(1, s.wound[i] + 0.02);
-        events.push({ type: 'hit', strength: 0.3 });
+        events.push({ type: 'handScrape', side: i });
       } else {
         h.planted = true;
         events.push({ type: 'climbGrip', side: i });

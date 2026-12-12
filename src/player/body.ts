@@ -20,7 +20,7 @@ export function aerobicNow(heat = weather().heat): number {
 }
 
 export function updateFatigue(s: PlayerState, dt: number): void {
-  if (s.phase !== 'walking') s.running = 0;
+  if (s.phase !== 'walking') s.running = s.coastX = s.coastZ = 0;
   // En bajada se la retiene con el peso atrás: sin W, del todo; con W, cada vez
   // más a medida que se embala y tira de los brazos.
   const pull = s.pushing ? 0.3 + 0.7 * smoothstep(0.9, P.downhillLose, s.rockSpeedAlong) : 1;
@@ -51,6 +51,7 @@ export function updateFatigue(s: PlayerState, dt: number): void {
         : -1 / (P.recoverRestSeconds * (terrainOrNull()?.restSlow ?? 1));
   }
   s.footSlip = Math.max(0, s.footSlip - dt / 0.6);
+  s.stumble = Math.max(0, s.stumble - dt / 0.8);
   // Recién llegado al límite, recuperarse cuesta más que si se paró antes.
   if (rate < 0) rate *= (1 - P.spentRecover * s.spent) * (1 - P.heatRecover * heat);
   s.fatigue = clamp(s.fatigue + rate * dt, 0, 1);
@@ -227,6 +228,10 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const buffet = (Math.sin(time * 7.3) + Math.sin(time * 11.9 + 1)) * 0.004 * gust;
   // Resbaló un pie: el cuerpo cae un poco y vuelve.
   const slipDrop = s.footSlip * s.footSlip * 0.08;
+  // Caminando, se le fue un pie: de golpe adelante y abajo (en ~0,12 s) y se
+  // ataja despacio. `lurch` 0..1.
+  const sp = 1 - s.stumble;
+  const lurch = s.stumble > 0 ? (sp < 0.15 ? Math.sin((sp / 0.15) * Math.PI * 0.5) : 1 - smoothstep(0.15, 1, sp)) : 0;
 
   // Sacudida de la caída.
   const sh = s.shake * s.shake;
@@ -277,11 +282,11 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
   const toStone = lunge + inLean - heaveBack * HEAVE_BACK + heaveIn * 0.06;
   const bx = s.phase === 'walking' ? fx : -Math.sin(s.bodyYaw);
   const bz = s.phase === 'walking' ? fz : -Math.cos(s.bodyYaw);
-  const fwd = s.balk * 0.1 + breathFwd;
+  const fwd = s.balk * 0.1 + breathFwd + lurch * 0.14;
   const walkBob = 1 - ct; // escalando, los pasos no mueven la vista: la mueven los brazos
   cam.position.set(
     s.pos.x + fx * fwd + bx * toStone + rx * (bobSide * walkBob + shift),
-    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - heaveDown - slipDrop - s.balk * 0.12 - give * 0.055,
+    s.pos.y + s.eye + inRise + bobY * walkBob + breath - strainDip - heaveDown - slipDrop - s.balk * 0.12 - give * 0.055 - lurch * 0.11,
     s.pos.z + fz * fwd + bz * toStone + rz * (bobSide * walkBob + shift),
   );
 
@@ -308,7 +313,7 @@ export function placeCamera(cam: THREE.PerspectiveCamera, s: PlayerState, time: 
     climbRoll = (-s.climbSway * 0.06 + Math.sin(s.climbHeave * Math.PI * 2) * 0.012 * (s.climbPull ? 1 : 0)) * ct;
   }
 
-  tmpEuler.set(s.pitch - dip - heaveLow * 0.07 + tremY + shY + breath * 0.5 - give * 0.02 + gb.pitch * gk * walkBob, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide + gb.roll * gk * walkBob, 'YXZ');
+  tmpEuler.set(s.pitch - dip - heaveLow * 0.07 + tremY + shY + breath * 0.5 - give * 0.02 + gb.pitch * gk * walkBob - lurch * 0.2, s.lookYaw + torsoYaw + tremX + shX, roll + shX * 0.5 + climbRoll + shivRoll + give * 0.03 * falterSide + gb.roll * gk * walkBob + lurch * 0.05 * s.stumbleSide, 'YXZ');
   cam.quaternion.setFromEuler(tmpEuler);
 
   // Rodando: la vista es la del cuerpo que rueda; tirado, se acomoda y al

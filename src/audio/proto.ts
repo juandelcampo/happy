@@ -51,6 +51,14 @@ interface Samples {
   run: AudioBuffer[];
   pant: AudioBuffer[];
   grunt: AudioBuffer[];
+  /** Ripio que se arrastra: ~2 s, arranca de golpe, se sostiene y se apaga. */
+  slide: AudioBuffer[];
+  /** El cuerpo que cae sobre el ripio: el golpe a ~0,1 s y la cola de piedritas. */
+  bodyHit: AudioBuffer;
+  /** El ripio que salta con el golpe: se suma al del cuerpo. */
+  gravelHit: AudioBuffer[];
+  /** Pierde pie: los pies que se enredan y raspan. */
+  trip: AudioBuffer;
 }
 
 interface ClickBank {
@@ -180,6 +188,7 @@ export class ProtoAudio {
   /** Cuánto llegan desde esos lugares ahora (0..1). */
   private cicadaNear = 1;
   private cicadaOn = false; // la primera vuelta la prende
+  private cicadaStarted = false; // ya hubo una tanda desde que clareó
   // Sucesos sueltos: una mosca de mañana, lobos lejanos de noche.
   private fly: { buf: AudioBuffer; trim: number } | null = null;
   private nextFly = 0;
@@ -372,14 +381,21 @@ export class ProtoAudio {
   private async loadSamples(): Promise<void> {
     try {
       const all = (names: string[]) => Promise.all(names.map((n) => this.loadBuffer(n)));
-      const [wind, walk, run, pant, grunt] = await Promise.all([
+      const [wind, walk, run, pant, grunt, slide, bodyHit, gravelHit, trip] = await Promise.all([
         this.loadBuffer('wind'),
         all(range('step_sand_walk', 8)),
         all(range('step_sand_run', 8)),
         all(range('pant_heavy', 3)),
         all(['grunt1', 'grunt2']),
+        all(['gravel-slide1', 'gravel-slide2', 'gravel-slide3', 'gravel-slide4']),
+        this.loadBuffer('gravel-body-hit'),
+        all(['gravel-hit1', 'gravel-hit2']),
+        this.loadBuffer('tropiezo'),
       ]);
-      this.samples = { wind, walk, run, pant, grunt };
+      this.samples = { wind, walk, run, pant, grunt, slide, bodyHit, gravelHit, trip };
+      this.bodyHitPeak = this.peakTime(bodyHit);
+      for (const b of gravelHit) this.hitPeak.set(b, this.peakTime(b));
+      for (const b of slide) this.slideStart.set(b, this.leadingSilence(b));
       this.harvestClicks([...walk, ...run]);
       for (const b of pant) {
         const env = this.envelope(b);
@@ -755,14 +771,20 @@ export class ProtoAudio {
 
   /** Se le va un pie para atrás en el barro: el pie que patina y el cuerpo
    *  que se ataja. */
-  footSlip(surface: string): void {
+  footSlip(surface: string, walking = false): void {
     // En lo negro no hay suelo: ni patina ni da un paso de más (sería un latido fuera de ritmo).
     if (this.away > 0.6) return;
     const now = this.ctx.currentTime;
     this.step(surface, true);
-    this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
+    if (this.samples) {
+      const sl = this.slidePick(0);
+      this.play(sl.buf, 0.5 * (0.85 + Math.random() * 0.3), 0.9 + Math.random() * 0.15, {
+        at: now + 0.02, offset: sl.offset, dur: 0.6, lowpass: surface === 'rock' ? 7000 : 4000, dest: this.out.pasos,
+      });
+    } else this.burst({ at: now + 0.02, dur: 0.28, gain: 0.07, type: 'bandpass', freq: 1100, freqEnd: 450, q: 0.7, attack: 0.03, dest: this.out.pasos });
     this.thump(0.12, 70, 0.12, 0.3, now + 0.18, this.out.cuerpo);
-    this.grunt(0.6, 0.8, 1.02, { urgent: true, effort: 0.7 });
+    // Caminando contra la ladera es más un resoplido que una queja.
+    this.grunt(walking ? 0.3 : 0.6, 0.8, 1.02, { urgent: true, effort: walking ? 0.5 : 0.7 });
   }
 
   /**
@@ -1009,18 +1031,26 @@ export class ProtoAudio {
     const life = 1 - smoothstep(0.3, 0.75, progress);
     const bell = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) ** 2));
     // Las chicharras arrancan con el amanecer y crecen mientras sale el sol (Juan, 2026-12-11).
-    const cicadas = life * smoothstep(0.035, 0.1, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.5 + 0.5 * bell(tod, 0.42, 0.15));
+    // Rápido: el amanecer de la llegada avanza muy despacio y con 0.035–0.1 recién
+    // se oían a los ~4 min, cuando ya se había ido del llano.
+    const cicadas = life * smoothstep(0.03, 0.06, tod) * (1 - smoothstep(0.62, 0.72, tod)) * (0.75 + 0.25 * bell(tod, 0.42, 0.15));
     const crickets = (1 - 0.8 * smoothstep(0.5, 0.9, progress)) * smoothstep(0.7, 0.86, tod);
     this.birdLevel = life * Math.max(bell(tod, 0.06, 0.12), 0.45 * bell(tod, 0.68, 0.06), 0.15 * (tod < 0.75 ? 1 : 0));
     const dry = 1 - smoothstep(0.1, 0.5, rain);
     // A ratos, como de verdad: un rato cantan (15–40 s) y otro callan (20–60 s); entran y se van despacio.
     // (De noche esperan calladas: la primera tanda entra apenas clarea.)
-    if (cicadas < 0.02) {
+    // La primera tanda espera a que se oigan (si no, se gastaba en silencio) y es larga.
+    if (cicadas < 0.3 && !this.cicadaStarted) {
       this.cicadaOn = false;
+      this.cicadaNext = now;
+    } else if (cicadas < 0.02) {
+      this.cicadaOn = false;
+      this.cicadaStarted = false;
       this.cicadaNext = now;
     } else if (now >= this.cicadaNext) {
       this.cicadaOn = !this.cicadaOn;
-      this.cicadaNext = now + (this.cicadaOn ? 15 + Math.random() * 25 : 20 + Math.random() * 40);
+      this.cicadaNext = now + (this.cicadaOn ? (this.cicadaStarted ? 15 + Math.random() * 25 : 45 + Math.random() * 20) : 12 + Math.random() * 25);
+      this.cicadaStarted = true;
     }
     this.cicadaBus.gain.setTargetAtTime(cicadas * dry * this.cicadaNear * (this.cicadaOn ? 1 : 0), now, this.cicadaOn ? 2.5 : 4);
     // Cerca de la cima el mundo se apaga: queda la respiración y el viento.
@@ -1064,11 +1094,12 @@ export class ProtoAudio {
       this.nextBird = now + src.buffer.duration + lerp(16, 4, this.birdLevel) * (0.6 + Math.random() * 0.8);
     }
 
-    // Mosca: por momentos, de mañana, en el segundo y tercer tramo (la hora
-    // los ubica: 0.18 termina el primero, 0.62 el tercero), si no llueve.
-    const flyLevel = smoothstep(0.17, 0.22, tod) * (1 - smoothstep(0.5, 0.6, tod)) * dry;
+    // Mosca: por momentos, de mañana, si no llueve. Desde que clarea, en el
+    // llano de la salida (antes, desde la hora 0.17, que ahí nunca llega), y
+    // hasta el tercer tramo (0.62); más arriba, menos.
+    const flyLevel = smoothstep(0.03, 0.06, tod) * (1 - smoothstep(0.5, 0.6, tod)) * (0.3 + 0.7 * life) * dry;
     if (!this.fly || flyLevel < 0.05) this.nextFly = 0;
-    else if (this.nextFly === 0) this.nextFly = now + 8 + Math.random() * 15;
+    else if (this.nextFly === 0) this.nextFly = now + 4 + Math.random() * 8;
     else if (now >= this.nextFly) {
       const dur = this.flyBy(flyLevel);
       this.nextFly = now + dur + 25 + Math.random() * 60;
@@ -1458,13 +1489,22 @@ export class ProtoAudio {
   }
 
   /** Reproduce una grabación una vez. Devuelve cuánto dura (s). */
-  private play(buffer: AudioBuffer, gain: number, rate = 1, opts: { lowpass?: number; at?: number; dest?: AudioNode } = {}): number {
+  private play(
+    buffer: AudioBuffer, gain: number, rate = 1,
+    opts: { lowpass?: number; at?: number; dest?: AudioNode; offset?: number; dur?: number } = {},
+  ): number {
     const t = opts.at ?? this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = rate;
     const g = this.ctx.createGain();
     g.gain.value = gain;
+    const offset = opts.offset ?? 0;
+    // `dur` (s): solo un tramo, que se apaga solo (sin chasquido al cortar).
+    if (opts.dur !== undefined) {
+      g.gain.setValueAtTime(gain, t);
+      g.gain.setTargetAtTime(0, t + opts.dur * 0.55, opts.dur * 0.15);
+    }
     let out: AudioNode = src;
     if (opts.lowpass) {
       const f = this.ctx.createBiquadFilter();
@@ -1473,8 +1513,10 @@ export class ProtoAudio {
       out = out.connect(f);
     }
     out.connect(g).connect(opts.dest ?? this.master);
-    src.start(t);
-    return buffer.duration / rate;
+    src.start(t, offset);
+    // Después de start: antes, el navegador tira error y no suena nada.
+    if (opts.dur !== undefined) src.stop(t + opts.dur);
+    return opts.dur ?? (buffer.duration - offset) / rate;
   }
 
   async resume(): Promise<void> {
@@ -1683,11 +1725,29 @@ export class ProtoAudio {
     const k = clamp(strength, 0, 1);
     const vary = 0.88 + Math.random() * 0.24;
     const bare = 1 - clamp(snow, 0, 1);
-    this.thump((0.2 + 0.7 * k) * vary, lerp(84, 44, k) * vary, 0.14 + 0.26 * k, 0, now, out);
-    this.burst({ at: now, dur: 0.07 + 0.09 * k, gain: (0.15 + 0.5 * k) * (0.6 + 0.4 * bare), type: 'lowpass', freq: lerp(700, 380, k) * vary, q: 0.7, attack: 0.002, dest: out });
+    // En el ripio, la grabación: más grave, más larga y más abierta cuanto más fuerte. En la nieve, el golpe sintético (ahogado).
+    const rec = this.samples && bare > 0.1 ? this.samples.bodyHit : null;
+    if (rec) {
+      const rate = lerp(1.12, 0.86, k) * (0.94 + Math.random() * 0.12);
+      const lead = 0.012;
+      this.play(rec, (0.3 + 0.75 * k) * bare, rate, {
+        offset: Math.max(0, this.bodyHitPeak - lead),
+        dur: 0.35 + 1.2 * k, lowpass: lerp(2200, 9000, k) * vary, dest: out,
+      });
+      // Y a la vez, el ripio que salta: pega en el mismo instante.
+      const gh = this.pick(this.samples!.gravelHit);
+      this.play(gh, (0.25 + 0.6 * k) * bare * (0.85 + Math.random() * 0.3), lerp(1.1, 0.9, k) * (0.94 + Math.random() * 0.12), {
+        offset: Math.max(0, (this.hitPeak.get(gh) ?? 0) - lead), lowpass: lerp(3500, 12000, k), dest: out,
+      });
+    }
+    const synth = rec ? 1 - bare : 1;
+    if (synth > 0.05) {
+      this.thump((0.2 + 0.7 * k) * vary * synth, lerp(84, 44, k) * vary, 0.14 + 0.26 * k, 0, now, out);
+      this.burst({ at: now, dur: 0.07 + 0.09 * k, gain: (0.15 + 0.5 * k) * (0.6 + 0.4 * bare) * synth, type: 'lowpass', freq: lerp(700, 380, k) * vary, q: 0.7, attack: 0.002, dest: out });
+    }
     if (snow > 0.1) this.burst({ at: now, dur: 0.25 + 0.2 * k, gain: (0.06 + 0.14 * k) * snow, type: 'bandpass', freq: 1100 * vary, freqEnd: 500, q: 0.6, attack: 0.01, dest: out });
     if (wet * bare > 0.3) this.burst({ at: now, dur: 0.12, gain: (0.05 + 0.1 * k) * wet, type: 'bandpass', freq: 1500 * vary, freqEnd: 600, q: 0.9, attack: 0.004, dest: out });
-    if (bare > 0.1) {
+    if (bare > 0.1 && !rec) {
       this.avalanche(now + 0.004, Math.round((5 + 18 * k) * bare), 0.05 + 0.12 * k, (0.35 + 0.6 * k) * bare, surface, out);
       // Lo que sigue cayendo después del golpe.
       if (k > 0.4) this.avalanche(now + 0.16, Math.round(7 * k * bare), 0.6, 0.3 * k * bare, surface, out);
@@ -1712,6 +1772,33 @@ export class ProtoAudio {
     }
   }
 
+  /** Pierde pie en el suelo: los pies que se enredan. El golpe viene después, al caer (fallHit). */
+  trip(): void {
+    if (!this.samples || this.away > 0.6) return;
+    this.play(this.samples.trip, 1, 0.95 + Math.random() * 0.1, { dest: this.out.pasos });
+  }
+
+  /** Resbalando rápido, la mano busca agarre y raspa: el ripio bajo la palma, sin golpe ni queja. */
+  handScrape(side: number, surface: string): void {
+    if (this.away > 0.6) return;
+    const now = this.ctx.currentTime, out = this.handOut(side);
+    for (let i = 0; i < 6; i++) this.grit(now + Math.random() * 0.12, 0.08, out);
+    if (!this.samples) return;
+    const sl = this.slidePick(0.05 + Math.random() * 0.2);
+    this.play(sl.buf, 0.3 * (0.85 + Math.random() * 0.3), (surface === 'rock' ? 1.2 : 1.05) * (0.94 + Math.random() * 0.12), {
+      offset: sl.offset, dur: 0.35, lowpass: surface === 'rock' ? 8000 : 5500, dest: out,
+    });
+  }
+
+  /** Se levanta del suelo: el ripio que se corre bajo las manos y las rodillas. */
+  getUp(surface: string): void {
+    if (!this.samples || this.away > 0.6) return;
+    const sl = this.slidePick(0);
+    this.play(sl.buf, 0.5 * (0.85 + Math.random() * 0.3), (surface === 'rock' ? 1.1 : 1) * (0.94 + Math.random() * 0.12), {
+      offset: sl.offset, dur: 1.1, lowpass: surface === 'rock' ? 7000 : 4500, dest: this.out.pasos,
+    });
+  }
+
   /** Se quedó sin suelo: toma aire de golpe y lo aguanta hasta el golpe. */
   fallOff(): void {
     this.gasp(0.2, 0.16, 1500, 2500);
@@ -1733,11 +1820,13 @@ export class ProtoAudio {
     if (!air && slide > 0.3 && dt > 0) {
       const k = clamp(slide / 6, 0, 1), bare = 1 - 0.85 * snow;
       for (let i = Math.floor(55 * k * bare * dt + Math.random()); i > 0; i--) this.particle(now + Math.random() * dt, (0.1 + 0.25 * k) * powerLaw(), surface, true, this.fallOut());
-      for (let i = Math.floor(260 * k * dt + Math.random()); i > 0; i--) {
+      if (this.samples) this.slideOn(now, k * (1 - 0.6 * snow), surface);
+      else for (let i = Math.floor(260 * k * dt + Math.random()); i > 0; i--) {
         const buf = this.clicks.sand[Math.floor(Math.random() * this.clicks.sand.length)];
         this.grain(now + Math.random() * dt, buf, 0.6 + Math.random() * 0.3, (0.05 + 0.12 * k) * (0.4 + Math.random() * 0.6), this.fallOut());
       }
     }
+    if (this.slideBus && (air || slide <= 0.3)) this.slideBus.gain.setTargetAtTime(0, now, 0.12);
     // El aire en los oídos: un solo ruido, conectado solo mientras hace falta.
     const want = 0.3 * clamp((speed - 2) / 12, 0, 1) ** 1.3;
     if (want > 0 && !this.rush) {
@@ -1776,6 +1865,55 @@ export class ProtoAudio {
     return (this.fallBus = g);
   }
   private fallBus: GainNode | null = null;
+
+  /** El cuerpo que se arrastra por el ripio: las grabaciones una tras otra,
+   *  encimadas en la cola, con el volumen siguiendo la velocidad (`k`, 0..1). */
+  private slideOn(now: number, k: number, surface: string): void {
+    if (!this.samples) return;
+    if (!this.slideBus) {
+      this.slideBus = this.ctx.createGain();
+      this.slideBus.gain.value = 0;
+      this.slideBus.connect(this.fallOut());
+    }
+    this.slideBus.gain.setTargetAtTime(0.25 + 0.75 * k, now, 0.08);
+    if (now < this.slideNext) return;
+    // La primera con su arranque; las que siguen, desde la parte sostenida.
+    const fresh = now - this.slideNext > 0.3;
+    const rate = (surface === 'rock' ? 1.1 : 0.95) * (0.9 + 0.2 * k) * (0.95 + Math.random() * 0.1);
+    const sl = this.slidePick(fresh ? 0 : 0.2 + Math.random() * 0.2);
+    const d = this.play(sl.buf, 0.9, rate, {
+      offset: sl.offset, lowpass: surface === 'rock' ? 8000 : 5000, dest: this.slideBus,
+    });
+    this.slideNext = now + Math.max(0.4, d - 0.55);
+  }
+  private slideBus: GainNode | null = null;
+  private slideNext = 0;
+  /** Dónde empieza a sonar cada grabación de ripio (alguna trae silencio adelante). */
+  private slideStart = new Map<AudioBuffer, number>();
+
+  /** Un tramo de ripio: `skip` s pasado el arranque real de la grabación. */
+  private slidePick(skip: number): { buf: AudioBuffer; offset: number } {
+    const buf = this.pick(this.samples!.slide);
+    return { buf, offset: (this.slideStart.get(buf) ?? 0) + skip };
+  }
+
+  /** Dónde pega el golpe de la grabación del cuerpo (s): se arranca un poco antes, para que pegue en el momento. */
+  private bodyHitPeak = 0;
+  private hitPeak = new Map<AudioBuffer, number>();
+  private peakTime(b: AudioBuffer): number {
+    let at = 0, top = 0;
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const d = b.getChannelData(c);
+      for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > top) (top = Math.abs(d[i])), (at = i);
+    }
+    return at / b.sampleRate;
+  }
+
+  private leadingSilence(b: AudioBuffer): number {
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.01) return Math.max(0, i / b.sampleRate - 0.01);
+    return 0;
+  }
   private fallWas = false;
   private rush: { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; off: number } | null = null;
 
@@ -1878,8 +2016,12 @@ export class ProtoAudio {
     if (this.samples) {
       const rate = (surface === 'rock' ? 0.85 : 0.68) * (0.92 + Math.random() * 0.16);
       this.play(this.pick(this.samples.run), 0.3 * k * (0.85 + Math.random() * 0.3), rate, { lowpass: 2600, dest: this.out.pasos });
-    }
-    this.avalanche(now + 0.03, Math.round(4 + 7 * k), 0.22, 0.28 * k, surface, this.out.pasos);
+      // El ripio que arrastra: un tramo corto de la grabación (va uno por paso; enteros se amontonarían).
+      const sl = this.slidePick(Math.random() * 0.3);
+      this.play(sl.buf, 0.45 * k * (0.85 + Math.random() * 0.3), (surface === 'rock' ? 1.1 : 0.95) * (0.92 + Math.random() * 0.16), {
+        at: now + 0.03, offset: sl.offset, dur: 0.45 + 0.35 * k, lowpass: surface === 'rock' ? 7000 : 4500, dest: this.out.pasos,
+      });
+    } else this.avalanche(now + 0.03, Math.round(4 + 7 * k), 0.22, 0.28 * k, surface, this.out.pasos);
   }
 
   /** Impacto durante una caída, atenuado por la distancia. */
