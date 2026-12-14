@@ -191,9 +191,8 @@ export const FOURTH_BARE: Spec = {
     { key: 'electricBox', at: { x: -101.4, z: 170.1 }, size: 1.7, byHeight: true, worldYaw: -1.18, dirt: 0.4, block: 0.6 },
     // En el recinto, basura (Juan, 2026-12-12): la cima no es tal panacea.
     // El contenedor junto a la entrada del norte, con bolsas alrededor como
-    // cayeron; otras desparramadas por la explanada; un tacho volcado.
+    // cayeron; otras desparramadas por la explanada.
     { key: 'container', at: { x: -55, z: 172.5 }, size: 4.2, worldYaw: 0.9, block: 2, bright: 2.4, dirt: 0.5 },
-    { key: 'trashCan', at: { x: -58, z: 160 }, size: 1.05, byHeight: true, worldYaw: 0.7, tilt: [0, 1.45], dirt: 0.5 },
     { key: 'trashBag', at: { x: -51.6, z: 170.6 }, size: 0.9, byHeight: true, worldYaw: 0.4, block: 0.45, plastic: 0x5e6066 },
     { key: 'trashBag', at: { x: -58.8, z: 170.2 }, size: 0.7, byHeight: true, worldYaw: 2.1, tilt: [1.5, 0], plastic: 0x5e6066 },
     { key: 'trashBag', at: { x: -51.2, z: 174.6 }, size: 0.6, byHeight: true, worldYaw: 0.9, tilt: [0, 1.4], plastic: 0x5e6066 },
