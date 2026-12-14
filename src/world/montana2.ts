@@ -165,7 +165,7 @@ export const FOURTH_BARE: Spec = {
     // de alto y ancho desparejos, como cañadones; de afuera no se ve adentro.
     // Quebradas en V (2026-12-14) que bajan parejo hasta el piso del cráter.
     // La del norte: arranca abajo, en −11 / 205, y rompe el borde del cráter.
-    { half: 2.2, bank: 7, rough: 0.8, talus: 1.2, path: [{ x: -11.4, z: 205, y: 222.6 }, { x: -9, z: 197, y: 222.2 }, { x: -10, z: 189, y: 221.9 }, { x: -11, z: 182, y: 221.6 }, { x: -15, z: 176, y: 221.4 }, { x: -22, z: 172, y: 221.2 }, { x: -31, z: 169, y: 220.9 }] },
+    { half: 1.8, bank: 4.5, rough: 1.0, talus: 1.6, path: [{ x: -11.4, z: 205, y: 222.6 }, { x: -5.5, z: 198, y: 222.3 }, { x: -8, z: 190.5, y: 222.1 }, { x: -16.5, z: 186.5, y: 221.8 }, { x: -16, z: 179, y: 221.6 }, { x: -11, z: 174.5, y: 221.4 }, { x: -17, z: 171.5, y: 221.2 }, { x: -24, z: 170.5, y: 221.1 }, { x: -31, z: 169, y: 220.9 }] },
     // La del sur: desde la cima vieja, en 0 / 53, baja al norte por un cañadón
     // que se va hundiendo hasta el piso del cráter.
     { half: 2.2, bank: 7, rough: 0.4, talus: 0.8, path: [{ x: -0.3, z: 52.8, y: 265.4 }, { x: -3, z: 62, y: 260.4 }, { x: 1, z: 71, y: 255.2 }, { x: -4, z: 80, y: 249.9 }, { x: -9, z: 88, y: 244.9 }, { x: -6, z: 96, y: 240.5 }, { x: -11, z: 103, y: 236.0 }, { x: -13, z: 111, y: 231.7 }, { x: -14, z: 119, y: 227.5 }, { x: -18, z: 127, y: 222.8 }, { x: -24, z: 134, y: 222.2 }, { x: -32, z: 140, y: 221.5 }] },
@@ -176,6 +176,8 @@ export const FOURTH_BARE: Spec = {
     // dunas que tapaban el cartel desde las salidas. Se apaga de a poco.
     { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 150, y: 221.5 }, { x: -35, z: 142, y: 221.5 }] },
     { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 164, y: 221.5 }, { x: -31, z: 169, y: 221 }] },
+    // En la quebrada del norte, a mitad de camino, se ensancha (Juan: «más onda»).
+    { half: 3.6, bank: 5, rough: 1.4, talus: 1.6, path: [{ x: -9.5, z: 191, y: 222 }, { x: -14, z: 187.5, y: 221.9 }] },
   ],
   // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
   // pared, hacia la entrada, la cara en las rodillas.

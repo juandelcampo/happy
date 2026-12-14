@@ -11,7 +11,7 @@ await useGameMountain(new Uint16Array(readFileSync('public/prueba/montana4limpia
 const { FOURTH_BARE } = await import('../src/world/montana2.ts');
 const poly = FOURTH_BARE.basins![0].poly as [number, number][];
 // Las entradas: la boca (afuera) y la salida al piso (el último punto del pasillo).
-// Los cortes: 0 el callejón, 1 y 2 las entradas norte y sur, 3 el escalón del cartel.
+// Los cortes: 0 el callejón, 1 y 2 las entradas norte y sur; después, el escalón, la explanada y el ensanche.
 const entries = FOURTH_BARE.cuts!.slice(1, 3).map((c, i) => ({ name: ['norte', 'sur'][i] ?? `entrada ${i}`, mouth: c.path[0], exit: c.path[c.path.length - 1] }));
 const EYE = 1.6;
 
