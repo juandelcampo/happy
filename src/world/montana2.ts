@@ -160,12 +160,11 @@ export const FOURTH_BARE: Spec = {
   // adentro caía a pique; queda uno de 1,5 m, para entrar y salir con la piedra.
   cuts: [
     { half: 3, bank: 6, path: [{ x: -524, z: 399, y: 0.2 }, { x: -526.5, z: 407, y: 1 }, { x: -528, z: 413, y: 1.5 }, { x: -528, z: 421, y: 0.5 }, { x: -527, z: 427, y: 0 }] },
-    // Las entradas (Juan, 2026-12-12): pasillos que serpentean entre paredes
+    // Las entradas (Juan, 2026-12-12; la del este, sacada el 2026-12-14: casi
+    // nadie llega por ahí, docs/recinto.md): pasillos que serpentean entre paredes
     // de alto y ancho desparejos, como cañadones; de afuera no se ve adentro.
     // La del norte: arranca abajo, en −11 / 205, entre la muralla.
     { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -11.4, z: 205, y: 223 }, { x: -8.5, z: 197, y: 224.8 }, { x: -12, z: 190, y: 226.6 }, { x: -18.5, z: 186, y: 228 }, { x: -20, z: 179, y: 229.6 }, { x: -17.5, z: 173, y: 231 }, { x: -21.5, z: 168, y: 232 }, { x: -27.5, z: 164, y: 231 }, { x: -34, z: 160.5, y: 229.5 }, { x: -41, z: 157, y: 228.5 }] },
-    // La del este: desde la ladera, en 56 / 145, sube culebreando y corta el borde.
-    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: 56, z: 144.6, y: 216.5 }, { x: 49, z: 147.5, y: 220.4 }, { x: 42, z: 145, y: 224.2 }, { x: 36, z: 140, y: 227.4 }, { x: 29, z: 139.5, y: 230.4 }, { x: 23, z: 143.5, y: 232.6 }, { x: 16, z: 146, y: 234 }, { x: 9, z: 143, y: 234.8 }, { x: 2, z: 140, y: 234.5 }, { x: -6, z: 137.5, y: 232.5 }, { x: -14, z: 135, y: 230 }, { x: -21, z: 135, y: 229 }] },
     // La del sur: desde la cima vieja, en 0 / 53, baja al norte por un cañadón
     // que se va hundiendo hasta el piso del cráter.
     { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -0.3, z: 52.8, y: 265.6 }, { x: -3, z: 62, y: 261.3 }, { x: 1, z: 71, y: 257.0 }, { x: -4, z: 80, y: 252.4 }, { x: -9, z: 88, y: 248.2 }, { x: -6, z: 96, y: 244.4 }, { x: -11, z: 103, y: 240.6 }, { x: -16, z: 110, y: 237.5 }, { x: -20, z: 117, y: 235 }, { x: -25, z: 124, y: 232 }, { x: -29, z: 131, y: 229.5 }] },
