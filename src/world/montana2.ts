@@ -164,10 +164,17 @@ export const FOURTH_BARE: Spec = {
     // nadie llega por ahí, docs/recinto.md): pasillos que serpentean entre paredes
     // de alto y ancho desparejos, como cañadones; de afuera no se ve adentro.
     // La del norte: arranca abajo, en −11 / 205, entre la muralla.
-    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -11.4, z: 205, y: 223 }, { x: -8.5, z: 197, y: 224.8 }, { x: -12, z: 190, y: 226.6 }, { x: -18.5, z: 186, y: 228 }, { x: -20, z: 179, y: 229.6 }, { x: -17.5, z: 173, y: 231 }, { x: -21.5, z: 168, y: 232 }, { x: -27.5, z: 164, y: 231 }, { x: -34, z: 160.5, y: 229.5 }, { x: -41, z: 157, y: 228.5 }] },
+    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -11.4, z: 205, y: 223 }, { x: -8.5, z: 197, y: 224.8 }, { x: -12, z: 190, y: 226.6 }, { x: -18.5, z: 186, y: 228 }, { x: -20, z: 179, y: 229.6 }, { x: -24, z: 171, y: 225 }, { x: -29, z: 168, y: 224 }] },
     // La del sur: desde la cima vieja, en 0 / 53, baja al norte por un cañadón
     // que se va hundiendo hasta el piso del cráter.
-    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -0.3, z: 52.8, y: 265.6 }, { x: -3, z: 62, y: 261.3 }, { x: 1, z: 71, y: 257.0 }, { x: -4, z: 80, y: 252.4 }, { x: -9, z: 88, y: 248.2 }, { x: -6, z: 96, y: 244.4 }, { x: -11, z: 103, y: 240.6 }, { x: -16, z: 110, y: 237.5 }, { x: -20, z: 117, y: 235 }, { x: -25, z: 124, y: 232 }, { x: -29, z: 131, y: 229.5 }] },
+    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -0.3, z: 52.8, y: 265.6 }, { x: -3, z: 62, y: 261.3 }, { x: 1, z: 71, y: 257.0 }, { x: -4, z: 80, y: 252.4 }, { x: -9, z: 88, y: 248.2 }, { x: -6, z: 96, y: 244.4 }, { x: -11, z: 103, y: 240.6 }, { x: -16, z: 110, y: 237.5 }, { x: -20, z: 117, y: 235 }, { x: -25, z: 124, y: 232 }, { x: -29, z: 131, y: 229.5 }, { x: -33, z: 140, y: 222.5 }] },
+    // El escenario del cartel (2026-12-14, docs/recinto.md): un escalón tallado al
+    // pie de la loma del panel, al nivel del piso, de cara a las dos salidas.
+    { half: 7, bank: 10, rough: 2.2, talus: 1.4, path: [{ x: -70, z: 133, y: 221 }, { x: -73.5, z: 145, y: 221 }, { x: -74, z: 158, y: 221 }, { x: -72.5, z: 168, y: 221 }, { x: -67, z: 176, y: 221 }] },
+    // Delante, la explanada más barrida (un parque, aunque abandonado): sin las
+    // dunas que tapaban el cartel desde las salidas. Se apaga de a poco.
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 150, y: 221.5 }, { x: -33, z: 140, y: 222.5 }] },
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 164, y: 221.5 }, { x: -29, z: 168, y: 224 }] },
   ],
   // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
   // pared, hacia la entrada, la cara en las rodillas.
@@ -182,11 +189,11 @@ export const FOURTH_BARE: Spec = {
     // En el recinto, basura (Juan, 2026-12-12): la cima no es tal panacea.
     // El contenedor junto a la entrada del norte, con bolsas alrededor como
     // cayeron; otras desparramadas por la explanada; un tacho volcado.
-    { key: 'container', at: { x: -49.6, z: 173.5 }, size: 4.2, worldYaw: 0.9, block: 2, bright: 2.4, dirt: 0.5 },
+    { key: 'container', at: { x: -55, z: 172.5 }, size: 4.2, worldYaw: 0.9, block: 2, bright: 2.4, dirt: 0.5 },
     { key: 'trashCan', at: { x: -58, z: 160 }, size: 1.05, byHeight: true, worldYaw: 0.7, tilt: [0, 1.45], dirt: 0.5 },
-    { key: 'trashBag', at: { x: -46.5, z: 171.9 }, size: 0.9, byHeight: true, worldYaw: 0.4, block: 0.45, plastic: 0x5e6066 },
-    { key: 'trashBag', at: { x: -54, z: 176.1 }, size: 0.7, byHeight: true, worldYaw: 2.1, tilt: [1.5, 0], plastic: 0x5e6066 },
-    { key: 'trashBag', at: { x: -46, z: 175 }, size: 0.6, byHeight: true, worldYaw: 0.9, tilt: [0, 1.4], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -51.6, z: 170.6 }, size: 0.9, byHeight: true, worldYaw: 0.4, block: 0.45, plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -58.8, z: 170.2 }, size: 0.7, byHeight: true, worldYaw: 2.1, tilt: [1.5, 0], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -51.2, z: 174.6 }, size: 0.6, byHeight: true, worldYaw: 0.9, tilt: [0, 1.4], plastic: 0x5e6066 },
     { key: 'trashBag', at: { x: -57, z: 164 }, size: 0.8, byHeight: true, worldYaw: -0.8, block: 0.4, plastic: 0x5e6066 },
     { key: 'trashBag', at: { x: -50, z: 150 }, size: 0.65, byHeight: true, worldYaw: -1.9, tilt: [1.4, 0.2], plastic: 0x5e6066 },
     { key: 'trashBag', at: { x: -48.6, z: 151.4 }, size: 0.75, byHeight: true, worldYaw: -2.6, tilt: [-1.4, 0.3], plastic: 0x5e6066 },
@@ -196,18 +203,17 @@ export const FOURTH_BARE: Spec = {
   // Las piedras de otros que llegaron antes (o el mismo, otras veces): la misma
   // piedra, cada una a su manera (relics.ts), tiradas en la hondonada.
   relics: [
-    // Delante del cartel, como ofrendas; y otras por la explanada.
-    { x: -33.3, z: 144.4, size: 0.95 },
-    { x: -32.6, z: 149.5, size: 0.7 },
-    { x: -33.9, z: 139.3, size: 1.05 },
-    { x: -29.8, z: 145.3, size: 0.85 },
-    { x: -35.6, z: 142, size: 0.62 },
-    { x: -29.7, z: 151.7, size: 0.8 },
-    { x: -33, z: 135.8, size: 0.74 },
-    { x: -56, z: 156, size: 0.9 },
-    { x: -25.5, z: 150.1, size: 0.7 },
+    // Delante del cartel, como ofrendas (Juan, 2026-12-14): un par bien a la
+    // vista, para que se entienda que la piedra va ahí; y otras por la explanada.
+    { x: -63.5, z: 152.5, size: 0.95 },
+    { x: -62.6, z: 156.2, size: 0.7 },
+    { x: -64, z: 160.3, size: 1.05 },
+    { x: -62.8, z: 164, size: 0.85 },
+    { x: -65.2, z: 149.4, size: 0.62 },
+    { x: -60.4, z: 159.6, size: 0.8 },
     { x: -44, z: 140, size: 1.0 },
-    { x: -28, z: 132, size: 0.75 },
+    { x: -38, z: 176, size: 0.75 },
+    { x: -18, z: 152, size: 0.7 },
   ],
   viewFar: 1800,
   startAir: 0.1,
@@ -218,10 +224,10 @@ export const FOURTH_BARE: Spec = {
   // alrededor: la misma cima, hundida de a poco desde el borde (wall), con sus
   // arrugas; el piso, a ~236.
   keep: [{ x: -99.8, z: 169.8, r: 4.5 }],
-  basins: [{ poly: [[-90, 158], [-88, 146], [-80, 139], [-79, 127], [-67, 119], [-58, 108], [-45, 106], [-37, 97], [-25, 103], [-12, 100], [-3, 111], [6, 117], [3, 130], [12, 142], [5, 152], [8, 163], [-4, 170], [-14, 186], [-26, 190], [-40, 193], [-52, 190], [-62, 188], [-74, 179], [-82, 181], [-90, 174]], y: 218, bank: 7, rough: 3, talus: 2.5, tw: 14, relief: 0.25, wall: 28 }],
+  basins: [{ poly: [[-90, 158], [-88, 146], [-84, 138], [-84, 124], [-74, 110], [-60, 101], [-45, 102], [-37, 97], [-25, 103], [-12, 100], [-3, 108], [10, 110], [22, 118], [30, 130], [36, 142], [32, 156], [34, 168], [24, 178], [10, 186], [-6, 190], [-26, 194], [-40, 196], [-52, 192], [-62, 188], [-74, 179], [-82, 181], [-90, 174]], y: 210, bank: 7, rough: 3, talus: 2.5, tw: 14, relief: 0.25, wall: 28 }],
   // El cartel, adentro del recinto, de espaldas a la luz (Juan): un escenario frente a
   // la explanada. Lo esconde el terreno, sin bruma.
-  signAt: { x: -38, z: 146, yaw: 1.9, size: 0.8, r: 20 },
+  signAt: { x: -70.5, z: 158, yaw: 1.66, size: 0.8, r: 16 },
   // En el callejón: al que está sentado al fondo no se lo ve hasta estar cerca (Juan).
   mistBank: { x: -488, z: 441, r: [27, 44], density: 0.16, height: 9, start: 5 },
   saveAnywhere: true,

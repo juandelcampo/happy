@@ -11,7 +11,8 @@ await useGameMountain(new Uint16Array(readFileSync('public/prueba/montana4limpia
 const { FOURTH_BARE } = await import('../src/world/montana2.ts');
 const poly = FOURTH_BARE.basins![0].poly as [number, number][];
 // Las entradas: la boca (afuera) y la salida al piso (el último punto del pasillo).
-const entries = FOURTH_BARE.cuts!.slice(1).map((c, i) => ({ name: ['norte', 'sur'][i] ?? `entrada ${i}`, mouth: c.path[0], exit: c.path[c.path.length - 1] }));
+// Los cortes: 0 el callejón, 1 y 2 las entradas norte y sur, 3 el escalón del cartel.
+const entries = FOURTH_BARE.cuts!.slice(1, 3).map((c, i) => ({ name: ['norte', 'sur'][i] ?? `entrada ${i}`, mouth: c.path[0], exit: c.path[c.path.length - 1] }));
 const EYE = 1.6;
 
 type Sign = { x: number; z: number; yaw: number; size: number };
@@ -33,12 +34,23 @@ function signPoints(g: Sign) {
   const under = Math.max(...gs) - Math.min(...cxs.flatMap((cx) => [gl(cx - w / 2), gl(cx), gl(cx + w / 2)]));
   return { pts, total, under, top: y0 + base + 14 * S };
 }
-/** ¿Se ve el punto desde el ojo? El terreno, cada medio metro. */
+// Lo que hay encima (cosas y piedras de otros), como cilindros: radio y alto.
+const lumps = [
+  ...(FOURTH_BARE.things ?? []).map((t) => ({ x: t.at.x, z: t.at.z, r: t.block ?? (t.byHeight ? t.size * 0.4 : t.size / 2), h: t.byHeight ? t.size : t.size * 0.6 })),
+  ...(FOURTH_BARE.relics ?? []).map((r) => ({ x: r.x, z: r.z, r: r.size * 0.6, h: r.size })),
+];
+const lumpAt = (x: number, z: number) => {
+  let h = 0;
+  for (const l of lumps) if ((x - l.x) ** 2 + (z - l.z) ** 2 < l.r * l.r) h = Math.max(h, l.h);
+  return h;
+};
+/** ¿Se ve el punto desde el ojo? El terreno y lo que hay encima, cada medio metro. */
 function sees(ex: number, ey: number, ez: number, p: { x: number; y: number; z: number }) {
   const d = Math.hypot(p.x - ex, p.z - ez), n = Math.ceil(d / 0.5);
   for (let i = 1; i < n - 1; i++) {
     const t = i / n;
-    if (heightAt(ex + (p.x - ex) * t, ez + (p.z - ez) * t) > ey + (p.y - ey) * t + 0.05) return false;
+    const x = ex + (p.x - ex) * t, z = ez + (p.z - ez) * t;
+    if (heightAt(x, z) + lumpAt(x, z) > ey + (p.y - ey) * t + 0.05) return false;
   }
   return true;
 }
@@ -71,7 +83,7 @@ const edgeDist = (x: number, z: number) => {
 // Afuera: una grilla alrededor, a más de 10 m del borde, más las bocas.
 const outside: { x: number; z: number }[] = [];
 // Los pasillos no cuentan como afuera: van aparte (desde dónde asoma).
-const cuts = FOURTH_BARE.cuts!.slice(1);
+const cuts = FOURTH_BARE.cuts!.slice(1, 3);
 const inCut = (x: number, z: number) => cuts.some((c) => c.path.some((p, i) => {
   if (!i) return false;
   const a = c.path[i - 1], dx = p.x - a.x, dz = p.z - a.z, k = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));

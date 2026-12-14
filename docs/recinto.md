@@ -21,6 +21,10 @@ moderno (ver «antiguo hasta el final»); en la cima aparece todo junto.
   puesto a propósito ni hecho a medias. Se compara el relieve sombreado antes y
   después.
 - Puede ser más grande si hace falta lugar para más atractivos.
+- Hecho 2026-12-14: el cráter se hundió ~6 m más (piso ~220) y se agrandó al
+  este: unos 70 m de piso de este a oeste. Al norte, la misma loma hace de
+  borde (8–12 m), sin lomos agregados. Delante del escenario la explanada está
+  más barrida (sin las dunas que tapaban el cartel); el resto, con dunas.
 
 ## 2. Entradas
 
@@ -41,7 +45,10 @@ moderno (ver «antiguo hasta el final»); en la cima aparece todo junto.
 - Se ve al salir de cada pasillo al piso: entero, de frente (a no más de ~35° de
   su frente), sin nada que lo tape, entre 40 y 90 m.
 - Derecho y apoyado: las patas tocan el suelo, nada flota ni se ve en diagonal.
-- Tamaño: a definir según lo que permita el lugar.
+- Tamaño: 0,8 (25 m de ancho) por ahora.
+- Hecho 2026-12-14: en −70,5 / 158, en un nicho tallado al pie de la loma del
+  panel, mirando a la mitad entre las dos salidas (19° y 21° del frente, a 43 y
+  42 m). `node tools/recinto-check.ts`: todo ✓.
 
 ## 4. La luz
 
