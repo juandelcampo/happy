@@ -35,6 +35,12 @@ moderno (ver «antiguo hasta el final»); en la cima aparece todo junto.
   caminando y con la piedra, sin pasar los 30°.
 - La llegada por los pasillos se siente épica, como ir a descubrir el santo
   grial: se angostan, se hunden y recién al final se abren al recinto.
+- Hecho 2026-12-14: quebradas en V que bajan parejo hasta el piso
+  (`node tools/pasillos.ts`, metro a metro). Norte: 50 m, hasta 8°, hundida
+  hasta 8 m; baja hacia el sur con la loma tapando el cartel y dobla al oeste:
+  el cartel asoma, enmarcado por la quebrada, a ~26 m de la salida. Sur: 104 m,
+  ~28° (hasta 33° en algún metro), un cañadón de hasta 30 m; asoma desde lo
+  alto de la pared, a ~32 m de pisar el piso.
 
 ## 3. El cartel y cuándo se ve
 
@@ -58,7 +64,8 @@ moderno (ver «antiguo hasta el final»); en la cima aparece todo junto.
 
 ## 5. Lo que hay adentro
 
-- Basura (contenedor, bolsas, tacho) y las piedras de otros como ofrendas.
+- Basura (contenedor, bolsas, tacho) y las piedras de otros como ofrendas,
+  todas frente al cartel (Juan, 2026-12-14).
 - Más atractivos: los decide y los trae Juan.
 - Nada tapa la vista del cartel desde las entradas; nada flota ni se hunde.
 

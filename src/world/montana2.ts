@@ -163,18 +163,19 @@ export const FOURTH_BARE: Spec = {
     // Las entradas (Juan, 2026-12-12; la del este, sacada el 2026-12-14: casi
     // nadie llega por ahí, docs/recinto.md): pasillos que serpentean entre paredes
     // de alto y ancho desparejos, como cañadones; de afuera no se ve adentro.
-    // La del norte: arranca abajo, en −11 / 205, entre la muralla.
-    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -11.4, z: 205, y: 223 }, { x: -8.5, z: 197, y: 224.8 }, { x: -12, z: 190, y: 226.6 }, { x: -18.5, z: 186, y: 228 }, { x: -20, z: 179, y: 229.6 }, { x: -24, z: 171, y: 225 }, { x: -29, z: 168, y: 224 }] },
+    // Quebradas en V (2026-12-14) que bajan parejo hasta el piso del cráter.
+    // La del norte: arranca abajo, en −11 / 205, y rompe el borde del cráter.
+    { half: 2.2, bank: 7, rough: 0.8, talus: 1.2, path: [{ x: -11.4, z: 205, y: 222.6 }, { x: -9, z: 197, y: 222.2 }, { x: -10, z: 189, y: 221.9 }, { x: -11, z: 182, y: 221.6 }, { x: -15, z: 176, y: 221.4 }, { x: -22, z: 172, y: 221.2 }, { x: -31, z: 169, y: 220.9 }] },
     // La del sur: desde la cima vieja, en 0 / 53, baja al norte por un cañadón
     // que se va hundiendo hasta el piso del cráter.
-    { half: 2.6, bank: 2.2, rough: 1.1, talus: 0.5, path: [{ x: -0.3, z: 52.8, y: 265.6 }, { x: -3, z: 62, y: 261.3 }, { x: 1, z: 71, y: 257.0 }, { x: -4, z: 80, y: 252.4 }, { x: -9, z: 88, y: 248.2 }, { x: -6, z: 96, y: 244.4 }, { x: -11, z: 103, y: 240.6 }, { x: -16, z: 110, y: 237.5 }, { x: -20, z: 117, y: 235 }, { x: -25, z: 124, y: 232 }, { x: -29, z: 131, y: 229.5 }, { x: -33, z: 140, y: 222.5 }] },
+    { half: 2.2, bank: 7, rough: 0.4, talus: 0.8, path: [{ x: -0.3, z: 52.8, y: 265.4 }, { x: -3, z: 62, y: 260.4 }, { x: 1, z: 71, y: 255.2 }, { x: -4, z: 80, y: 249.9 }, { x: -9, z: 88, y: 244.9 }, { x: -6, z: 96, y: 240.5 }, { x: -11, z: 103, y: 236.0 }, { x: -13, z: 111, y: 231.7 }, { x: -14, z: 119, y: 227.5 }, { x: -18, z: 127, y: 222.8 }, { x: -24, z: 134, y: 222.2 }, { x: -32, z: 140, y: 221.5 }] },
     // El escenario del cartel (2026-12-14, docs/recinto.md): un escalón tallado al
     // pie de la loma del panel, al nivel del piso, de cara a las dos salidas.
     { half: 7, bank: 10, rough: 2.2, talus: 1.4, path: [{ x: -70, z: 133, y: 221 }, { x: -73.5, z: 145, y: 221 }, { x: -74, z: 158, y: 221 }, { x: -72.5, z: 168, y: 221 }, { x: -67, z: 176, y: 221 }] },
     // Delante, la explanada más barrida (un parque, aunque abandonado): sin las
     // dunas que tapaban el cartel desde las salidas. Se apaga de a poco.
-    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 150, y: 221.5 }, { x: -33, z: 140, y: 222.5 }] },
-    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 164, y: 221.5 }, { x: -29, z: 168, y: 224 }] },
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 150, y: 221.5 }, { x: -35, z: 142, y: 221.5 }] },
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 164, y: 221.5 }, { x: -31, z: 169, y: 221 }] },
   ],
   // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
   // pared, hacia la entrada, la cara en las rodillas.
@@ -203,17 +204,17 @@ export const FOURTH_BARE: Spec = {
   // Las piedras de otros que llegaron antes (o el mismo, otras veces): la misma
   // piedra, cada una a su manera (relics.ts), tiradas en la hondonada.
   relics: [
-    // Delante del cartel, como ofrendas (Juan, 2026-12-14): un par bien a la
-    // vista, para que se entienda que la piedra va ahí; y otras por la explanada.
+    // Delante del cartel, como ofrendas (Juan, 2026-12-14): todas ahí, bien a la
+    // vista, para que se entienda que la piedra va ahí.
     { x: -63.5, z: 152.5, size: 0.95 },
     { x: -62.6, z: 156.2, size: 0.7 },
     { x: -64, z: 160.3, size: 1.05 },
     { x: -62.8, z: 164, size: 0.85 },
     { x: -65.2, z: 149.4, size: 0.62 },
     { x: -60.4, z: 159.6, size: 0.8 },
-    { x: -44, z: 140, size: 1.0 },
-    { x: -38, z: 176, size: 0.75 },
-    { x: -18, z: 152, size: 0.7 },
+    { x: -59.6, z: 153.8, size: 1.0 },
+    { x: -61, z: 167.2, size: 0.75 },
+    { x: -58.4, z: 163.1, size: 0.7 },
   ],
   viewFar: 1800,
   startAir: 0.1,
