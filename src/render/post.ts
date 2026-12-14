@@ -79,6 +79,7 @@ uniform vec3 sunCol;
 uniform vec2 glare;     // el núcleo y el halo ancho
 uniform vec4 peak;      // la luz de la cima: dónde está en la pantalla, su radio (en altos de pantalla) y cuánto
 uniform float peakZ;    // m: lo que está más cerca que esto la tapa
+uniform vec3 peakTint;  // su color: el sol en el vidrio, cálido; las chispas, azuladas
 uniform vec2 peakRay;   // sus haces: altos de pantalla por metro allá, y desde qué lado se la mira
 varying vec2 vUv;
 
@@ -494,7 +495,7 @@ void main() {
       vec2 px = 0.5 / vec2(textureSize(tSceneDepth, 0));
       float open = 0.25 * (step(peakZ, linZ(uv + px)) + step(peakZ, linZ(uv - px)) + step(peakZ, linZ(uv + vec2(px.x, -px.y))) + step(peakZ, linZ(uv + vec2(-px.x, px.y))));
       g *= open * pow(1.0 - hush, 1.8) * (1.0 - faint);
-      gl_FragColor.rgb = 1.0 - (1.0 - clamp(gl_FragColor.rgb, 0.0, 1.0)) * (1.0 - g * vec3(1.0, 0.87, 0.64));
+      gl_FragColor.rgb = 1.0 - (1.0 - clamp(gl_FragColor.rgb, 0.0, 1.0)) * (1.0 - g * peakTint);
     }
   }
   // La piedra late y se la ve desde donde sea (Juan, 2026-12-11), también con
@@ -575,6 +576,7 @@ export class Post {
   /** La luz de la cima: dónde está (mundo) y cuánto se ve (0..1; main.ts). */
   peakPos = new THREE.Vector3();
   peakLight = 0;
+  peakTint = new THREE.Color(1, 0.87, 0.64);
   private sunNdc = new THREE.Vector3();
   private camFwd = new THREE.Vector3();
 
@@ -609,6 +611,7 @@ export class Post {
         peak: { value: new THREE.Vector4(0, 0, 1, 0) },
         peakZ: { value: 0 },
         peakRay: { value: new THREE.Vector2(1, 0) },
+        peakTint: { value: new THREE.Vector3(1, 0.87, 0.64) },
         tSceneDepth: { value: this.main.depthTexture },
         tRockDepth: { value: this.rockOnly.depthTexture },
         desat: { value: 0 },
@@ -796,6 +799,7 @@ export class Post {
         // De lejos, un punto de claridad; al acercarse crece, pero menos que la montaña.
         const size = (8 + 0.012 * dist) / (ahead * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
         (u.peak.value as THREE.Vector4).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, size, this.peakLight);
+        (u.peakTint.value as THREE.Vector3).set(this.peakTint.r, this.peakTint.g, this.peakTint.b);
         // Está sobre el pico, delante de su cumbre (tapa un pelito la punta, Juan):
         // lo que está bastante más cerca que ella la tapa.
         u.peakZ.value = Math.min(ahead - 20, camera.far * 0.97);

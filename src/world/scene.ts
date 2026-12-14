@@ -118,7 +118,13 @@ export function buildWorld(): World3D {
 
   // El cartel
   let sign: Sign | null = null;
-  if (T.summit) {
+  if (T.signAt) {
+    // En su hondonada, al lado del pico de la luz (Juan, 2026-12-12): más chico, y no se lo ve hasta llegar.
+    const g = T.signAt;
+    sign = new Sign(g.x, heightAt(g.x, g.z) - 0.3 * g.size, g.z, g.yaw, heightAt, g.size, true);
+    sign.group.name = 'cartel';
+    scene.add(sign.group);
+  } else if (T.summit) {
     // Del lado opuesto a por donde entra el camino, mirándolo de frente.
     const from = T.summit.entry ?? T.landings[T.landings.length - 1];
     const ax = from.x - T.summit.x, az = from.z - T.summit.z;

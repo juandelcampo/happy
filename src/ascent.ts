@@ -213,7 +213,8 @@ export class Ascent {
 
       // La cima: en cualquier parte de la explanada (no solo en el medio:
       // llegando por un costado ya se llegó), quieta, y con el jugador ahí.
-      const sm = T.summit;
+      // Con el cartel en otro lado (su hondonada), se llega ahí.
+      const sm = T.signAt ? { x: T.signAt.x, z: T.signAt.z, r: T.signAt.r } : T.summit;
       const near = s.phase === 'contact' || Math.hypot(s.pos.x - r.x, s.pos.z - r.z) < 3;
       if (sm && Math.hypot(r.x - sm.x, r.z - sm.z) < sm.r - 2 && s.rockSpeed < 0.6 && near) {
         this.go('summit');

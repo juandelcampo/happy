@@ -52,7 +52,10 @@ interface Spec {
   /** Sin rellanos (terrain.ts). */
   saveAnywhere?: boolean;
   summitLight?: boolean;
-  summitLightAt?: { x: number; z: number; y: number };
+  summitLightAt?: { x: number; z: number; y: number; yaw?: number };
+  summitSparkAt?: { x: number; z: number; y: number };
+  signAt?: { x: number; z: number; yaw: number; size: number; r: number };
+  relics?: { x: number; z: number; size: number }[];
   viewFar?: number;
   /** El círculo de columnas donde cae la piedra: hacia dónde va su hueco (yaw). */
   ring?: number;
@@ -64,7 +67,14 @@ interface Spec {
   /** De dónde cantan las chicharras (terrain.ts). */
   cicadas?: { x: number; z: number }[];
   /** Pasos abiertos en el terreno: por dónde van y a qué altura (m) queda el piso. Solo bajan. */
-  cuts?: { half: number; bank: number; path: { x: number; z: number; y: number }[] }[];
+  /** Cortes en el terreno: un paso de `half` m de medio ancho, con barranca de `bank` m. `rough`: m que el borde se corre (irregular, no un trazo de compás); `talus`: m que el piso sube contra las paredes (arena y piedras caídas). */
+  /** Explanadas talladas: adentro del polígono el suelo baja a `y` (ondulado, y subiendo `talus` m contra la pared en `tw` m); afuera, la pared en `bank` m. `rough`: m que el borde se corre. */
+  /** Lugares que las explanadas no tocan (el pico del panel): x, z, r m enteros y 4 m de transición. */
+  keep?: { x: number; z: number; r: number }[];
+  basins?: { poly: [number, number][]; y: number; bank: number; rough: number; talus: number; tw: number; relief: number; rim?: number; wall?: number }[];
+  /** Peñascos que se suman al terreno (antes de los cortes): en x/z, de r m, h m más alto en el medio. */
+  crags?: { x: number; z: number; r: number; h: number }[];
+  cuts?: { half: number; bank: number; rough?: number; talus?: number; path: { x: number; z: number; y: number }[] }[];
   /** Cosas puestas en lugares elegidos (x, z del mundo). */
   things?: Place[];
   summit: { x: number; z: number };
@@ -125,7 +135,7 @@ const FOURTH: Spec = {
 };
 
 /** La cuarta, como viene el modelo, con las puntas gastadas. Los lugares, donde la piedra se queda quieta sola. */
-const FOURTH_BARE: Spec = {
+export const FOURTH_BARE: Spec = {
   ...FOURTH,
   name: 'montana4limpia',
   height: 274.1,
@@ -148,23 +158,86 @@ const FOURTH_BARE: Spec = {
   cicadas: [{ x: -748, z: 362 }, { x: -800, z: 220 }, { x: -690, z: 440 }],
   // La entrada al callejón sin salida (Juan, 2026-12-11): era un lomo de 5 m que
   // adentro caía a pique; queda uno de 1,5 m, para entrar y salir con la piedra.
-  cuts: [{ half: 3, bank: 6, path: [{ x: -524, z: 399, y: 0.2 }, { x: -526.5, z: 407, y: 1 }, { x: -528, z: 413, y: 1.5 }, { x: -528, z: 421, y: 0.5 }, { x: -527, z: 427, y: 0 }] }],
+  cuts: [
+    { half: 3, bank: 6, path: [{ x: -524, z: 399, y: 0.2 }, { x: -526.5, z: 407, y: 1 }, { x: -528, z: 413, y: 1.5 }, { x: -528, z: 421, y: 0.5 }, { x: -527, z: 427, y: 0 }] },
+    // Las entradas (Juan, 2026-12-12; la del este, sacada el 2026-12-14: casi
+    // nadie llega por ahí, docs/recinto.md): pasillos que serpentean entre paredes
+    // de alto y ancho desparejos, como cañadones; de afuera no se ve adentro.
+    // Quebradas en V (2026-12-14) que bajan parejo hasta el piso del cráter.
+    // La del norte: arranca abajo, en −11 / 205, y rompe el borde del cráter.
+    { half: 1.8, bank: 4.5, rough: 1.0, talus: 1.6, path: [{ x: -11.4, z: 205, y: 222.6 }, { x: -5.5, z: 198, y: 222.3 }, { x: -8, z: 190.5, y: 222.1 }, { x: -16.5, z: 186.5, y: 221.8 }, { x: -16, z: 179, y: 221.6 }, { x: -11, z: 174.5, y: 221.4 }, { x: -17, z: 171.5, y: 221.2 }, { x: -24, z: 170.5, y: 221.1 }, { x: -31, z: 169, y: 220.9 }] },
+    // La del sur: desde la cima vieja, en 0 / 53, baja al norte por un cañadón
+    // que se va hundiendo hasta el piso del cráter.
+    { half: 2.2, bank: 7, rough: 0.4, talus: 0.8, path: [{ x: -0.3, z: 52.8, y: 265.4 }, { x: -3, z: 62, y: 260.4 }, { x: 1, z: 71, y: 255.2 }, { x: -4, z: 80, y: 249.9 }, { x: -9, z: 88, y: 244.9 }, { x: -6, z: 96, y: 240.5 }, { x: -11, z: 103, y: 236.0 }, { x: -13, z: 111, y: 231.7 }, { x: -14, z: 119, y: 227.5 }, { x: -18, z: 127, y: 222.8 }, { x: -24, z: 134, y: 222.2 }, { x: -32, z: 140, y: 221.5 }] },
+    // El escenario del cartel (2026-12-14, docs/recinto.md): un escalón tallado al
+    // pie de la loma del panel, al nivel del piso, de cara a las dos salidas.
+    { half: 7, bank: 10, rough: 2.2, talus: 1.4, path: [{ x: -70, z: 133, y: 221 }, { x: -73.5, z: 145, y: 221 }, { x: -74, z: 158, y: 221 }, { x: -72.5, z: 168, y: 221 }, { x: -67, z: 176, y: 221 }] },
+    // Delante, la explanada más barrida (un parque, aunque abandonado): sin las
+    // dunas que tapaban el cartel desde las salidas. Se apaga de a poco.
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 150, y: 221.5 }, { x: -35, z: 142, y: 221.5 }] },
+    { half: 9, bank: 12, rough: 2, path: [{ x: -63, z: 164, y: 221.5 }, { x: -31, z: 169, y: 221 }] },
+    // En la quebrada del norte, a mitad de camino, se ensancha (Juan: «más onda»).
+    { half: 3.6, bank: 5, rough: 1.4, talus: 1.6, path: [{ x: -9.5, z: 191, y: 222 }, { x: -14, z: 187.5, y: 221.9 }] },
+  ],
   // Al fondo del callejón (Juan): alguien que llegó hasta ahí, sentado contra la
   // pared, hacia la entrada, la cara en las rodillas.
   things: [
     { key: 'skeleton', at: { x: -466.75, z: 447.25 }, size: 1.05, worldYaw: (123 * Math.PI) / 180, sink: 0.02, dirt: 0.5, block: 0.5 },
+    // La luz de lejos (Juan, 2026-12-12): no era nada mágico. En el pico, un
+    // panel solar viejo mirando a donde sale el sol, y al lado la caja que
+    // carga, que cada tanto tira chispas (main.ts). De ahí sale el cable al cartel.
+    // La caja, de frente a los que llegan (del lado de atrás del panel: Juan).
+    { key: 'solarPanel', at: { x: -98.4, z: 170.1 }, size: 4.2, worldYaw: -1.18, block: 1.8 },
+    { key: 'electricBox', at: { x: -101.4, z: 170.1 }, size: 1.7, byHeight: true, worldYaw: -1.18, dirt: 0.4, block: 0.6 },
+    // En el recinto, basura (Juan, 2026-12-12): la cima no es tal panacea.
+    // El contenedor junto a la entrada del norte, con bolsas alrededor como
+    // cayeron; otras desparramadas por la explanada.
+    { key: 'container', at: { x: -55, z: 172.5 }, size: 4.2, worldYaw: 0.9, block: 2, bright: 2.4, dirt: 0.5 },
+    { key: 'trashBag', at: { x: -51.6, z: 170.6 }, size: 0.9, byHeight: true, worldYaw: 0.4, block: 0.45, plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -58.8, z: 170.2 }, size: 0.7, byHeight: true, worldYaw: 2.1, tilt: [1.5, 0], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -51.2, z: 174.6 }, size: 0.6, byHeight: true, worldYaw: 0.9, tilt: [0, 1.4], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -57, z: 164 }, size: 0.8, byHeight: true, worldYaw: -0.8, block: 0.4, plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -50, z: 150 }, size: 0.65, byHeight: true, worldYaw: -1.9, tilt: [1.4, 0.2], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -48.6, z: 151.4 }, size: 0.75, byHeight: true, worldYaw: -2.6, tilt: [-1.4, 0.3], plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -46, z: 153 }, size: 0.7, byHeight: true, worldYaw: 1.2, plastic: 0x5e6066 },
+    { key: 'trashBag', at: { x: -26.5, z: 141 }, size: 0.6, byHeight: true, worldYaw: 2.8, tilt: [1.4, 0], plastic: 0x5e6066 },
+  ],
+  // Las piedras de otros que llegaron antes (o el mismo, otras veces): la misma
+  // piedra, cada una a su manera (relics.ts), tiradas en la hondonada.
+  relics: [
+    // Delante del cartel, como ofrendas (Juan, 2026-12-14): todas ahí, bien a la
+    // vista, para que se entienda que la piedra va ahí.
+    { x: -63.5, z: 152.5, size: 0.95 },
+    { x: -62.6, z: 156.2, size: 0.7 },
+    { x: -64, z: 160.3, size: 1.05 },
+    { x: -62.8, z: 164, size: 0.85 },
+    { x: -65.2, z: 149.4, size: 0.62 },
+    { x: -60.4, z: 159.6, size: 0.8 },
+    { x: -59.6, z: 153.8, size: 1.0 },
+    { x: -61, z: 167.2, size: 0.75 },
+    { x: -58.4, z: 163.1, size: 0.7 },
   ],
   viewFar: 1800,
   startAir: 0.1,
   startOpen: [120, 330],
   startMist: { density: 0.005, height: 30 },
-  signMist: [130, 35],
+  crags: [],
+  // Toda la cima del norte, tallada (Juan, 2026-12-12): el recinto. No un muro
+  // alrededor: la misma cima, hundida de a poco desde el borde (wall), con sus
+  // arrugas; el piso, a ~236.
+  keep: [{ x: -99.8, z: 169.8, r: 4.5 }],
+  basins: [{ poly: [[-90, 158], [-88, 146], [-84, 138], [-84, 124], [-74, 110], [-60, 101], [-45, 102], [-37, 97], [-25, 103], [-12, 100], [-3, 108], [10, 110], [22, 118], [30, 130], [36, 142], [32, 156], [34, 168], [24, 178], [10, 186], [-6, 190], [-26, 194], [-40, 196], [-52, 192], [-62, 188], [-74, 179], [-82, 181], [-90, 174]], y: 210, bank: 7, rough: 3, talus: 2.5, tw: 14, relief: 0.25, wall: 28 }],
+  // El cartel, adentro del recinto, de espaldas a la luz (Juan): un escenario frente a
+  // la explanada. Lo esconde el terreno, sin bruma.
+  signAt: { x: -70.5, z: 158, yaw: 1.66, size: 0.8, r: 16 },
   // En el callejón: al que está sentado al fondo no se lo ve hasta estar cerca (Juan).
   mistBank: { x: -488, z: 441, r: [27, 44], density: 0.16, height: 9, start: 5 },
   saveAnywhere: true,
   summitLight: true,
-  // En el pico que eligió Juan (2026-12-11), no sobre el cartel.
-  summitLightAt: { x: -101.4, z: 170.1, y: 250.5 },
+  // En el pico que eligió Juan (2026-12-11), no sobre el cartel: el vidrio del
+  // panel solar y la caja de al lado (things).
+  summitLightAt: { x: -98.4, z: 170.1, y: 250.4, yaw: -1.18 },
+  summitSparkAt: { x: -101.4, z: 170.1, y: 251.7 },
   summit: { x: -11, z: 15 },
   // Por el hombro de la montaña, que sube casi sin bajadas. No son rellanos del
   // juego (saveAnywhere): para la ruta, el clima y saltar en desarrollo.
@@ -252,8 +325,61 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     pad(START.x, START.z, 5, 6);
     for (const l of STOPS) pad(l.x, l.z, 5, 14);
   }
+  for (const g of spec.crags ?? []) {
+    const c = Math.ceil(g.r / CELL), cx = Math.round((g.x + EXT) / CELL), cz = Math.round((g.z + EXT) / CELL);
+    for (let iz = cz - c; iz <= cz + c; iz++)
+      for (let ix = cx - c; ix <= cx + c; ix++) {
+        const x = ix * CELL - EXT, z = iz * CELL - EXT;
+        // Irregular: ni un cono ni una cúpula.
+        const d = Math.hypot(x - g.x, z - g.z) / (g.r * (0.8 + 0.4 * fbm(x / 6 + 11, z / 6 - 5, 2)));
+        if (d < 1) H[iz * N + ix] += g.h * (1 - smoothstep(0.25, 1, d)) * (0.85 + 0.3 * fbm(x / 3, z / 3, 2));
+      }
+  }
+  for (const b of spec.basins ?? []) {
+    const P = b.poly, xs = P.map((p) => p[0]), zs = P.map((p) => p[1]), R = (b.wall ? 0 : b.bank * 1.65) + b.rough * 3.8 + (b.rim ? 12 : 0);
+    const i0 = (v: number[]) => Math.floor((Math.min(...v) - R + EXT) / CELL), i1 = (v: number[]) => Math.ceil((Math.max(...v) + R + EXT) / CELL);
+    for (let iz = i0(zs); iz <= i1(zs); iz++)
+      for (let ix = i0(xs); ix <= i1(xs); ix++) {
+        const x = ix * CELL - EXT, z = iz * CELL - EXT;
+        // Distancia al borde, con signo (+ adentro), corrida por el ruido.
+        let inside = false, d = Infinity;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+          const [ax, az] = P[j], [bx, bz] = P[i];
+          if (bz > z !== az > z && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+          const dx = bx - ax, dz = bz - az, k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+          d = Math.min(d, Math.hypot(x - ax - dx * k, z - az - dz * k));
+        }
+        // Bahías y espolones grandes, y el borde menudo: no un cráter de compás.
+        const sd = (inside ? d : -d) + b.rough * ((fbm(x / 9 + 4.3, z / 9 - 2.2, 2) - 0.5) * 2 + (fbm(x / 32 - 6.1, z / 32 + 2.7, 2) - 0.5) * 9);
+        // La pared cambia: a pique en unos lados, barranca en otros.
+        const bank = b.bank * (0.35 + 1.3 * fbm(x / 28 - 1.3, z / 28 + 8.1, 2));
+        const n = iz * N + ix;
+        // El labio del cráter: una cresta de roca alrededor, a pique, que no deja
+        // ver adentro desde afuera (Juan: el cartel, solo desde adentro).
+        if (b.rim) {
+          const c = (sd + bank + 3) / 3.2;
+          H[n] += b.rim * (0.8 + 0.45 * fbm(x / 8 + 1.7, z / 8 - 3.3, 2)) * Math.exp(-c * c);
+        }
+        if (sd < (b.wall ? 0 : -bank)) continue;
+        // El piso guarda, aplastadas, las formas que tenía la cima (lomas,
+        // canaletas): como el resto de la montaña, no una pista.
+        // Y arena: dunas chicas, lomos de través al viento con el borde torcido,
+        // que se apagan contra la pared; y el relieve menudo de toda la montaña.
+        const wx = x + 9 * (fbm(x / 40 + 2.2, z / 40 - 6.4, 2) - 0.5), wz = z + 9 * (fbm(x / 40 - 3.7, z / 40 + 1.9, 2) - 0.5);
+        const dune = 2.4 * smoothstep(0.36, 0.78, fbm(wx / 26 + 5, wz / 13 - 2, 3)) + 0.7 * smoothstep(0.3, 0.8, fbm(wx / 9 - 1, wz / 5 + 4, 2));
+        const y = b.y + b.relief * Math.max(0, H[n] - b.y) + b.talus * (1 - smoothstep(0, b.tw, sd)) ** 1.6 +
+          dune * smoothstep((b.wall ?? 0) + 3, (b.wall ?? 0) + 14, sd) + 0.8 * (fbm(x / 11 - 2, z / 11 + 6, 2) - 0.5);
+        let hold = 1;
+        for (const k of spec.keep ?? []) hold = Math.min(hold, smoothstep(k.r, k.r + 4, Math.hypot(x - k.x, z - k.z)));
+        // Con «wall», la cima se hunde de a poco desde el borde hacia adentro: la
+        // pared es la misma ladera de antes, más honda, con sus arrugas.
+        // Ancha donde se hunde mucho, angosta donde casi nada: la misma pendiente.
+        const sink = b.wall ? smoothstep(0, Math.min(b.wall, Math.max(4, 1.3 * (H[n] - y))) * (0.7 + 0.6 * fbm(x / 24 + 3.9, z / 24 - 0.7, 2)), sd) : smoothstep(-bank, 0, sd);
+        if (H[n] > y) H[n] += (y - H[n]) * sink * hold;
+      }
+  }
   for (const c of spec.cuts ?? []) {
-    const R = c.half + c.bank, xs = c.path.map((p) => p.x), zs = c.path.map((p) => p.z);
+    const R = c.half + c.bank + (c.rough ?? 0), xs = c.path.map((p) => p.x), zs = c.path.map((p) => p.z);
     const i0 = (v: number[]) => Math.floor((Math.min(...v) - R + EXT) / CELL), i1 = (v: number[]) => Math.ceil((Math.max(...v) + R + EXT) / CELL);
     for (let iz = i0(zs); iz <= i1(zs); iz++)
       for (let ix = i0(xs); ix <= i1(xs); ix++) {
@@ -267,7 +393,10 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
           if (d < best) [best, y] = [d, a.y + (b.y - a.y) * k];
         }
         const n = iz * N + ix;
-        if (H[n] > y) H[n] += (y - H[n]) * (1 - smoothstep(c.half, R, best));
+        // Irregular: el borde se corre, y el piso sube contra la pared y ondula un poco.
+        const half = c.half + (c.rough ? c.rough * (fbm(x / 7 + 3.1, z / 7 - 1.7, 2) - 0.5) * 2 : 0);
+        if (c.talus) y += c.talus * smoothstep(half * 0.35, half, best) ** 1.6 + 0.3 * (fbm(x / 6, z / 6, 2) - 0.5);
+        if (H[n] > y) H[n] += (y - H[n]) * (1 - smoothstep(half, half + c.bank, best));
       }
   }
   // La cima, a la altura de lo más alto que tiene al lado: nada la tapa de abajo.
@@ -388,6 +517,8 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     cicadas: spec.cicadas,
     summitLight: spec.summitLight,
     summitLightAt: spec.summitLightAt,
+    summitSparkAt: spec.summitSparkAt,
+    signAt: spec.signAt,
     viewFar: spec.viewFar,
     arrivalSpawn: spec.arrivalSpawn,
     places,
@@ -398,7 +529,7 @@ async function gridTerrain(spec: Spec, grid?: Uint16Array): Promise<TerrainDef> 
     noClimb: true,
     rainGrey: 0.65,
     stormDark: 1,
-    obstacles: [],
+    obstacles: (spec.relics ?? []).map((o, i) => ({ kind: 'relic' as const, ...o, yaw: i * 2.39, variant: 4111 + i * 977 })),
     pebblesIn: () => [],
     start: { x: START.x, z: START.z, yaw: spec.startYaw ?? towards(START, STOPS[0]) },
     dawnByStone: spec.dawnByStone,

@@ -33,6 +33,9 @@ const LIST = {
   trashCan: [C + 'trash_can (1).glb', 512, 0.003],
   container: ['rusted_waste_container_low_poly.glb', 512, 0.002],
   electricBox: ['electric_box.glb', 512, 0.002],
+  // El que carga la caja del cartel, en el pico de la luz (Juan, 2026-12-12). Ya es liviano;
+  // la cara (el vidrio y las celdas) la pinta props.ts: en la textura es una mancha de 200 px.
+  solarPanel: [C + 'big_solar_pannel.glb', 512, 0],
   billboard: ['lowpoly_abandoned_soviet_billboard.glb', 512, 0.002],
   couch: ['abandoned_couch.glb', 512, 0.003],
   radio: ['radio_cassette_corder.glb', 512, 0.003],

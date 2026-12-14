@@ -173,12 +173,16 @@ export interface TerrainDef {
   dawnByStone?: boolean;
   /** Hacia dónde mira el jugador al empezar la llegada (yaw); sin esto, hacia la piedra y la montaña. */
   arrivalYaw?: number;
+  /** El cartel en otro lugar que la cima (x, z: su centro; yaw: el frente mira hacia (sin yaw, cos yaw), como Sign; size: × el de siempre; r: m alrededor donde la piedra quieta termina la subida). */
+  signAt?: { x: number; z: number; yaw: number; size: number; r: number };
   /** El cartel de la cima, perdido en la bruma: a estos metros empieza a asomar y a estos ya se ve entero. */
   signMist?: [number, number];
   /** El fulgor del cartel detrás de la cumbre, visto de lejos, para saber adónde ir (main.ts, post.ts). */
   summitLight?: boolean;
-  /** Dónde está esa luz (y: el suelo ahí); si no, sobre el cartel. */
-  summitLightAt?: { x: number; z: number; y: number };
+  /** Dónde está esa luz (y: el vidrio del panel; yaw: hacia dónde mira el vidrio, 0 = −Z); si no, sobre el cartel. */
+  summitLightAt?: { x: number; z: number; y: number; yaw?: number };
+  /** La caja que tira chispas, al lado del panel (y: a la altura de la caja). */
+  summitSparkAt?: { x: number; z: number; y: number };
   /** Hasta dónde dibuja la cámara (m); si no, 1200. */
   viewFar?: number;
   /** Cuánto del aire de siempre hay parado ahí (0..1): menos, se ve más lejos. */
